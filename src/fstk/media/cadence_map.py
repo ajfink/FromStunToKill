@@ -2,7 +2,7 @@
 
 * ``repair_mask`` / ``repair_ranges`` / ``di_map_text`` port v38 ``build_map.ps1``'s measurement
   rules (the PowerShell was the Windows authority): a frame is repaired when its TFM mic exceeds
-  ``REPAIR_MI`` (65), it is unmatched (``u``), or it lies inside an interlaced insert found by
+  ``REPAIR_MI`` (65), it is unmatched (a code TFM does not write; CP205: ``u`` is a match), or it lies inside an interlaced insert found by
   density (≥ 40 of 90 frames with mic > 80, window step 15). ``fstk.media.cadence`` computes the
   same mask; ``tests/unit/test_cadence_map.py`` cross-checks both.
 * ``ivtc_vpy_script`` is v38 ``build_map_vpy.render`` (VapourSynth port of the generated .avs),
@@ -15,7 +15,14 @@ import re
 
 from fstk.core.errors import ArtifactError as PipelineError
 
-from .cadence import INSERT_COMBED_FRAMES, INSERT_WINDOW_FRAMES, INSERT_WINDOW_STEP, REPAIR_MI, TFM_MI
+from .cadence import (
+    INSERT_COMBED_FRAMES,
+    INSERT_WINDOW_FRAMES,
+    INSERT_WINDOW_STEP,
+    MATCH_CODES,
+    REPAIR_MI,
+    TFM_MI,
+)
 from .fieldorder import field_based
 
 RANGE_RE = re.compile(r"\[(\d+)\s+(\d+)\]")
@@ -72,7 +79,7 @@ def repair_mask(codes: list[str], mics: list[int]) -> list[bool]:
     for a, b in regions:
         for i in range(a, b + 1):
             in_region[i] = True
-    return [(mics[i] > REPAIR_MI) or in_region[i] or (codes[i] == "u") for i in range(n)]
+    return [(mics[i] > REPAIR_MI) or in_region[i] or (codes[i] not in MATCH_CODES) for i in range(n)]
 
 
 def repair_ranges(mask: list[bool]) -> list[tuple[int, int]]:

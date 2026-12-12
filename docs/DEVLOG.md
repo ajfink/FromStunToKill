@@ -4119,3 +4119,22 @@ Owner: the version shown in the app stayed at CP200 after updating. The app read
 Headings put back in the `## CPnnn — … (date)` form. New test: every heading that names a checkpoint starts with it,
 so the version the app shows is the newest checkpoint in the log. Machines running CP201–CP203 report CP200 until
 they take this one.
+
+
+## CP205 — TFM's "u" is a match, not "unmatched" (2026-12-12)
+
+Owner: count "u" and "b" alike as matches (deliberate change from v38's rule).
+
+S01E03's cadence, rerun bottom field first under CP203: c 37,224 / p 45,722 / u 55 / n 2; repairs 2,818 -> 1,480
+frames. It was held for "55 unmatched field(s)": v38 counted TFM's "u" (next frame, other parity) as unmatched. All
+55 had mic 32-54 (repair limit 65); the top-field-first run had 42 equally clean "b" at the same places. v38 only
+ran top field first, so it never saw a "u".
+
+- `media/cadence.MATCH_CODES = pcnbu`: unmatched is now a code TFM does not write; `analyze_tfm_rows` and
+  `cadence_map.repair_mask` agree on it. Combing (mic) and inserts decide repairs as before.
+- `cadence.json` records `match_codes`; a result without it is out of date (`still_current`), so it runs again.
+- Tests: test_cadence_map (u not repaired, unknown code repaired, +1 test), test_v38_cadence characterization
+  changed and marked as a deliberate change, test_cadence_stage. Full suite 1253 passed, 1 skipped.
+
+S01E03: its cadence step is waiting for review under the old rule. Episode › Restart from here on Film cadence (or
+approving it) runs it again under CP205.

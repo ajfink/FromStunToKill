@@ -240,6 +240,9 @@ def test_a_cadence_result_from_before_the_measurement_is_redone(env, monkeypatch
     stage = get_stage("cadence-evidence")
     step = {"outputs": [{"path": str(report)}]}
     assert stage.still_current(step) is None
+    del doc["match_codes"]
+    report.write_text(json.dumps(doc))
+    assert '"u"' in stage.still_current(step)                 # CP205: made before "u" counted as a match
     del doc["field_order"]
     report.write_text(json.dumps(doc))
     assert "top field first" in stage.still_current(step)

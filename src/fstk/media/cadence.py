@@ -100,6 +100,14 @@ def _interval(start: int, end: int, reasons: list[str]) -> dict[str, Any]:
     }
 
 
+#: TFM's match codes: p/c/n pair the kept field with the previous/current/next frame's other field; b and u do the same
+#: from the opposite parity (previous / next). All five are matches; combing is judged by the mic value. v38 counted
+#: "u" as unmatched: it only ever ran top field first, where TFM wrote "b" (42 on S01E03) and never "u". Run bottom
+#: field first (ADR 0024) the same clean frames come out as "u" (55, mic 32–54) and were held and repaired (CP205).
+#: "Unmatched" is now a code TFM does not write.
+MATCH_CODES = frozenset("pcnbu")
+
+
 def analyze_tfm_rows(rows: list[dict[str, Any]], *,
                      motion_values: list[float] | None = None) -> dict[str, Any]:
     """Summarize verified rows without scraping PowerShell or inferring a map."""
@@ -108,7 +116,7 @@ def analyze_tfm_rows(rows: list[dict[str, Any]], *,
     count = len(rows)
     codes = [str(row["match_code"]).lower() for row in rows]
     mics = [int(row["mic"]) for row in rows]
-    unmatched = [code == "u" for code in codes]
+    unmatched = [code not in MATCH_CODES for code in codes]
     combed = [(mic > TFM_MI) or is_unmatched for mic, is_unmatched in zip(mics, unmatched, strict=True)]
     near_repair = [(mic > REPAIR_MI) or is_unmatched for mic, is_unmatched in zip(mics, unmatched, strict=True)]
     p5_matches = sum(codes[index] == codes[index - 5] for index in range(5, count))

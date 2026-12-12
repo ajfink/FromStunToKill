@@ -26,10 +26,12 @@ class CadenceAnalysisTests(unittest.TestCase):
     def test_analysis_emits_machine_readable_metrics_and_flagged_intervals(self):
         rows = []
         for frame in range(1100):
-            code = "abcde"[frame % 5]
+            # CP205 (deliberate change from v38): "u" is a TFM match, so the unmatched rows use a code TFM does
+            # not write, and the cadence uses TFM's own codes
+            code = "pcnbu"[frame % 5]
             mic = 90 if 100 <= frame <= 205 else 10
             if 300 <= frame <= 302:
-                code = "u"
+                code = "x"
             rows.append({"frame": frame, "match_code": code, "flag": None, "mic": mic})
         motion = [0.0] * 1099
         motion[400:950] = [20.0] * 550

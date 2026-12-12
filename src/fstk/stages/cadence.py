@@ -27,12 +27,15 @@ from fstk.core.fsio import atomic_write_bytes, atomic_write_json, decode_text, r
 from fstk.core.timeutil import utc_now_iso, utc_stamp
 from fstk.media import cadence_visual as cvis
 from fstk.media import fieldorder, hybrid
-from fstk.media.cadence import analyze_tfm_rows, load_motion_trace, parse_tfm_log
+from fstk.media.cadence import MATCH_CODES, analyze_tfm_rows, load_motion_trace, parse_tfm_log
 from fstk.media.cadence_map import di_map_text, repair_mask, repair_ranges
 from fstk.tools.progress_lines import LineProgress
 from fstk.tools.vapoursynth import field_diff_script, read_field_diffs, tfm_log_script
 
 from .base import ArtifactExists, Stage, StepOutput, StepPlan, ValueSet, register
+
+#: Which TFM codes count as matches in this result (CP205: "u" too); a result without it is redone.
+MATCH_RULE = "".join(sorted(MATCH_CODES))
 
 #: Automatic acceptance ranges (with margin) from 12 completed v38 episodes (S01E08–S02E02).
 AUTO_ACCEPT = {"min_period5_pct": 85.0, "max_unmatched": 0, "max_repair_pct": 6.0, "max_inserts": 12}
@@ -131,6 +134,8 @@ class CadenceEvidence(Stage):
                 return None                 # the fingerprint check reports a missing or changed report
             if doc.get("field_order", {}).get("order") not in fieldorder.ORDERS:
                 return "made assuming top field first; the master's field order is now measured (ADR 0024)"
+            if doc.get("match_codes") != MATCH_RULE and doc.get("system") != "PAL":
+                return "made counting TFM's \"u\" match as unmatched; it is a match (CP205)"
         return None
 
     def run(self, ctx, plan):
@@ -174,6 +179,7 @@ class CadenceEvidence(Stage):
         view = self._pictures(ctx, d, analysis, [int(r["mic"]) for r in rows], held=bool(issues))
         atomic_write_json(d["report"], {"schema": "fstk-cadence-v1", "hybrid": plan_doc["summary"], "created_utc": utc_now_iso(),
                                         "episode": str(ctx.episode), "source_pad": d["pad"], "field_order": fo,
+                                        "match_codes": MATCH_RULE,
                                         "decoded_frames": decode.frames, "repair_ranges": ranges,
                                         "analysis": analysis, "auto_accept": AUTO_ACCEPT,
                                         "auto_accept_issues": issues,

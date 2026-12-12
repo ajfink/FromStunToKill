@@ -20,7 +20,9 @@ def synthetic_log(n=3000, seed=3):
         if i in (400, 401, 2500):
             mic = 70                     # the 65 < mic <= 80 band v38 deliberately repairs
         if i == 2700:
-            code = "u"
+            code = "u"                   # a match from the other parity (CP205): repaired only if combed
+        if i == 2800:
+            code = "x"                   # not a code TFM writes: unmatched, repaired
         lines.append(f"{i} {code} [{mic}]")
     return "\n".join(lines) + "\n"
 
@@ -33,7 +35,8 @@ def test_powershell_rules_match_python_cadence_analysis():
     analysis = analyze_tfm_rows(rows)
     assert sum(mask) == analysis["repair_frame_count"]
     ranges = repair_ranges(mask)
-    assert (400, 401) in ranges and (2500, 2500) in ranges and (2700, 2700) in ranges
+    assert (400, 401) in ranges and (2500, 2500) in ranges and (2800, 2800) in ranges
+    assert not any(a <= 2700 <= b for a, b in ranges)
     insert = next(r for r in ranges if r[0] <= 1250 <= r[1])
     assert insert[0] <= 1200 and insert[1] >= 1319   # whole insert, not just the >80 frames
     assert parse_ranges(di_map_text(ranges)) == ranges
@@ -60,3 +63,12 @@ def test_measured_ranges_require_a_repair_choice():
     assert "QTempGaussMC" in s and "REPAIR_RANGES = [(5, 9)]" in s
     compile(s, "ivtc.vpy", "exec")
     assert "PP=2" in ivtc_vpy_script("/m.mov", 0, 0, 0, [(5, 9)], "pp2", field_order="tff")
+
+
+def test_u_and_b_are_matches_whichever_field_tfm_keeps():
+    """S01E03 2026-12-12: bottom field first (ADR 0024) TFM wrote 55 clean "u" (mic 32-54) where top field first it
+    had written 42 clean "b" at the same places. v38 counted "u" as unmatched, held the episode and repaired them."""
+    rows = parse_tfm_log("".join(f"{i} {'cpcpu'[i % 5]} [{30}]\n" for i in range(100)), 100)
+    a = analyze_tfm_rows(rows)
+    assert a["unmatched_count"] == 0 and a["repair_frame_count"] == 0
+    assert not any(repair_mask([r["match_code"] for r in rows], [30] * 100))

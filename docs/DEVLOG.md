@@ -4138,3 +4138,19 @@ ran top field first, so it never saw a "u".
 
 S01E03: its cadence step is waiting for review under the old rule. Episode › Restart from here on Film cadence (or
 approving it) runs it again under CP205.
+
+
+## CP206 — Chroma cleanup test kept for later episodes (2026-12-12)
+
+Owner: keep the derainbow / chroma test so it can be run on future episodes before anything changes in the app.
+No app code changed.
+
+- `tools/chroma_test/` (outside the app): `cut_clips.py` (stretches of a stack master + aligned DVD windows),
+  `measure.py` (candidates base / fstk static filter / Bifrost / MVTools chroma Degrain2 on fields / both; luma
+  checked bit-identical; DVD colour error, and DVD-free measures), `README.md` (when and how to run).
+- S01E03 result (24 stretches): little rainbow (excess fine colour detail even across flat and detailed areas:
+  colour noise); Bifrost changes almost nothing; MVTools cleanup lowers colour noise by about a third and still-area
+  flicker by 60%, with DVD colour error slightly lower (moving areas too) and better colour/luma edge agreement
+  in motion. fstk's cross_colour_ratio rises when flat-area noise falls: not a decision measure on its own.
+- Next (owner): run it on two or three more episodes, one with obvious rainbows, to set the thresholds of a
+  DVD-free rule; then decide on replacing the static-area chroma filter with the MVTools cleanup.

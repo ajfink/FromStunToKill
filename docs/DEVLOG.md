@@ -3944,3 +3944,46 @@ passes the packaged path as `out`, so its packs were never listed.
 Tests: test_opening_pack + 2 (the app's save path lists the pack, and a pack saved elsewhere does not; no packaged
 pack is a copy of another). The index check now covers every series folder, not just DS9. The first test fails
 without the fix.
+
+## CP198 — Copies to download and stack, chosen from their sidecars (ADR 0021) (2026-12-11)
+
+Owner request: choose how many copies of an episode to download and use. There is a global default (1–12, stock
+default 5, with a tooltip carrying the measured table), and each episode can set its own number. Every sidecar is
+downloaded first, and only the best copies after it. The number can be raised later, never lowered. With 1 copy, a
+warning in the report is enough. The measurement behind this is FINDING-CAPTURE-COUNT (claude.ai project).
+
+- `workspace/copies.py` (new): scores a `.tbc.json` (fields, median wSNR/bPSNR, dropouts), ranks the copies, chooses
+  the best n while keeping copies already on disk, predicts the stack noise, writes the ranking report, and gives
+  the episode report its row.
+- `mode.copies` (registry): the episode's count, recorded when intake starts (`Services.record_copies_choice`).
+  Unset on episodes that already have copies, which means every copy.
+- `stages/intake.py`, archive-download:
+  - with a count below the item's copies, every sidecar is fetched first, then the copies are ranked and only the
+    chosen copies' TBC/EFM are fetched;
+  - the space check is sized for the largest copies until the sidecars are in (`bound_bytes`);
+  - writes `reports/copy-ranking.json`, and `sources.download.copies`.
+- capture-inventory: a folder with more copies than the count records the best of them.
+- `tools/archive_http.download_item`: the download manifest may gain rows (more copies of the same item); a changed or
+  missing row is still refused. Rewritten atomically.
+- Services: `copies_status`, `set_copies` (refuses a lower number once anything is downloaded), the app preference
+  `copies_default`, and the queue forecast cut to the count.
+- UI:
+  - Settings › General: "Copies to download and stack".
+  - Picker: a copies box beside "No DVD". For an episode already downloaded it starts at its count and offers only
+    higher numbers.
+  - Right-click › "Use more copies…" on the download and inventory steps: the episode's own predictions per count,
+    then intake runs again.
+  - Step help updated.
+- Episode report: a "copies stacked" row (which copies, how they were chosen, predicted noise). One copy gets the
+  warning.
+
+Tests: test_copies (9), test_copies_app (12), test_intake_flow + 2:
+- only the best 2 of 4 are downloaded, and raising to 3 adds the third without fetching any copy twice;
+- a local folder with 3 copies uses the best 2.
+
+Full suite: 1218 passed, 1 skipped. Two known flaky tests each failed once under `-n 2` and passed alone:
+test_quality's lossless_segments and test_qc_stage's single-black-frame. Neither touches this change.
+
+Still owed:
+- the direct check, stacking 3, 4 and 5 of S03E06's captures on Windows or the Mac;
+- whether Orc's EFM decode needs the TBC (if not, audio could again be chosen from every copy).

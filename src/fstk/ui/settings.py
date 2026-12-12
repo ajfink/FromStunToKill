@@ -464,6 +464,15 @@ class SettingsDialog(QDialog):
         self.lossless = QCheckBox("Render the finished picture once to a lossless file that the encode reads")
         self.lossless.setChecked(bool(prefs["lossless_intermediate"]))
         form.addRow("Lossless intermediate:", self.lossless)
+        from fstk.workspace import copies
+
+        self.copies = QComboBox()
+        self.copies.setObjectName("copies")
+        for n in range(1, copies.MAX_COPIES + 1):
+            self.copies.addItem(f"{n} (no stacking)" if n == 1 else str(n), n)
+        self.copies.setCurrentIndex(self.copies.findData(copies.profile_default(prefs)))
+        self.copies.setToolTip(copies.tooltip())
+        form.addRow("Copies to download and stack:", self.copies)
         return w
 
     def _folders(self) -> QWidget:
@@ -694,6 +703,7 @@ class SettingsDialog(QDialog):
                                               "catalog_refresh_days": self.catalog_days.value(),
                                               "restart_when_idle": self.restart_idle.isChecked(),
                                               "lossless_intermediate": self.lossless.isChecked(),
+                                              "copies_default": int(self.copies.currentData()),
                                               "log_level": self.log_level.currentData(),
                                               "priority": self.priority.currentData()})
                 if abs(self.reserve.value() - self.services.profile.limits.min_free_gb) > 1e-9:

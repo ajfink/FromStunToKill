@@ -401,6 +401,7 @@ class MainWindow(QMainWindow):
         self.progress_panel.reveal_file.connect(lambda p: self.reveal_file(Path(p)))
         self.progress_panel.space_refresh.connect(self.recheck_space)
         self.progress_panel.pack_save.connect(self.save_opening_pack)
+        self.progress_panel.more_copies.connect(self.use_more_copies)
         self.progress_panel.delete_captures.connect(self.ask_release_captures)
         self.progress_panel.restart_from.connect(self.restart_step)
         self.progress_panel.open_step_log.connect(self.open_step_log)
@@ -2285,10 +2286,48 @@ class MainWindow(QMainWindow):
                         elif self.services.dvd_status(ep)["state"] in ("set", "unfiled"):
                             self.append_log(f"{ep}: a DVD is already recorded; kept (Episode › Choose DVD… changes "
                                             "it)", "warn")
+            if dlg.begin and getattr(dlg, "copies", None) is not None:
+                self.apply_copies([str(e) for e in (dlg.begin_list or [dlg.chosen])], int(dlg.copies.currentData()),
+                                  touched=bool(getattr(dlg, "copies_touched", False)))
             if dlg.begin and len(dlg.begin_list) > 1:
                 self.start_intakes([e.canonical for e in dlg.begin_list])
             elif dlg.begin:
                 self.run_intake()
+
+    def apply_copies(self, episodes: list[str], n: int, *, touched: bool) -> None:
+        """The picker's copies box, for each episode it begins (ADR 0021): an episode not yet downloaded takes the
+        number; one already downloaded takes it only when the person raised it here (a count never goes down)."""
+        for ep in episodes:
+            try:
+                st = self.services.copies_status(ep)
+                if st["started"] and not (touched and n > (st["current"] or 0)):
+                    continue
+                if self.services.set_copies(ep, n, actor=self.actor):
+                    self.append_log(f"{ep}: {n} {'copy' if n == 1 else 'copies'} to download and stack"
+                                    + (" (raised: the next best are added, then the stack is made again)"
+                                       if st["started"] else ""))
+            except FstkError as exc:
+                self.append_log(f"{ep}: copies not changed: {exc}", "warn")
+
+    def use_more_copies(self) -> None:
+        """Right-click › Use more copies… on the download or inventory step: raise the count, then run intake."""
+        from fstk.ui.copiesdialog import CopiesDialog
+
+        episode = self.episode
+        if not episode:
+            return
+        try:
+            status = self.services.copies_status(episode)
+        except FstkError as exc:
+            QMessageBox.warning(self, "Copies", str(exc))
+            return
+        dlg = CopiesDialog(episode, status, self)
+        if not dlg.exec() or dlg.chosen() is None:
+            return
+        n = int(dlg.chosen())
+        LOG.info("action more-copies episode=%s n=%d", episode, n)
+        self.apply_copies([episode], n, touched=True)
+        self.run_intake()
 
     def select_episode(self, canonical: str) -> None:
         self.refresh()

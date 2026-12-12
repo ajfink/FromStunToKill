@@ -13,6 +13,7 @@ from fstk.core.errors import GateError
 from fstk.core.fsio import atomic_write_bytes, atomic_write_json
 from fstk.core.timeutil import utc_now_iso, utc_stamp
 from fstk.quality import contact, geometry, report
+from fstk.workspace import copies
 
 from .base import Stage, StepOutput, StepPlan, ValueSet, register
 from .qc import _deliverable_key
@@ -93,7 +94,9 @@ class EpisodeReport(Stage):
                          "status": "PASS" if codec in LOSSLESS_MASTER_CODECS else "FLAG"})
         rep = report.build(str(ctx.episode), m.title or "", video=video, audio=audio, qc=qc,
                            fixes=_fixes(art("quality_fixes")), duration_s=duration, frames=frames, tags=tags,
-                           operator_fixes=(_load(art("manualfix_report")) or {}).get("fixes", []))
+                           operator_fixes=(_load(art("manualfix_report")) or {}).get("fixes", []),
+                           source_rows=[copies.report_row(m, copies.read_report(ctx.root("reports")
+                                                                                 / "copy-ranking.json"))])
         rep["delivered_tags"] = tags
         ctx.report(0.3, "contact sheet of the worst moments")
         n = contact.contact_sheet(ctx.tool("ffmpeg"), Path(d["deliverable"]), rep["moments"], Path(d["png"]))

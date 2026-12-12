@@ -151,8 +151,9 @@ def pick_moments(video: dict | None, audio: dict | None, qc: dict | None, fixes:
 
 def build(episode: str, title: str, *, video: dict | None, audio: dict | None, qc: dict | None,
           fixes: list[dict], duration_s: float, frames: int, tags: list[dict] | None = None,
-          operator_fixes: list[dict] | None = None) -> dict[str, Any]:
-    rows = (_video_rows(video) if video else [_row("Video", "video-quality", "FLAG", "stage has not run")])
+          operator_fixes: list[dict] | None = None, source_rows: list[dict] | None = None) -> dict[str, Any]:
+    rows = [_row(r["area"], r["check"], r["status"], r["detail"]) for r in source_rows or []]
+    rows += (_video_rows(video) if video else [_row("Video", "video-quality", "FLAG", "stage has not run")])
     rows += (_audio_rows(audio) if audio else [_row("Audio", "audio-quality", "FLAG", "stage has not run")])
     rows += (_qc_rows(qc) if qc else [_row("Delivery", "QC gates", "FLAG", "qc-report has not run")])
     rows += _tag_rows(tags or [])

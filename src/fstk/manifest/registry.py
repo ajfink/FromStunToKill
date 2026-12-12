@@ -131,6 +131,11 @@ FIELDS: tuple[FieldDef, ...] = (
     _F("mode.lossless_intermediate", "setting", "bool",
        "Video quality renders the finished chain once to a lossless FFV1 file that the encode reads (the app's "
        "setting when this episode's intake last started; later changes to the setting do not affect it)"),
+    _F("mode.copies", "setting", "int",
+       "How many copies (captures) of the episode are downloaded and stacked: the best of every copy's sidecar "
+       "ranking (ADR 0021). Taken from the app's default when the episode's download starts; it can be raised later, "
+       "never lowered. Unset on an episode downloaded before ADR 0021: every copy is used",
+       choices=tuple(range(1, 13))),
     _F("mode.picture", "choice", "str",
        "How the picture is delivered (ADR 0016; unset = film): film = 3:2 pulldown removed (NTSC, 23.976p) or "
        "fields matched (PAL, 25p); video = every field a frame (59.94p / 50p); interlaced = as on the disc "

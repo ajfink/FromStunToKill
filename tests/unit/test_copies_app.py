@@ -1,0 +1,228 @@
+"""Copies in the app (ADR 0021): the global default, each episode's count, raise-only, and the windows that show it."""
+from __future__ import annotations
+
+import pytest
+
+from fstk.config.profile import SCHEMA, Profile
+from fstk.core.errors import FstkError
+from fstk.ui.services import Services
+from fstk.workspace import copies
+
+
+@pytest.fixture
+def svc(tmp_path, monkeypatch):
+    (tmp_path / "dl").mkdir()
+    s = Services(Profile.from_dict({"schema": SCHEMA, "machine": "T", "os": "linux",
+                                    "data_root": str(tmp_path / "d"), "media_root": str(tmp_path / "m"),
+                                    "sources": {"downloads_root": str(tmp_path / "dl")}}))
+    monkeypatch.setattr(s.profile, "save", lambda *a, **k: None)
+    return s
+
+
+def _new_episode(svc, season=2, episode=18):
+    entry = svc.catalog().find("DS9", season, episode)
+    return str(svc.create_from_catalog(entry, actor="op"))
+
+
+def _folder(svc, ep):
+    m = svc.workspace(ep).store.load()
+    folder = svc.profile.episode_downloads(m.episode, m.doc["sources"])
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def test_the_stock_default_is_five_and_the_setting_is_validated(svc):
+    assert svc.app_prefs()["copies_default"] == 5
+    svc.save_app_prefs({"copies_default": 3})
+    assert copies.profile_default(svc.app_prefs()) == 3
+    for bad in (0, 13):
+        with pytest.raises(FstkError, match="1 to 12"):
+            svc.save_app_prefs({"copies_default": bad})
+
+
+def test_a_new_episode_takes_the_default_when_its_intake_starts(svc):
+    ep = _new_episode(svc)
+    assert svc.copies_status(ep)["count"] is None
+    svc.save_app_prefs({"copies_default": 4})
+    assert svc.record_copies_choice(ep) == 4
+    svc.save_app_prefs({"copies_default": 7})
+    assert svc.record_copies_choice(ep) == 4                  # kept: the setting changing later does not move it
+    assert svc.workspace(ep).store.load().get("mode.copies") == 4
+
+
+def test_an_episode_already_downloaded_keeps_every_copy(svc):
+    ep = _new_episode(svc)
+    folder = _folder(svc, ep)
+    for lab in ("L1", "P1", "P2"):
+        (folder / f"DS9-S02E18-Profit and Loss-{lab}.tbc").write_bytes(b"x" * 10)
+    assert svc.record_copies_choice(ep) is None               # left unset: every copy
+    st = svc.copies_status(ep)
+    assert st["started"] and st["current"] == 3 and st["minimum"] == 3 and st["on_disk"] == ["L1", "P1", "P2"]
+
+
+def test_before_download_any_count_after_it_only_higher(svc):
+    ep = _new_episode(svc)
+    assert svc.set_copies(ep, 2) and svc.set_copies(ep, 6) and svc.set_copies(ep, 3)   # nothing here yet
+    assert not svc.set_copies(ep, 3)
+    folder = _folder(svc, ep)
+    for lab in ("L1", "P1"):
+        (folder / f"DS9-S02E18-Profit and Loss-{lab}.tbc").write_bytes(b"x" * 10)
+    with pytest.raises(FstkError, match="only be raised"):
+        svc.set_copies(ep, 2)
+    assert svc.set_copies(ep, 4)
+    with pytest.raises(FstkError, match="1 to 12"):
+        svc.set_copies(ep, 13)
+
+
+def test_the_queue_forecast_counts_only_the_copies_to_download(svc):
+    ep = _new_episode(svc)
+    m = svc.workspace(ep).store.load()
+    full = int(m.doc["sources"]["catalog"]["selected_bytes"])
+    assert svc._copies_bound(m, full) == full                 # no count: every copy
+    svc.set_copies(ep, 1)
+    one = svc._copies_bound(svc.workspace(ep).store.load(), full)
+    assert 0 < one < full
+
+
+def test_the_episode_report_says_which_copies_and_warns_for_one():
+    class M:
+        def __init__(self, labels):
+            self.capture_labels = labels
+
+        def get(self, key):
+            return 1
+
+    row = copies.report_row(M(["P1"]), {"copies": [{}, {}, {}], "predicted_noise": 1.0})
+    assert row["check"] == "copies stacked" and row["detail"].startswith("Warning: 1 copy, no stacking")
+    assert "best 1 of 3" in row["detail"]
+    row = copies.report_row(M(["P1", "P2", "L1"]), {"copies": [{}] * 5, "predicted_noise": 0.66})
+    assert "best 3 of 5" in row["detail"] and "0.66" in row["detail"] and "Warning" not in row["detail"]
+
+
+def test_a_download_manifest_may_grow_but_never_lose_or_change_a_row(tmp_path):
+    import hashlib
+
+    from fstk.core.errors import ArtifactError
+    from fstk.tools.archive_http import RemoteFile, Selection
+    from tests.integration.test_archive_http import FILES, Server
+
+    server = Server()
+    try:
+        client = server.client()
+        files = sorted((RemoteFile(n, len(b), hashlib.md5(b).hexdigest()) for n, b in FILES.items()),
+                       key=lambda f: f.name)
+        ident = "DS9-S02E18-LaserDisc-Copies"
+        client.download_item(Selection(ident, "t", tuple(f for f in files if "L1" in f.name)), tmp_path,
+                             source_url="https://archive.org/details/x")
+        client.download_item(Selection(ident, "t", tuple(files)), tmp_path, source_url="https://archive.org/details/x")
+        with pytest.raises(ArtifactError, match="differs"):
+            client.download_item(Selection(ident, "t", tuple(f for f in files if "P1" in f.name)), tmp_path,
+                                 source_url="https://archive.org/details/x")
+    finally:
+        server.close()
+
+
+# ------------------------------------------------------------------------------------------------ windows
+
+@pytest.mark.gui
+def test_settings_general_has_the_copies_default_with_its_tooltip(svc, qtbot):
+    from fstk.ui.settings import SettingsDialog
+
+    svc._encoders = {"libx265", "libx264", "libsvtav1", "ffv1"}
+    dlg = SettingsDialog(svc, None, None, actor="op")
+    qtbot.addWidget(dlg)
+    assert dlg.copies.currentData() == 5 and dlg.copies.count() == 12
+    tip = dlg.copies.toolTip()
+    assert "Best 4" in tip and "0.65" in tip and "All (up to 12)" in tip
+    dlg.copies.setCurrentIndex(dlg.copies.findData(4))
+    dlg.save()
+    assert svc.app_prefs()["copies_default"] == 4
+
+
+@pytest.mark.gui
+def test_the_picker_offers_only_higher_counts_for_an_episode_already_downloaded(svc, qtbot):
+    from fstk.ui.picker import EpisodePicker
+    from tests.unit.test_picker import _find
+
+    svc.save_app_prefs({"copies_default": 3})
+    ep = _new_episode(svc)
+    folder = _folder(svc, ep)
+    for lab in ("L1", "P1", "P2", "M1"):
+        (folder / f"DS9-S02E18-Profit and Loss-{lab}.tbc").write_bytes(b"x" * 10)
+    dlg = EpisodePicker(svc, actor="op")
+    qtbot.addWidget(dlg)
+    dlg.search.setText("DS9 S02E19")
+    dlg.tree.setCurrentItem(_find(dlg.tree, "S02E19"))
+    assert dlg.copies.currentData() == 3                           # a new episode: the default
+    assert "best 3 of" in dlg.detail.toPlainText()
+    dlg.search.setText("DS9 S02E18")
+    dlg.tree.setCurrentItem(_find(dlg.tree, "S02E18"))
+    model = dlg.copies.model()
+    assert dlg.copies.currentData() == 4                           # what it already has
+    assert [model.item(i).isEnabled() for i in range(5)] == [False, False, False, True, True]
+    assert "4 of" in dlg.detail.toPlainText()
+
+
+@pytest.mark.gui
+def test_raising_from_the_picker_applies_and_lowering_is_ignored(svc, qtbot, monkeypatch):
+    from fstk.ui.app import MainWindow
+
+    ep = _new_episode(svc)
+    folder = _folder(svc, ep)
+    for lab in ("L1", "P1"):
+        (folder / f"DS9-S02E18-Profit and Loss-{lab}.tbc").write_bytes(b"x" * 10)
+    w = MainWindow(svc, actor="op")
+    qtbot.addWidget(w)
+    w.apply_copies([ep], 1, touched=True)                      # lower: not applied
+    assert svc.copies_status(ep)["count"] is None
+    w.apply_copies([ep], 5, touched=False)                     # not raised by the person: left alone
+    assert svc.copies_status(ep)["count"] is None
+    w.apply_copies([ep], 5, touched=True)
+    assert svc.copies_status(ep)["count"] == 5
+    fresh = _new_episode(svc, 2, 19)
+    w.apply_copies([fresh], 2, touched=False)                  # not downloaded yet: takes the box's number
+    assert svc.copies_status(fresh)["count"] == 2
+
+
+@pytest.mark.gui
+def test_use_more_copies_lists_each_higher_count_with_its_prediction(svc, qtbot):
+    from fstk.ui.copiesdialog import CopiesDialog, choices
+
+    ranked = copies.rank([copies.CopyScore("P1", 1000, 41.2, 10, 100), copies.CopyScore("P2", 1000, 41.0, 10, 100),
+                          copies.CopyScore("L1", 1000, 38.3, 10, 100), copies.CopyScore("M1", 1000, 38.0, 10, 100)])
+    status = {"current": 2, "minimum": 2, "in_item": 4, "chosen": ["P1", "P2"], "curve": copies.curve(ranked),
+              "started": True}
+    rows = choices(status)
+    assert [n for n, _ in rows] == [3, 4]
+    assert "adds L1" in rows[0][1] and "+82 GB" in rows[0][1] and "(now " in rows[0][1]
+    assert rows[1][1].endswith("all")
+    dlg = CopiesDialog("DS9:S02E18", status)
+    qtbot.addWidget(dlg)
+    assert dlg.chosen() == 3 and dlg.count.count() == 2
+    full = CopiesDialog("DS9:S02E18", {**status, "current": 4, "minimum": 4})
+    qtbot.addWidget(full)
+    assert full.chosen() is None
+
+
+@pytest.mark.gui
+def test_the_download_step_menu_offers_more_copies(svc, qtbot):
+    from fstk.ui.progress_panel import ProgressPanel
+    from fstk.workflow.progress import ProgressTracker
+
+    panel = ProgressPanel()
+    qtbot.addWidget(panel)
+    plan = {"schema": "fstk-plan-v1", "episode": "DS9:S02E18", "job": "intake-x",
+            "steps": [{"id": "download", "stage": "archive-download", "params": {}, "after": []},
+                      {"id": "inventory", "stage": "capture-inventory", "params": {}, "after": ["download"]}]}
+    t = ProgressTracker(plan)
+    panel.set_tracker(t)
+    act = next(a for a in panel.row_menu(0).actions() if a.text() == "Use more copies…")
+    assert not act.isEnabled()                                 # not downloaded yet
+    t.load_state({"steps": {"download": {"status": "passed"}, "inventory": {"status": "passed"}}})
+    panel.refresh()
+    act = next(a for a in panel.row_menu(1).actions() if a.text() == "Use more copies…")
+    assert act.isEnabled()
+    fired = []
+    panel.more_copies.connect(lambda: fired.append(1))
+    act.trigger()
+    assert fired == [1]

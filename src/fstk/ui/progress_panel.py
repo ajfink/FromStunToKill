@@ -53,6 +53,7 @@ class ProgressPanel(QWidget):
     space_refresh = Signal()            # the Refresh icon on a step blocked by disk space was clicked
     columns_resized = Signal(dict)      # the person dragged a column edge: {column name: width}, to remember
     pack_save = Signal()                # the Save icon beside dvd-probe: save this DVD's opening pack
+    more_copies = Signal()              # right-click on the download or inventory step: use more copies (ADR 0021)
     delete_captures = Signal()          # the Delete button on stack-render: delete this episode's captures
     restart_from = Signal(str)          # "Restart from here" on a step: its id
     open_step_log = Signal(str)         # right-click: the step's tool logs
@@ -410,6 +411,9 @@ class ProgressPanel(QWidget):
         if step.stage == "dvd-probe":
             menu.addSeparator()
             add("Save DVD opening pack…", self.pack_save.emit, step.status == "passed" and bool(self.pack_target))
+        if step.stage in ("archive-download", "capture-inventory"):
+            menu.addSeparator()
+            add("Use more copies…", self.more_copies.emit, step.status == "passed")
         return menu
 
     def _menu_at(self, pos) -> None:

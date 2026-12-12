@@ -111,3 +111,92 @@ def test_inventory_refuses_folder_for_another_episode(profile, tmp_path):
                    actor="op").run()
     st = state["steps"]["inventory"]
     assert st["status"] == "blocked" and "the capture files are named S01E02, not S01E01" in st["issues"][0]
+
+
+def _copies_item():
+    """Four copies of S02E18 with real ld-decode-shaped sidecars: P1 cleanest, L1 ordinary, M1 many dropouts, L2
+    short of fields."""
+    from tests.unit.test_copies import sidecar
+
+    files = {}
+    spec = {"P1": dict(wsnr=41.2), "L1": dict(wsnr=38.3), "M1": dict(wsnr=38.6, drops=40, width=200),
+            "L2": dict(wsnr=38.9, fields=900)}
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as tmp:
+        for label, kw in spec.items():
+            base = f"DS9-S02E18-Profit and Loss-{label}"
+            files[base + ".tbc.json"] = sidecar(Path(tmp) / "s.json", **kw).read_bytes()
+            files[base + ".tbc"] = (label * 3).encode() * 50000
+            files[base + ".efm"] = (label * 2).encode() * 20000
+    return files
+
+
+def _run_intake(profile, server, job):
+    from fstk.tools.archive_http import ArchiveClient
+
+    client = ArchiveClient(base_url=server.url, retry_delay=0.01)
+    plan = intake_plan(EP, download=True, job=job, include_stack_reference=False)
+    return Engine(profile, plan, actor="op", tool_overrides={"archive": client}).run()
+
+
+def test_only_the_best_copies_are_downloaded_and_a_raised_count_adds_to_them(profile):
+    """ADR 0021: every sidecar first, then the best ``mode.copies``; raising the count fetches the next best and the
+    download manifest grows (every earlier row kept)."""
+    from fstk.tools.archive_http import read_download_manifest
+
+    index = CatalogIndex.load()
+    store = create_from_catalog(profile, index.find("DS9", 2, 18), actor="op", catalog_summary=index.summary())
+    with store.transaction(by="op", reason="test") as m:
+        m.set("mode.copies", 2, by="op")
+    files = _copies_item()
+    server = Server(files=files)
+    try:
+        state = _run_intake(profile, server, "intake-copies-2")
+        assert [state["steps"][s]["status"] for s in ("download", "inventory")] == ["passed", "passed"], state
+        folder = profile.episode_downloads(EP, store.load().doc["sources"])
+        names = {p.name for p in folder.iterdir()}
+        assert {n for n in files if n.endswith(".tbc.json")} <= names           # every sidecar
+        assert {n for n in names if n.endswith(".tbc")} == {"DS9-S02E18-Profit and Loss-P1.tbc",
+                                                              "DS9-S02E18-Profit and Loss-L1.tbc"}
+        assert not any(n[-7:] == "-M1.tbc" or n.endswith("M1.efm") for n in names)
+        m = store.load()
+        assert m.capture_labels == ["L1", "P1"]
+        dl = m.doc["sources"]["download"]["copies"]
+        assert dl["count"] == 2 and dl["chosen"] == ["P1", "L1"] and dl["in_item"] == 4
+        ranking = json.loads((profile.root("reports", EP) / "copy-ranking.json").read_text())
+        assert [c["label"] for c in ranking["copies"]] == ["P1", "L1", "M1", "L2"]
+        assert ranking["copies"][3]["incomplete"] and ranking["copies"][2]["many_dropouts"]
+        first = {r["Name"] for r in read_download_manifest(folder / "download-manifest.csv")}
+
+        with store.transaction(by="op", reason="test") as m:          # raised to 3: M1 is next
+            m.set("mode.copies", 3, by="op")
+        state = _run_intake(profile, server, "intake-copies-3")
+        assert [state["steps"][s]["status"] for s in ("download", "inventory")] == ["passed", "passed"], state
+        assert store.load().capture_labels == ["L1", "M1", "P1"]
+        rows = {r["Name"] for r in read_download_manifest(folder / "download-manifest.csv")}
+        assert first < rows and "DS9-S02E18-Profit and Loss-M1.tbc" in rows
+        tbc_gets = [p for p, _ in server.requests if p.endswith(".tbc")]
+        assert sorted(p.rsplit("-", 1)[-1] for p in tbc_gets) == ["L1.tbc", "M1.tbc", "P1.tbc"]   # none twice
+    finally:
+        server.close()
+
+
+def test_a_local_folder_with_more_copies_than_the_count_uses_the_best(profile, tmp_path):
+    from tests.unit.test_copies import sidecar
+
+    folder = tmp_path / "VOY S01E01 rip"
+    folder.mkdir()
+    for label, w in (("L1", 38.0), ("P1", 41.0), ("P2", 40.5)):
+        base = folder / f"VOY-S01E01-Caretaker-{label}.tbc"
+        base.write_bytes(b"t" * 100)
+        sidecar(folder / (base.name + ".json"), wsnr=w, fields=50)
+    store = create_from_local(profile, folder, actor="op")
+    with store.transaction(by="op", reason="test") as m:
+        m.set("mode.copies", 2, by="op")
+    state = Engine(profile, intake_plan("VOY:S01E01", download=False, job="local", include_stack_reference=False),
+                   actor="op").run()
+    assert state["steps"]["inventory"]["status"] == "passed", state
+    assert store.load().capture_labels == ["P1", "P2"]
+    assert (folder / "VOY-S01E01-Caretaker-L1.tbc").is_file()              # the folder is never touched

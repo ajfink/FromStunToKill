@@ -493,6 +493,7 @@ class Services:
         if resume is not None:
             return resume
         self.record_lossless_choice(episode)
+        self.record_copies_choice(episode)
         path = ws.state_dir / "plans" / f"{plan['job']}.plan.json"
         atomic_write_json(path, plan)
         return path
@@ -508,6 +509,97 @@ class Services:
                                                    + ("on" if want else "off") + " (the app's setting now)") as m:
             m.set("mode.lossless_intermediate", want, by=actor, note="taken from the app setting when intake started")
         return want
+
+    # ---------------------------------------------------------------- copies (ADR 0021)
+    def _copies_on_disk(self, m) -> list[str]:
+        """Capture labels whose TBC is in the episode's download folder, whole or in part."""
+        from fstk.stages.intake import copy_label
+
+        try:
+            folder = self.profile.episode_downloads(m.episode, m.doc.get("sources") or {})
+        except Exception:                               # no download folder for this kind of project
+            return []
+        if not folder.is_dir():
+            return []
+        return sorted({copy_label(p.name) for p in folder.iterdir()
+                       if p.is_file() and p.name.casefold().endswith(".tbc") and p.stat().st_size > 0
+                       and copy_label(p.name)})
+
+    def _copies_bound(self, m, catalog_bytes: int) -> int:
+        """The catalog download size cut to the episode's copy count (every sidecar + its count of the largest
+        copies); the full size when it uses every copy or the catalog lists no files."""
+        from fstk.stages.intake import bound_bytes
+        from fstk.workspace import copies
+
+        count = copies.episode_count(m)
+        if count is None:
+            return catalog_bytes
+        try:
+            ep = m.episode
+            entry = self.catalog().find(ep.series, ep.season, ep.number)
+        except Exception:                                   # the catalog is navigation; the full size is safe
+            return catalog_bytes
+        files = [(f["name"], int(f.get("size") or 0)) for f in (getattr(entry, "selected_files", None) or [])]
+        return min(catalog_bytes, bound_bytes(files, count)) if files else catalog_bytes
+
+    def record_copies_choice(self, episode: str | EpisodeId, *, actor: str = "app") -> int | None:
+        """A new intake starts: an episode without a copy count takes the app's default (ADR 0021). An episode that
+        already has copies (downloaded before the count existed) keeps every copy, so it is left unset."""
+        from fstk.workspace import copies
+
+        ws = self.workspace(episode)
+        m = ws.store.load()
+        if copies.episode_count(m) is not None:
+            return copies.episode_count(m)
+        if copies.in_use(m) or self._copies_on_disk(m):
+            return None
+        n = copies.profile_default(self.app_prefs())
+        with ws.store.transaction(by=actor, reason=f"intake started: {n} copies (the app's default now)") as mm:
+            mm.set("mode.copies", n, by=actor, note="taken from the app's copies setting when intake started")
+        return n
+
+    def copies_status(self, episode: str | EpisodeId) -> dict[str, Any]:
+        """What the copies controls show for an episode: its count (None = every copy), the lowest count it may be
+        given (copies already downloaded or used: a count is only raised once copies are here), how many copies the
+        item has, and the ranking's prediction for each count when the sidecars have been read."""
+        from fstk.workspace import copies
+
+        ws = self.workspace(episode)
+        m = ws.store.load()
+        used, here = copies.in_use(m), self._copies_on_disk(m)
+        count = copies.episode_count(m)
+        report = copies.read_report(self.profile.root("reports", ws.episode) / "copy-ranking.json")
+        in_item = len((m.doc["sources"].get("catalog") or {}).get("capture_labels") or []) or None
+        if report:
+            in_item = len(report.get("copies") or []) or in_item
+        started = bool(used or here)
+        current = count if count is not None else (max(used, len(here)) if started else None)
+        floor = max(used, len(here), current or 0) if started else 1
+        return {"count": count, "current": current, "default": copies.profile_default(self.app_prefs()),
+                "in_use": used, "on_disk": here, "in_item": in_item, "minimum": max(1, floor),
+                "started": started, "curve": (report or {}).get("curve") or [],
+                "chosen": (report or {}).get("chosen") or [], "ranking": report}
+
+    def set_copies(self, episode: str | EpisodeId, n: int, *, actor: str = "operator") -> bool:
+        """Give an episode its copy count. Before anything is downloaded any count from 1 to 12; after that it can
+        only be raised (copies already here are never dropped). True when the count changed."""
+        from fstk.workspace import copies
+
+        try:
+            n = copies.check_count(n)
+        except ValueError as exc:
+            raise FstkError(str(exc)) from None
+        st = self.copies_status(episode)
+        if n < st["minimum"]:
+            raise FstkError(f"{episode} already has {st['minimum']} copies downloaded or in use; the count can only "
+                            f"be raised (to {st['minimum']}-{copies.MAX_COPIES})")
+        if st["count"] == n:
+            return False
+        ws = self.workspace(episode)
+        with ws.store.transaction(by=actor, reason=f"copies: {n}") as mm:
+            mm.set("mode.copies", n, by=actor,
+                   note="raised: more copies are downloaded and stacked" if st["started"] else "chosen before download")
+        return True
 
     def write_delivery_plan(self, episode: str | EpisodeId) -> Path:
         """Everything after intake (``workflow.plans.delivery_plan``)."""
@@ -1703,6 +1795,7 @@ class Services:
                     unknown.append(label)
                     continue
                 folder = self.profile.episode_downloads(ep, sources)
+                size = self._copies_bound(m, int(size))
                 needs.append(Need(label, folder, download_need(int(size), folder)))
             elif it.kind in ("delivery", "reencode"):
                 if it.episode in intake_waiting:
@@ -1809,7 +1902,7 @@ class Services:
     # ---------------------------------------------------------------- settings
     APP_PREFS: ClassVar[dict[str, Any]] = {"operator": "", "notifications": True, "catalog_refresh_days": 30, "log_level": "INFO",
                  "priority": "below_normal", "progress_columns": {}, "pane_sizes": {},
-                 "restart_when_idle": False, "lossless_intermediate": False}
+                 "restart_when_idle": False, "lossless_intermediate": False, "copies_default": 5}
 
     def app_prefs(self) -> dict[str, Any]:
         return {**self.APP_PREFS, **(self.profile.ui or {})}
@@ -1831,6 +1924,8 @@ class Services:
             raise FstkError("pane sizes must be a mapping of pane name to sizes")
         if not (1 <= int(merged["catalog_refresh_days"]) <= 365):
             raise FstkError("catalog check interval must be 1–365 days")
+        if type(merged["copies_default"]) is not int or not (1 <= merged["copies_default"] <= 12):
+            raise FstkError("the copies setting must be a whole number from 1 to 12")
         self.profile.ui = {k: merged[k] for k in self.APP_PREFS}
         self.profile.save()
         apply_app_prefs(self.profile)

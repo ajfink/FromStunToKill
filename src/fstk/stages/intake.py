@@ -75,6 +75,75 @@ def archive_mixups(ctx, identifier: str, sel):
     return replace(sel, files=kept)
 
 
+COPY_SUFFIXES = (".tbc.json", ".tbc", ".efm.7z", ".efm")
+
+
+def copy_label(name: str) -> str | None:
+    """``DS9-S02E23-Crossover-P2.efm.7z`` → ``P2`` (the label the inventory gives the capture); None otherwise."""
+    from fstk.workspace.local_source import CAPTURE_RE
+
+    base = PurePosixPath(str(name)).name
+    for suffix in COPY_SUFFIXES:
+        if base.casefold().endswith(suffix):
+            stem = base[: -len(suffix)]
+            label = stem.rsplit("-", 1)[-1] if "-" in stem else ""
+            return label if CAPTURE_RE.fullmatch(label) else None
+    return None
+
+
+def copy_groups(files) -> dict[str, list]:
+    """The item's files by capture label (each copy's TBC, its sidecar and its EFM)."""
+    out: dict[str, list] = {}
+    for f in files:
+        label = copy_label(f.name)
+        if label is not None:
+            out.setdefault(label, []).append(f)
+    return out
+
+
+def _sidecars(files) -> list:
+    return [f for f in files if f.name.casefold().endswith(".tbc.json")]
+
+
+def _on_disk(dest: Path, groups: dict[str, list]) -> list[str]:
+    """Copies whose TBC is already in the folder, whole or in part: always kept (a count never goes down)."""
+    return [label for label, fs in groups.items()
+            if any(f.is_tbc and (dest / f.name).is_file() and (dest / f.name).stat().st_size > 0 for f in fs)]
+
+
+def bound_bytes(files: list[tuple[str, int]], count: int | None) -> int:
+    """The most a download of ``count`` copies can be, before the sidecars say which (the space checks): every
+    sidecar plus the ``count`` largest copies. ``files``: (name, size) of the item's files."""
+    groups: dict[str, int] = {}
+    total = 0
+    for name, size in files:
+        label = copy_label(name)
+        if name.casefold().endswith(".tbc.json") or label is None:
+            total += int(size)
+        else:
+            groups[label] = groups.get(label, 0) + int(size)
+    sizes = sorted(groups.values(), reverse=True)
+    return total + sum(sizes if count is None else sizes[:count])
+
+
+def rank_copies(ctx, dest: Path, groups: dict[str, list], count: int | None) -> tuple[list[str], dict]:
+    """Rank the copies from their sidecars (all in ``dest``) and choose ``count`` of them (ADR 0021): the copies
+    already on disk first, then the best others. Writes ``reports/copy-ranking.json``."""
+    from fstk.workspace import copies
+
+    paths = {}
+    for label, fs in groups.items():
+        side = next((f for f in fs if f.name.casefold().endswith(".tbc.json")), None)
+        if side is not None:
+            paths[label] = dest / side.name
+    report = ctx.root("reports") / "copy-ranking.json"
+    ranked = copies.rank(copies.scores_from(paths, report))
+    keep = _on_disk(dest, groups)
+    chosen = copies.choose(ranked, count, keep)
+    doc = copies.write_report(report, ranked, count=count, chosen=chosen, keep=keep)
+    return chosen, {**doc, "path": str(report)}
+
+
 @register
 class ArchiveDownload(Stage):
     id = "archive-download"
@@ -91,8 +160,30 @@ class ArchiveDownload(Stage):
         client = ctx.tool("archive")
         sel = archive_mixups(ctx, ident, client.selection(ident))
         dest = downloads_folder(ctx, m)
+        from fstk.workspace.copies import episode_count
+
+        count = episode_count(m)
+        groups = copy_groups(sel.files)
+        limited = count is not None and count < len(groups)
+        files, chosen, note = list(sel.files), None, ""
+        if limited:
+            sides = _sidecars(sel.files)
+            ready = all((dest / f.name).is_file() and (dest / f.name).stat().st_size == f.size for f in sides)
+            if ready:                                  # the sidecars are here: the choice is known now
+                chosen, _ = rank_copies(ctx, dest, groups, count)
+                note = f"best {len(chosen)} of {len(groups)} copies ({', '.join(chosen)})"
+            else:                                      # sized for the largest copies; chosen once sidecars arrive
+                keep = _on_disk(dest, groups)
+                others = sorted((lab for lab in groups if lab not in keep),
+                                key=lambda lab: -sum(f.size for f in groups[lab]))
+                chosen = keep + others[: max(0, count - len(keep))]
+                note = (f"best {max(count, len(keep))} of {len(groups)} copies, chosen from their sidecars "
+                        f"(space checked for the largest)")
+            want = {lab for lab in chosen}
+            files = [f for f in sel.files if f.name.casefold().endswith(".tbc.json") or copy_label(f.name) in want
+                     or copy_label(f.name) is None]
         missing = 0
-        for f in sel.files:
+        for f in files:
             p = dest / f.name
             have = p.stat().st_size if p.is_file() else 0
             if have > f.size:
@@ -106,21 +197,40 @@ class ArchiveDownload(Stage):
             space = SpaceNeed("downloads_root", missing / GIB, "live Archive metadata sizes minus bytes present",
                               target=dest)
         manifest_path = dest / "download-manifest.csv"
+        total = sum(f.size for f in files)
         return StepPlan(self.id, params, outputs=[manifest_path], space=space,
-                        summary=f"{len(sel.files)} files, {sel.total_bytes / GIB:.1f} GiB "
-                                f"({missing / GIB:.1f} GiB to fetch) → {dest}",
+                        summary=f"{len(files)} files, {total / GIB:.1f} GiB "
+                                f"({missing / GIB:.1f} GiB to fetch) → {dest}" + (f"; {note}" if note else ""),
                         data={"identifier": ident, "dest": str(dest), "manifest": str(manifest_path),
-                              "selection": [{"name": f.name, "size": f.size, "md5": f.md5} for f in sel.files],
-                              "title": sel.title, "total": sel.total_bytes})
+                              "selection": [{"name": f.name, "size": f.size, "md5": f.md5} for f in files],
+                              "item": [{"name": f.name, "size": f.size, "md5": f.md5} for f in sel.files],
+                              "copies": count if limited else None, "copies_in_item": len(groups),
+                              "title": sel.title, "total": total})
 
     def run(self, ctx, plan):
         from fstk.tools.archive_http import RemoteFile, Selection
 
         d = plan.data
         client = ctx.tool("archive")
+        dest = Path(d["dest"])
+        ranking = None
+        if d.get("copies"):                       # ADR 0021: every sidecar first, then the best copies
+            item = [RemoteFile(**f) for f in d["item"]]
+            sides = _sidecars(item)
+            dest.mkdir(parents=True, exist_ok=True)
+            for i, f in enumerate(sides, start=1):
+                ctx.report(0.0, f"Sidecar {i}/{len(sides)}: {f.name}")
+                client.fetch(d["identifier"], f, dest, cancel=ctx.cancel)
+            groups = copy_groups(item)
+            chosen, ranking = rank_copies(ctx, dest, groups, d["copies"])
+            want = set(chosen)
+            files = [f for f in item if f.name.casefold().endswith(".tbc.json") or copy_label(f.name) in want
+                     or copy_label(f.name) is None]
+            ctx.report(0.0, f"Copies ranked from their sidecars: using {', '.join(chosen)} of {len(groups)}")
+            d = {**d, "selection": [{"name": f.name, "size": f.size, "md5": f.md5} for f in files],
+                 "total": sum(f.size for f in files)}
         sel = Selection(d["identifier"], d["title"], tuple(RemoteFile(**f) for f in d["selection"]))
         total = max(1, d["total"])
-        dest = Path(d["dest"])
         done: dict[str, int] = {}
         for f in d["selection"]:                          # a resumed run starts from what is already on disk
             p = dest / f["name"]
@@ -138,15 +248,20 @@ class ArchiveDownload(Stage):
         manifest = client.download_item(sel, Path(d["dest"]), source_url=f"https://archive.org/details/{d['identifier']}",
                                         progress=progress, checking=checking, cancel=ctx.cancel)
         out = StepOutput()
-        out.sources_update = {"archive_item_verified": True,
-                              "download": {"manifest": str(manifest), "verified_utc": utc_now_iso(),
-                                           "files": len(sel.files), "bytes": sel.total_bytes,
-                                           "archive_title": d["title"]}}
+        out.data["selection"] = d["selection"]
+        download = {"manifest": str(manifest), "verified_utc": utc_now_iso(), "files": len(sel.files),
+                    "bytes": sel.total_bytes, "archive_title": d["title"]}
+        if ranking is not None:
+            download["copies"] = {"count": d["copies"], "in_item": d.get("copies_in_item"),
+                                  "chosen": ranking["chosen"], "ranking": ranking["path"],
+                                  "predicted_noise": ranking.get("predicted_noise")}
+            out.report = Path(ranking["path"])
+        out.sources_update = {"archive_item_verified": True, "download": download}
         return out
 
     def verify(self, ctx, plan, output):
         rows = read_download_manifest(Path(plan.data["manifest"]))
-        want = {(f["name"], f["size"], f["md5"]) for f in plan.data["selection"]}
+        want = {(f["name"], f["size"], f["md5"]) for f in (output.data.get("selection") or plan.data["selection"])}
         got = {(r["Name"], int(r["Bytes"]), r["MD5"].lower()) for r in rows}
         issues = [] if want == got else ["download-manifest.csv does not match the live selection"]
         dest = Path(plan.data["dest"])
@@ -202,6 +317,29 @@ def capture_system(folder: Path, scan: dict) -> str | None:
     return next(iter(kinds), None)
 
 
+def _copies_in_use(ctx, folder: Path, scan: dict) -> tuple[dict, str]:
+    """The captures the episode uses (ADR 0021): all of them when the episode has no copy count (downloaded before
+    the count existed) or holds no more than its count; otherwise its count of the best, ranked from their sidecars,
+    always keeping the copies it already uses. Copies in the folder with a sidecar but no TBC are never captures."""
+    from fstk.workspace import copies
+
+    count = copies.episode_count(ctx.manifest)
+    caps = scan["captures"]
+    if count is None or len(caps) <= count:
+        return scan, (f"{len(caps)} copies: every copy there is (the episode's count is {count})"
+                      if count is not None and len(caps) < count else "")
+    report = ctx.root("reports") / "copy-ranking.json"
+    ranked = copies.rank(copies.scores_from({c["label"]: folder / c["json_file"] for c in caps}, report))
+    keep = ctx.manifest.capture_labels
+    chosen = copies.choose(ranked, count, keep)
+    copies.write_report(report, ranked, count=count, chosen=chosen, keep=keep)
+    want = {lab.casefold() for lab in chosen}
+    kept = [c for c in caps if c["label"].casefold() in want]
+    left = [c["label"] for c in caps if c["label"].casefold() not in want]
+    return {**scan, "captures": kept}, (f"best {len(kept)} of {len(caps)} copies: {', '.join(chosen)}; not used: "
+                                        f"{', '.join(left)} (reports/copy-ranking.json)")
+
+
 @register
 class CaptureInventory(Stage):
     id = "capture-inventory"
@@ -222,14 +360,17 @@ class CaptureInventory(Stage):
         mismatch = folder_disagrees(scan, ctx.episode)
         if mismatch:
             raise GateError(mismatch)
+        scan, copies_note = _copies_in_use(ctx, folder, scan)
         files = [folder / c[f"{k}_file"] for c in scan["captures"] for k in ("tbc", "json", "efm", "analogue")
                  if c.get(f"{k}_file")]
         report = ctx.root("reports") / "capture-inventory.json"
         system = capture_system(folder, scan)
         return StepPlan(self.id, params, inputs=files, outputs=[report],
                         input_scope={str(p): SCOPE_HEAD_TAIL for p in files},
-                        summary=f"{len(scan['captures'])} captures in {folder}",
-                        data={"folder": str(folder), "scan": scan, "report": str(report), "system": system})
+                        summary=f"{len(scan['captures'])} captures in {folder}"
+                                + (f" ({copies_note})" if copies_note else ""),
+                        data={"folder": str(folder), "scan": scan, "report": str(report), "system": system,
+                              "copies_note": copies_note})
 
     def run(self, ctx, plan):
         m = ctx.manifest
@@ -263,6 +404,8 @@ class CaptureInventory(Stage):
         atomic_write_json(plan.data["report"], {**inventory, "fstk_mode": mode,
                                                 "download_manifest_cross_checked": bool(md5_by_name)})
         out = StepOutput(report=Path(plan.data["report"]))
+        if plan.data.get("copies_note"):
+            out.notes.append(plan.data["copies_note"])
         system = plan.data.get("system")
         if system:
             out.measure("video.system", system, note="ld-decode's JSON of every capture (ADR 0016)")

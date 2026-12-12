@@ -29,13 +29,15 @@ def step_name(stage_id: str, fallback: str = "") -> str:
 #: (what it does, what you get, when it stops for you — "" when it never does)
 STEP_HELP: dict[str, tuple[str, str, str]] = {
     "archive-download": (
-        "Downloads this episode's LaserDisc captures (TBC, JSON and EFM files) from the Internet Archive, checking "
-        "each file's size and MD5. An interrupted download resumes where it stopped.",
-        "The capture files in your downloads folder.",
+        "Downloads this episode's LaserDisc captures from the Internet Archive, checking each file's size and MD5. "
+        "Every copy's small sidecar (JSON) comes first; the copies are ranked from it and only the best are "
+        "downloaded (the episode's copies number, from Settings › General). An interrupted download resumes where it "
+        "stopped.",
+        "The capture files in your downloads folder, and the ranking of the copies (reports/copy-ranking.json).",
         ""),
     "capture-inventory": (
         "Pairs each capture's picture, metadata and audio files, names the captures (L1, M1, P1 …) and confirms "
-        "they are all the same episode.",
+        "they are all the same episode. A folder with more copies than the episode's number uses the best of them.",
         "The list of captures every later step uses.",
         ""),
     "efm-decode": (

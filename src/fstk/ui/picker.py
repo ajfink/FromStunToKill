@@ -106,6 +106,18 @@ class EpisodePicker(QDialog):
         dlrow.addWidget(self.dl_label, 1)
         dlrow.addWidget(self.dl_choose)
         dlrow.addWidget(self.dl_default)
+        from fstk.workspace import copies as copies_mod
+
+        self.copies = QComboBox()
+        self.copies.setObjectName("copies")
+        for n in range(1, copies_mod.MAX_COPIES + 1):
+            self.copies.addItem(f"{n} {'copy' if n == 1 else 'copies'}", n)
+        self.copies_default = copies_mod.profile_default(services.app_prefs()) if hasattr(services, "app_prefs") \
+            else copies_mod.DEFAULT_COPIES
+        self.copies.setCurrentIndex(self.copies.findData(self.copies_default))
+        self.copies_touched = False                           # True once the person picks a number here
+        self.copies.activated.connect(lambda *_: setattr(self, "copies_touched", True))
+        dlrow.addWidget(self.copies)
         self.no_dvd = QCheckBox("No DVD (LaserDisc only)")
         self.no_dvd.setObjectName("no_dvd")
         dlrow.addWidget(self.no_dvd)
@@ -132,6 +144,9 @@ class EpisodePicker(QDialog):
             "dl_default": "Download this episode into the app's default downloads folder (Settings → Folders).",
             "begin_btn": "Create the workspace if needed and start downloading the selected episode now "
                          "(intake, after the free-space check). Needs an episode selected.",
+            "copies": "Copies of the episode to download and stack (starts at Settings › General). Only the best are "
+                      "downloaded, ranked from every copy's small sidecar file. For an episode already downloaded "
+                      "the number can only be raised.\n\n" + copies_mod.tooltip(),
             "no_dvd": "Record that the episodes you begin have no DVD: they take the LaserDisc-only route (no DVD "
                       "alignment, no DVD 5.1 or subtitles). An episode that already has a DVD recorded keeps it.",
             "local_btn": "Use captures you already have in a folder or on a network share, instead of downloading.",
@@ -294,6 +309,7 @@ class EpisodePicker(QDialog):
             self.detail.setPlainText("Select an episode.")
             return
         e, st = data
+        copies_line = self.show_copies(e, st)
         rows = getattr(self, "presence", {}).get(e.episode_id.canonical, [])
         others = [p for p in rows if not p.mine]
         self.handed = self.services.handed_to_me(e.episode_id) if others and st.state != "workspace" else None
@@ -308,7 +324,8 @@ class EpisodePicker(QDialog):
                  f"Kind         : {e.kind}",
                  f"Captures     : {', '.join(e.capture_labels) or '—'}",
                  f"Raw EFM files: {'—' if e.raw_efm_count is None else e.raw_efm_count}",
-                 f"Download size: {(e.selected_bytes or 0) / 1024 ** 3:.1f} GiB", "",
+                 f"Download size: {(e.selected_bytes or 0) / 1024 ** 3:.1f} GiB",
+                 f"Copies to use: {copies_line}", "",
                  f"On this machine: {st.state} — {st.detail}"]
         if st.downloads_dir:
             lines.append(f"Capture folder : {st.downloads_dir}")
@@ -393,6 +410,37 @@ class EpisodePicker(QDialog):
             return
         self.begin, self.begin_list, self.chosen = True, started, started[0]
         self.accept()
+
+    # ------------------------------------------------------------ copies (ADR 0021)
+    def show_copies(self, e, st) -> str:
+        """Set the copies box for the selected episode: a new one starts at the app's default; one already
+        downloaded starts at its count, and only higher numbers can be picked. Returns the detail line."""
+        n_item = len(e.capture_labels) or None
+        status = None
+        if st.state == "workspace":
+            try:
+                status = self.services.copies_status(e.episode_id)
+            except (FstkError, OSError, ValueError, AttributeError):
+                status = None
+        floor = status["minimum"] if status and status["started"] else 1
+        current = (status["current"] if status and status["current"] else
+                   (status["count"] if status and status["count"] else self.copies_default))
+        model = self.copies.model()
+        for i in range(self.copies.count()):
+            item = model.item(i)
+            if item is not None:
+                item.setEnabled(self.copies.itemData(i) >= floor)
+        if not self.copies_touched or self.copies.currentData() < floor:
+            self.copies.setCurrentIndex(self.copies.findData(max(floor, int(current))))
+        shown = int(self.copies.currentData())
+        of = f" of {n_item}" if n_item else ""
+        if status and status["started"]:
+            used = status["in_use"] or len(status["on_disk"])
+            return (f"{used}{of} in use; raise the number and Begin download to add the next best"
+                    if used < (n_item or 99) else f"{used}{of}: every copy is in use")
+        if n_item and shown >= n_item:
+            return f"all {n_item} (the item has {n_item})"
+        return f"best {shown}{of}, ranked from their sidecars when the download starts"
 
     # ------------------------------------------------------------ download folder
     def choose_download_folder(self) -> None:

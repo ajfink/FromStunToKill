@@ -276,17 +276,26 @@ class ArchiveClient:
             manifest = dest_dir / "download-manifest.csv"
             rows = [{"Name": f.name, "Bytes": str(f.size), "MD5": f.md5, "ArchiveId": sel.identifier,
                      "Status": "verified"} for f in sel.files]
-            if manifest.exists():
+            write = not manifest.exists()
+            if not write:
                 prior = read_download_manifest(manifest)
                 key = lambda r: (r["Name"], int(r["Bytes"]), r["MD5"].lower(), r["ArchiveId"])  # noqa: E731
-                if sorted(map(key, prior)) != sorted(map(key, rows)):
-                    raise ArtifactError(f"Existing download manifest differs; preserving it and refusing to overwrite: {manifest}")
-            else:
+                old_rows, new_rows = set(map(key, prior)), set(map(key, rows))
+                if old_rows != new_rows:
+                    # ADR 0021: more copies of the same item may be added to a manifest (every earlier row kept,
+                    # unchanged); a row that would change or go is still refused
+                    if not old_rows < new_rows:
+                        raise ArtifactError(f"Existing download manifest differs; preserving it and refusing to "
+                                            f"overwrite: {manifest}")
+                    write = True
+            if write:
                 buf = io.StringIO()
                 w = csv.DictWriter(buf, fieldnames=MANIFEST_FIELDS, quoting=csv.QUOTE_ALL)
                 w.writeheader()
                 w.writerows(rows)
-                manifest.write_text(buf.getvalue(), encoding="utf-8-sig")
+                tmp = manifest.with_suffix(".csv.partial")
+                tmp.write_text(buf.getvalue(), encoding="utf-8-sig")
+                tmp.replace(manifest)
             note = dest_dir / "SOURCE-ITEM.txt"
             if note.exists():
                 if f"Archive item: {sel.identifier}" not in note.read_text(encoding="utf-8-sig").splitlines():

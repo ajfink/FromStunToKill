@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+import fstk.tools.archive_http as archive_http
 from fstk.core.errors import ArtifactError, ToolError
 from fstk.tools.archive_http import ArchiveClient, archive_identifier, read_download_manifest, select_files
 
@@ -74,6 +75,40 @@ class Server:
 
     def close(self):
         self.httpd.shutdown()
+
+
+class _Clock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, seconds):
+        self.now += seconds
+
+
+class _TimedResponse:
+    def __init__(self, data, clock, delay, *, start=0, chunk=100):
+        self.data, self.clock, self.delay = data, clock, delay
+        self.start, self.chunk, self.offset = start, chunk, 0
+        self.status = 206 if start else 200
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def read(self, _size):
+        if self.offset >= len(self.data):
+            return b""
+        count = min(self.chunk, len(self.data) - self.offset)
+        delay = self.delay(self.offset // self.chunk) if callable(self.delay) else self.delay
+        self.clock.advance(delay)
+        block = self.data[self.offset:self.offset + count]
+        self.offset += count
+        return block
 
 
 @pytest.fixture
@@ -158,6 +193,102 @@ def test_dropped_connection_resumes_with_range(tmp_path):
             assert (tmp_path / name).read_bytes() == data
     finally:
         s.close()
+
+
+def _small_speed_policy(monkeypatch):
+    """Make the real rate-window logic deterministic and quick for the fake response tests."""
+    monkeypatch.setattr(archive_http, "SLOW_DOWNLOAD_BPS", 1_000)
+    monkeypatch.setattr(archive_http, "SLOW_SPEED_GRACE_S", 0.0)
+    monkeypatch.setattr(archive_http, "SLOW_SPEED_WINDOW_S", 1.0)
+    monkeypatch.setattr(archive_http, "SLOW_SPEED_WINDOWS", 3)
+    monkeypatch.setattr(archive_http, "SLOW_RECONNECT_COOLDOWN_S", 0.0)
+    monkeypatch.setattr(archive_http, "MAX_INEFFECTIVE_SLOW_RECONNECTS", 3)
+
+
+def test_sustained_slow_download_reconnects_three_times_then_continues(tmp_path, monkeypatch, caplog):
+    """Three ineffective speed reconnects stop further reconnects, preserving and verifying the whole file."""
+    _small_speed_policy(monkeypatch)
+    clock = _Clock()
+    data = bytes(range(160)) * 10
+    requests = []
+
+    def opener(req, _timeout):
+        raw_range = req.get_header("Range")
+        start = int(raw_range.removeprefix("bytes=").removesuffix("-")) if raw_range else 0
+        requests.append(raw_range)
+        return _TimedResponse(data[start:], clock, 1.0, start=start)
+
+    client = ArchiveClient(opener=opener, monotonic=clock)
+    remote = archive_http.RemoteFile("slow.tbc", len(data), hashlib.md5(data).hexdigest())
+    with caplog.at_level("WARNING", logger="fstk.archive_http"):
+        assert client.fetch("test", remote, tmp_path) == "verified"
+
+    assert requests == [None, "bytes=300-", "bytes=600-", "bytes=900-"]
+    assert (tmp_path / remote.name).read_bytes() == data
+    assert "continuing without further speed-triggered reconnects" in caplog.text
+
+
+def test_speed_recovery_clears_the_ineffective_reconnect_count(tmp_path, monkeypatch):
+    """A reconnect that restores at least 10 Mbps re-arms the three-ineffective-reconnect limit."""
+    _small_speed_policy(monkeypatch)
+    clock = _Clock()
+    data = bytes(range(220)) * 10
+    requests = []
+
+    def opener(req, _timeout):
+        raw_range = req.get_header("Range")
+        start = int(raw_range.removeprefix("bytes=").removesuffix("-")) if raw_range else 0
+        request_number = len(requests)
+        requests.append(raw_range)
+        # The first response is slow. The first resumed connection gets one fast window, then slows again.
+        delay = (lambda n: 0.25 if n < 4 else 1.0) if request_number == 1 else 1.0
+        return _TimedResponse(data[start:], clock, delay, start=start)
+
+    client = ArchiveClient(opener=opener, monotonic=clock)
+    remote = archive_http.RemoteFile("recovers.tbc", len(data), hashlib.md5(data).hexdigest())
+    assert client.fetch("test", remote, tmp_path) == "verified"
+
+    assert requests == [None, "bytes=300-", "bytes=1000-", "bytes=1300-", "bytes=1600-"]
+    assert (tmp_path / remote.name).read_bytes() == data
+
+
+def test_slow_speed_reconnects_obey_the_cooldown(tmp_path, monkeypatch):
+    _small_speed_policy(monkeypatch)
+    monkeypatch.setattr(archive_http, "SLOW_RECONNECT_COOLDOWN_S", 5.0)
+    clock = _Clock()
+    data = bytes(range(100)) * 10
+    requests = []
+
+    def opener(req, _timeout):
+        raw_range = req.get_header("Range")
+        start = int(raw_range.removeprefix("bytes=").removesuffix("-")) if raw_range else 0
+        requests.append(raw_range)
+        return _TimedResponse(data[start:], clock, 1.0, start=start)
+
+    client = ArchiveClient(opener=opener, monotonic=clock)
+    remote = archive_http.RemoteFile("cooldown.tbc", len(data), hashlib.md5(data).hexdigest())
+    assert client.fetch("test", remote, tmp_path) == "verified"
+
+    # First reconnect is at byte 300; the next one waits until five seconds after it, at byte 800.
+    assert requests == [None, "bytes=300-", "bytes=800-"]
+    assert (tmp_path / remote.name).read_bytes() == data
+
+
+def test_fast_download_does_not_trigger_slow_speed_reconnect(tmp_path, monkeypatch):
+    _small_speed_policy(monkeypatch)
+    clock = _Clock()
+    data = bytes(range(100)) * 10
+    requests = []
+
+    def opener(req, _timeout):
+        raw_range = req.get_header("Range")
+        requests.append(raw_range)
+        return _TimedResponse(data, clock, 0.25)
+
+    client = ArchiveClient(opener=opener, monotonic=clock)
+    remote = archive_http.RemoteFile("fast.tbc", len(data), hashlib.md5(data).hexdigest())
+    assert client.fetch("test", remote, tmp_path) == "verified"
+    assert requests == [None]
 
 
 def test_differing_existing_manifest_is_preserved(server, tmp_path):

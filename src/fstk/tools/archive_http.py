@@ -23,6 +23,7 @@ import hashlib
 import http.client
 import io
 import json
+import logging
 import re
 import ssl
 import time
@@ -46,9 +47,16 @@ CHUNK = 4 * 1024 * 1024
 MANIFEST_FIELDS = ("Name", "Bytes", "MD5", "ArchiveId", "Status")
 VERIFIED_FIELDS = ("Name", "Bytes", "MD5", "ArchiveId")
 RETRIES = 8
+SLOW_DOWNLOAD_BPS = 10_000_000       # decimal bits/s: 10 Mbps = 1.25 MB/s
+SLOW_SPEED_GRACE_S = 30.0
+SLOW_SPEED_WINDOW_S = 30.0
+SLOW_SPEED_WINDOWS = 3               # consecutive low windows (90 s) before reconnecting
+SLOW_RECONNECT_COOLDOWN_S = 300.0
+MAX_INEFFECTIVE_SLOW_RECONNECTS = 3  # stop reconnecting after three fail to restore >= 10 Mbps
 CERT_HINT = ("FromStunToKill could not verify archive.org's certificate: this Python has no usable certificate "
              "bundle. Restart FromStunToKill (its launcher installs certifi) and run intake again. If it still "
              "fails, something on the network may be intercepting HTTPS.")
+LOG = logging.getLogger("fstk.archive_http")
 
 
 def _certificate_error(exc: BaseException) -> bool:
@@ -127,13 +135,83 @@ def _default_open(request: urllib.request.Request, timeout: float):
     return urllib.request.urlopen(request, timeout=timeout, context=ssl_context())
 
 
+class _SlowSpeedMonitor:
+    """Reconnect a response that stays below the minimum speed, but stop if reconnects do not help."""
+
+    def __init__(self, clock: Callable[[], float]):
+        self.clock = clock
+        self.slow_reconnects = 0
+        self.ineffective_reconnects = 0
+        self.awaiting_improvement = False
+        self.last_reconnect: float | None = None
+        self.disabled = False
+        self.begin_response()
+
+    def begin_response(self) -> None:
+        """Start the grace period and fresh windows for a new HTTP response."""
+        self.response_elapsed = 0.0
+        self.window_elapsed = 0.0
+        self.window_bytes = 0
+        self.low_windows = 0
+
+    def observe(self, size: int, read_elapsed: float) -> tuple[str, float] | None:
+        """Return (action, Mbps) at a completed speed window, or None between windows."""
+        if self.disabled or size <= 0:
+            return None
+        elapsed = max(0.0, read_elapsed)
+        if self.response_elapsed < SLOW_SPEED_GRACE_S:
+            self.response_elapsed += elapsed
+            # Do not let the read that crossed the grace boundary count as a speed sample.
+            if self.response_elapsed >= SLOW_SPEED_GRACE_S:
+                self.window_elapsed = 0.0
+                self.window_bytes = 0
+            return None
+
+        self.window_elapsed += elapsed
+        self.window_bytes += size
+        if self.window_elapsed < SLOW_SPEED_WINDOW_S:
+            return None
+
+        rate_mbps = (self.window_bytes * 8 / self.window_elapsed) / 1_000_000
+        self.window_elapsed = 0.0
+        self.window_bytes = 0
+        if rate_mbps >= SLOW_DOWNLOAD_BPS / 1_000_000:
+            recovered = self.awaiting_improvement
+            self.low_windows = 0
+            if recovered:
+                self.ineffective_reconnects = 0
+                self.awaiting_improvement = False
+            return ("recovered", rate_mbps) if recovered else None
+
+        self.low_windows = min(self.low_windows + 1, SLOW_SPEED_WINDOWS)
+        if self.low_windows < SLOW_SPEED_WINDOWS:
+            return None
+
+        now = self.clock()
+        if (self.last_reconnect is not None
+                and now - self.last_reconnect < SLOW_RECONNECT_COOLDOWN_S):
+            return None
+        if self.awaiting_improvement:
+            self.ineffective_reconnects += 1
+            if self.ineffective_reconnects >= MAX_INEFFECTIVE_SLOW_RECONNECTS:
+                self.disabled = True
+                return "exhausted", rate_mbps
+        self.slow_reconnects += 1
+        self.awaiting_improvement = True
+        self.last_reconnect = now
+        self.begin_response()
+        return "reconnect", rate_mbps
+
+
 class ArchiveClient:
     def __init__(self, *, base_url: str = "https://archive.org", opener: Opener | None = None,
-                 timeout: float = 90.0, retry_delay: float = 2.0):
+                 timeout: float = 90.0, retry_delay: float = 2.0,
+                 monotonic: Callable[[], float] | None = None):
         self.base_url = base_url.rstrip("/")
         self.open = opener or _default_open
         self.timeout = timeout
         self.retry_delay = retry_delay
+        self.monotonic = monotonic or time.monotonic
 
     def metadata(self, identifier: str) -> dict[str, Any]:
         url = f"{self.base_url}/metadata/{urllib.parse.quote(identifier)}"
@@ -202,6 +280,7 @@ class ArchiveClient:
                 progress(f.name, f.size, f.size)
             return "already-verified"
         attempts = 0
+        speed = _SlowSpeedMonitor(self.monotonic)
         while have < f.size:
             if cancel is not None and cancel.is_set():
                 raise ToolError(f"download cancelled; partial data retained for resume: {path}")
@@ -215,11 +294,15 @@ class ArchiveClient:
                     if have and status != 206:
                         raise ToolError(f"server ignored the resume request for {f.name} (HTTP {status}); "
                                         "partial data retained")
+                    speed.begin_response()
+                    reconnect_slow = False
                     with path.open("ab") as out:
                         while True:
                             if cancel is not None and cancel.is_set():
                                 raise ToolError(f"download cancelled; partial data retained for resume: {path}")
+                            read_started = self.monotonic()
                             block = resp.read(CHUNK)
+                            read_elapsed = self.monotonic() - read_started
                             if not block:
                                 break
                             if have + len(block) > f.size:
@@ -230,6 +313,30 @@ class ArchiveClient:
                             have += len(block)
                             if progress:
                                 progress(f.name, have, f.size)
+                            if have < f.size:
+                                decision = speed.observe(len(block), read_elapsed)
+                                if decision:
+                                    action, rate_mbps = decision
+                                    if action == "reconnect":
+                                        LOG.warning(
+                                            "Archive download slow; reconnecting file=%s rate=%.2f Mbps "
+                                            "reconnect=%d range_from=%d",
+                                            f.name, rate_mbps, speed.slow_reconnects, have)
+                                        reconnect_slow = True
+                                        break
+                                    if action == "recovered":
+                                        LOG.info("Archive download speed recovered file=%s rate=%.2f Mbps",
+                                                 f.name, rate_mbps)
+                                    elif action == "exhausted":
+                                        LOG.warning(
+                                            "Archive download remains slow after %d ineffective reconnects; "
+                                            "continuing without further speed-triggered reconnects file=%s "
+                                            "rate=%.2f Mbps",
+                                            MAX_INEFFECTIVE_SLOW_RECONNECTS, f.name, rate_mbps)
+                if reconnect_slow:
+                    # The response and output stream are closed/flushed. Keep the partial bytes and digest,
+                    # then let the next iteration resume at exactly the current file size.
+                    continue
                 attempts = 0
             except (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError) as exc:
                 if _certificate_error(exc):                 # retrying cannot fix a trust-store problem
@@ -241,6 +348,7 @@ class ArchiveClient:
                     raise ToolError(f"download of {f.name} failed after {RETRIES} retries: {exc}. "
                                     "Partial data is retained; rerun to resume.") from None
                 time.sleep(self.retry_delay * attempts)
+                speed.begin_response()
                 have = path.stat().st_size
                 digest = hashlib.md5()
                 with path.open("rb") as stream:

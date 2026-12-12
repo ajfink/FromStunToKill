@@ -4154,3 +4154,21 @@ No app code changed.
   in motion. fstk's cross_colour_ratio rises when flat-area noise falls: not a decision measure on its own.
 - Next (owner): run it on two or three more episodes, one with obvious rainbows, to set the thresholds of a
   DVD-free rule; then decide on replacing the static-area chroma filter with the MVTools cleanup.
+
+## CP207 - slow Archive downloads reconnect and resume (2026-12-12)
+
+Archive downloads already resumed with HTTP Range after a connection error, but a response that continued delivering
+bytes below 10 Mbps could stay connected indefinitely. The ArchiveClient now measures the time spent reading response
+bytes per file (not hashing/writing time): after a 30-second startup grace, three consecutive 30-second windows below
+10 Mbps trigger an intentional response close. The next request resumes from the exact current file size; the partial
+file and in-memory MD5 are kept, so no large prefix is reread. The reset is separate from network-error RETRIES and
+keeps the existing size and final MD5 checks.
+
+Reconnects have a 5-minute cooldown. A complete speed window at or above 10 Mbps marks the reconnect effective and
+clears the ineffective count. After three reconnects in a row fail to reach 10 Mbps, speed-triggered reconnects are
+disabled for that file; the current stream continues and ordinary transport-error retries remain available. Warnings
+record the measured Mbps, reconnect count and resume offset; recovery is logged at INFO.
+
+Tests use an injected monotonic clock and controlled responses: persistent low speed resumes exact ranges, three
+ineffective reconnects stop without losing bytes, a recovered connection resets the ineffective count, the cooldown
+is respected, and a fast download is not interrupted. Tests: test_archive_http + 4; test_intake_flow unchanged.

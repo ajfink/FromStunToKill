@@ -142,6 +142,7 @@ class ProgressPanel(QWidget):
         self.captures_deletable: tuple[bool, str] = (False, "")
         self.allow_restart = True                    # off while a job runs in this window
         self.pack_target: str | None = None          # where the opening pack would be written (set by the window)
+        self.more_copies_possible = False            # the item has copies the episode does not use (set by the window)
         #: the episode's final output file (set by the window); the "Finished file" row after a delivery's steps
         self.final_file_source: Callable[[], Path | None] | None = None
         self.final_path: Path | None = None
@@ -413,13 +414,17 @@ class ProgressPanel(QWidget):
             add("Save DVD opening pack…", self.pack_save.emit, step.status == "passed" and bool(self.pack_target))
         if step.stage in ("archive-download", "capture-inventory"):
             menu.addSeparator()
-            add("Use more copies…", self.more_copies.emit, step.status == "passed")
+            add("Use more copies…", self.more_copies.emit, self.more_copies_possible)
         return menu
 
     def _menu_at(self, pos) -> None:
         menu = self.row_menu(self.table.rowAt(pos.y()))
         if menu is not None:
             menu.exec(self.table.viewport().mapToGlobal(pos))
+
+    def set_more_copies(self, possible: bool) -> None:
+        """Whether the episode's item has more copies than it uses or is set to use (ADR 0021)."""
+        self.more_copies_possible = bool(possible)
 
     # ------------------------------------------------------------------ DVD opening pack
     def set_pack_target(self, target: str | None, exists: bool = False) -> None:

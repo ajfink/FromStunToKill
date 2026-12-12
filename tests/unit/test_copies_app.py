@@ -217,12 +217,66 @@ def test_the_download_step_menu_offers_more_copies(svc, qtbot):
     t = ProgressTracker(plan)
     panel.set_tracker(t)
     act = next(a for a in panel.row_menu(0).actions() if a.text() == "Use more copies…")
-    assert not act.isEnabled()                                 # not downloaded yet
+    assert not act.isEnabled()                                 # the window has not said the item has more
+    panel.set_more_copies(True)                                # 5 of 6, even while the download runs (2026-12-11)
+    t.on_event({"kind": "step-start", "step": "download"})
+    panel.refresh()
+    act = next(a for a in panel.row_menu(0).actions() if a.text() == "Use more copies…")
+    assert act.isEnabled()
     t.load_state({"steps": {"download": {"status": "passed"}, "inventory": {"status": "passed"}}})
     panel.refresh()
     act = next(a for a in panel.row_menu(1).actions() if a.text() == "Use more copies…")
     assert act.isEnabled()
+    panel.set_more_copies(False)                               # every copy in use
+    assert not next(a for a in panel.row_menu(1).actions() if a.text() == "Use more copies…").isEnabled()
     fired = []
     panel.more_copies.connect(lambda: fired.append(1))
     act.trigger()
     assert fired == [1]
+
+
+@pytest.mark.gui
+def test_more_copies_is_offered_while_the_item_has_copies_not_in_use(svc, qtbot):
+    from fstk.ui.app import MainWindow
+
+    ep = _new_episode(svc)                                     # S02E18: the catalog lists its copies
+    n_item = len(svc.workspace(ep).store.load().doc["sources"]["catalog"]["capture_labels"])
+    w = MainWindow(svc, actor="op")
+    qtbot.addWidget(w)
+    assert not w._more_copies_possible(ep)                     # no number yet (nothing started)
+    svc.set_copies(ep, n_item - 1)
+    assert w._more_copies_possible(ep)                         # e.g. 5 of 6: offered, download running or not
+    svc.set_copies(ep, n_item)
+    assert not w._more_copies_possible(ep)
+
+
+@pytest.mark.gui
+def test_raising_while_the_download_runs_stops_it_and_starts_again(svc, qtbot, monkeypatch):
+    """Legion 2026-12-11: 5 of 6 copies, download running. The new number is recorded, the running intake is stopped
+    and the intake starts again with it (files and finished steps kept)."""
+    from types import SimpleNamespace
+
+    from fstk.ui import copiesdialog
+    from fstk.ui.app import MainWindow
+    from fstk.workflow.queue import RUNNING
+
+    ep = _new_episode(svc)
+    svc.set_copies(ep, 2)
+    w = MainWindow(svc, actor="op")
+    qtbot.addWidget(w)
+    monkeypatch.setattr(type(w), "episode", property(lambda self: ep))
+    running = SimpleNamespace(id="q1", episode=ep, status=RUNNING, kind="intake")
+    real = w.queue_runner.store.items
+    w.queue_runner.store.items = [running]
+    stopped, after = [], []
+    monkeypatch.setattr(w.queue_runner, "cancel", lambda i: stopped.append(i))
+    monkeypatch.setattr(w, "_after_stop", lambda i, path, what, tries: after.append((i, path, what)))
+    monkeypatch.setattr(w, "run_intake", lambda: pytest.fail("a running intake is not just asked to run"))
+    monkeypatch.setattr(copiesdialog.CopiesDialog, "exec", lambda self: 1)
+    monkeypatch.setattr(copiesdialog.CopiesDialog, "chosen", lambda self: 3)
+    try:
+        w.use_more_copies()
+    finally:
+        w.queue_runner.store.items = real
+    assert svc.copies_status(ep)["count"] == 3
+    assert stopped == ["q1"] and after and after[0][0] == "q1" and after[0][1].endswith(".plan.json")

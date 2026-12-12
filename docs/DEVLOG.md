@@ -3987,3 +3987,17 @@ test_quality's lossless_segments and test_qc_stage's single-black-frame. Neither
 Still owed:
 - the direct check, stacking 3, 4 and 5 of S03E06's captures on Windows or the Mac;
 - whether Orc's EFM decode needs the TBC (if not, audio could again be chosen from every copy).
+
+## CP199 — Use more copies… while the download runs (2026-12-11)
+
+Legion, S01E03: set to 5 of 6 copies, download running. Right-click › Use more copies… was greyed out: it was
+enabled only once the Download step had passed.
+
+- The item is now enabled whenever the episode's Archive item has more copies than the episode uses or is set to
+  use (`MainWindow._more_copies_possible`; `ProgressPanel.set_more_copies`). That includes while the download runs.
+- When the intake is running, the new number is recorded, the running intake is stopped, and the intake starts
+  again with it (`_after_stop`). Finished steps and every byte downloaded are kept: the download re-plans, the
+  partial copies on disk are kept, and the next best is added.
+
+Tests: test_copies_app + 2 (the menu follows the item, not the step's status; raising while running stops and
+restarts). Full suite 1220 passed, 1 skipped.

@@ -2327,7 +2327,26 @@ class MainWindow(QMainWindow):
         n = int(dlg.chosen())
         LOG.info("action more-copies episode=%s n=%d", episode, n)
         self.apply_copies([episode], n, touched=True)
-        self.run_intake()
+        self._update_pack_target(episode)
+        from fstk.workflow.queue import RUNNING
+
+        running = next((i for i in self.queue_runner.store.items
+                        if i.episode == EpisodeId.parse(episode).canonical and i.status == RUNNING), None)
+        if running is None:
+            self.run_intake()
+            return
+        # the download is running (or another job of the episode): it is stopped and the intake starts again with
+        # the new number; files already downloaded and finished steps are kept (owner 2026-12-11)
+        what = f"{n} copies"
+        try:
+            path = str(self.services.write_intake_plan(episode))
+        except FstkError as exc:
+            QMessageBox.warning(self, "Cannot plan intake", str(exc))
+            return
+        self.queue_runner.cancel(running.id)
+        self.set_banner(f"{what} — stopping {running.episode}'s {running.kind}; the intake starts again with the new "
+                        "number as soon as it has stopped (nothing downloaded is lost).", "info")
+        self._after_stop(running.id, path, what, tries=0)
 
     def select_episode(self, canonical: str) -> None:
         self.refresh()
@@ -3551,6 +3570,17 @@ class MainWindow(QMainWindow):
             if self.services.dvd_status(episode).get("state") == "set":
                 target = self.services.opening_pack_target(episode)
         self.progress_panel.set_pack_target(str(target) if target else None, bool(target and target.is_file()))
+        self.progress_panel.set_more_copies(self._more_copies_possible(episode))
+
+    def _more_copies_possible(self, episode: str) -> bool:
+        """The item has more copies than the episode uses or is set to use (ADR 0021): Use more copies… is offered,
+        also while the download runs (owner 2026-12-11)."""
+        try:
+            st = self.services.copies_status(episode)
+        except (FstkError, OSError, ValueError):
+            return False
+        now = st["current"] or st["count"]
+        return bool(st["in_item"] and now and now < st["in_item"])
 
     def save_opening_pack(self, force: bool = False) -> None:
         """Save icon on dvd-probe: write this DVD's opening pack (ADR 0006) where the tooltip says."""

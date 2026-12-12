@@ -93,8 +93,8 @@ def test_the_orc_template_for_pal_changes_only_the_format_and_decoder():
 def test_ivtc_is_the_default_chain_and_unchanged():
     args = ("m.mkv", 3, 5, 2, [(1, 4)], "qtgmc")
     kw = dict(expected_frames=9, probe_json="p.json", probe_head=4, probe_tail=4, video_cycles={3: "NI"})
-    assert ivtc_vpy_script(*args, **kw) == ivtc_vpy_script(*args, **kw, picture="ivtc")
-    assert "TDecimate" in ivtc_vpy_script(*args, **kw)
+    assert ivtc_vpy_script(*args, **kw, field_order="tff") == ivtc_vpy_script(*args, **kw, picture="ivtc", field_order="tff")
+    assert "TDecimate" in ivtc_vpy_script(*args, **kw, field_order="tff")
     assert picture_chain(NTSC_FILM) == "ivtc"
 
 
@@ -105,7 +105,7 @@ def test_ivtc_is_the_default_chain_and_unchanged():
 ])
 def test_chains_without_pulldown_removal(picture, needs, never):
     text = ivtc_vpy_script("m.mkv", 3, 10, 2, [], "none", expected_frames=50, probe_json="p.json",
-                           probe_head=5, probe_tail=5, picture=picture)
+                           probe_head=5, probe_tail=5, picture=picture, field_order="tff")
     for s in needs:
         assert s in text, s
     for s in never:
@@ -113,7 +113,7 @@ def test_chains_without_pulldown_removal(picture, needs, never):
     assert "_map = {str(_i): SOURCE_PAD + (TRIM_START + _i) // PER_MASTER" in text
     assert "assert out.num_frames == 50" in text
     with pytest.raises(ArtifactError, match="IVTC chain"):
-        ivtc_vpy_script("m.mkv", 3, 0, 0, [(1, 2)], "qtgmc", picture=picture)
+        ivtc_vpy_script("m.mkv", 3, 0, 0, [(1, 2)], "qtgmc", picture=picture, field_order="tff")
 
 
 def test_pal_film_chain_is_match():
@@ -144,8 +144,13 @@ def test_encode_and_remux_say_what_the_picture_is():
     assert "title=LaserDisc C1, fields matched, original speed, 25p" in pal
     assert pal[pal.index("-color_primaries") + 1] == "bt470bg" and "colorprim=bt470bg" in " ".join(pal)
     assert "-field_order" not in pal
-    inter = final_encode_args(**base, rates=rates_for("NTSC", "interlaced"))
+    inter = final_encode_args(**base, rates=rates_for("NTSC", "interlaced"), field_order="tff")
     assert inter[inter.index("-field_order") + 1] == "tt"
+    # Orc's masters are bottom field first (ADR 0024): the flag follows the measured order, never assumed
+    inter = final_encode_args(**base, rates=rates_for("NTSC", "interlaced"), field_order="bff")
+    assert inter[inter.index("-field_order") + 1] == "bb"
+    with pytest.raises(ArtifactError, match="field order"):
+        final_encode_args(**base, rates=rates_for("NTSC", "interlaced"))
     assert video_title("C1") == video_title("C1", NTSC_FILM) == "title=LaserDisc C1, 3:2 pulldown removed, 23.976p"
     assert video_title("C1", rates_for("NTSC", "video")) == "title=LaserDisc C1, every field a frame, 59.94p"
 
@@ -232,7 +237,7 @@ def test_pal_trim_writes_a_25p_script_with_exact_delta(tmp_path):
     m.set("mode.no_dvd_proceed_approved", True, by="op")
     m.set("video.programme_start", {"start": 10, "master_frame": 250, "seconds": 10.0, "by": "op",
                                     "chosen_utc": "2026-12-10T00:00:00Z"}, by="op")
-    for k, v in (("audio.pad_frames", pad), ("stack.frames", stack), ("video.repair_frames", 0),
+    for k, v in (("audio.pad_frames", pad), ("stack.frames", stack), ("video.repair_frames", 0), ("video.field_order", "bff"),
                  ("video.system", "PAL"), ("mode.picture", "film")):
         m.set(k, v, by="t")
     m.set_artifact("stack_master", root="prores", name=master.name)

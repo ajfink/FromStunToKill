@@ -81,7 +81,7 @@ SPLIT_ENCODERS = ("libx265", "libx264", "ffv1")
 def final_encode_args(*, aspect: str, frames: int, duration_s: float, capture: str, out: str,
                       chroma: str | None = None, preset: str | None = None, settings=None,
                       pass_no: int | None = None, stats: str | None = None, rates=None,
-                      keyframes: list[float] | None = None) -> list[str]:
+                      keyframes: list[float] | None = None, field_order: str | None = None) -> list[str]:
     """FFmpeg arguments after the ``-f yuv4mpegpipe -i -`` input.
 
     ``settings`` (``fstk.config.output.OutputSettings``) picks the encoder and quality; without it the
@@ -132,7 +132,12 @@ def final_encode_args(*, aspect: str, frames: int, duration_s: float, capture: s
         title = ["-metadata:s:v:0", f"title=LaserDisc {capture}, measured IVTC, 23.976p"]
     else:
         title = ["-metadata:s:v:0", f"title=LaserDisc {capture}, {rates.treatment}, {rates.label}"]
-    fields = ["-field_order", "tt"] if rates is not None and rates.interlaced else []
+    fields = []
+    if rates is not None and rates.interlaced:
+        # the master's measured order (ADR 0024): Orc's masters are bottom field first, not the tt fstk wrote before
+        if field_order not in ("tff", "bff"):
+            raise ArtifactError("an interlaced encode needs the master's measured field order (video.field_order)")
+        fields = ["-field_order", "tt" if field_order == "tff" else "bb"]
     return ["-map", "0:v:0", "-an", "-sn", "-aspect", aspect, *codec,
             "-color_primaries", prim, "-color_trc", trc,
             "-colorspace", mat, "-color_range", "tv", *fields, *forced,

@@ -270,15 +270,19 @@ class ScriptScan:
         return len(self.thumbs)
 
 
-def tfm_log_script(source: Path, pad: int, tfm_log: Path | None, *, side_by_side: bool = False) -> str:
-    """VapourSynth TFM chain used for cadence measurement (v38 ``_vpy_text``, verbatim logic)."""
+def tfm_log_script(source: Path, pad: int, tfm_log: Path | None, *, field_order: str,
+                   side_by_side: bool = False) -> str:
+    """VapourSynth TFM chain used for cadence measurement (v38 ``_vpy_text``), with the master's measured field order
+    (``video.field_order``, ADR 0024; v38 assumed top field first)."""
+    from fstk.media.fieldorder import field_based
+
     lines = [
         "import vapoursynth as vs",
         "core = vs.core",
         f"src = core.bs.VideoSource({str(source)!r})",
         f"src = core.std.Trim(src, {int(pad)}, None)",
-        # The frame-order property is part of the measured TFM/encode chain (v38), not a guess.
-        "src = core.std.SetFrameProps(src, _FieldBased=2)",
+        # the master's measured field order (ADR 0024); the encode chain uses the same value
+        f"src = core.std.SetFrameProps(src, _FieldBased={field_based(field_order)})",
     ]
     if side_by_side:
         lines += ["matched = core.tivtc.TFM(src, order=-1, PP=0, chroma=1, slow=2)",
@@ -290,28 +294,31 @@ def tfm_log_script(source: Path, pad: int, tfm_log: Path | None, *, side_by_side
     return "\n".join(lines) + "\n"
 
 
-def field_diff_script(source: Path, pad: int, ranges: list[tuple[int, int]], out_txt: Path) -> str:
+def field_diff_script(source: Path, pad: int, ranges: list[tuple[int, int]], out_txt: Path, *,
+                      field_order: str) -> str:
     """Same-parity field differences over source-frame ranges [a, b) (post-pad), for the film-plate test.
 
-    For each range the frames are split into fields (top first, as the TFM chain assumes) and field ``k`` is
+    For each range the frames are split into fields (in the master's measured order, ADR 0024) and field ``k`` is
     compared with field ``k+2``; every evaluated frame appends ``<global index> <PlaneStatsDiff>`` to ``out_txt``
     (written from a callback, so lines may be out of order; the reader sorts). Luma only, normalised 0..1, on
     quarter-size fields so that grain and capture noise (identical-looking in a repeated and a new field) do not
     swamp the picture motion the test looks for.
     """
+    from fstk.media.fieldorder import field_based
+
     lines = [
         "import threading",
         "import vapoursynth as vs",
         "core = vs.core",
         f"src = core.bs.VideoSource({str(source)!r})",
         f"src = core.std.Trim(src, {int(pad)}, None)",
-        "src = core.std.SetFrameProps(src, _FieldBased=2)",
+        f"src = core.std.SetFrameProps(src, _FieldBased={field_based(field_order)})",
         f"RANGES = {[(int(a), int(b)) for a, b in ranges]!r}",
         f"OUT = {str(out_txt)!r}",
         "_lock = threading.Lock()",
         "parts = []",
         "for a, b in RANGES:",
-        "    f = core.std.SeparateFields(core.std.Trim(src, a, b - 1), tff=True)",
+        f"    f = core.std.SeparateFields(core.std.Trim(src, a, b - 1), tff={field_order == 'tff'})",
         "    # quarter-size area average: grain/noise largely cancels, picture motion does not",
         "    f = core.resize.Bilinear(f, f.width // 4, f.height // 4)",
         "    parts.append(core.std.PlaneStats(core.std.Trim(f, 0, f.num_frames - 3), core.std.Trim(f, 2, None), plane=0))",

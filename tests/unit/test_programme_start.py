@@ -40,7 +40,8 @@ def _setup(tmp_path, episode=FILM):
     m = Manifest.new(episode, title="Aliens")
     m.set("mode.dvd_reference_available", False, by="op")
     m.set("mode.no_dvd_proceed_approved", True, by="op")
-    for k, v in (("audio.pad_frames", PAD), ("stack.frames", STACK), ("video.repair_frames", 2)):
+    for k, v in (("audio.pad_frames", PAD), ("stack.frames", STACK), ("video.repair_frames", 2),
+                 ("video.field_order", "bff")):
         m.set(k, v, by="t")
     m.set_artifact("stack_master", root="prores", name="master.mov")
     m.set_artifact("di_map", root="probe", name="di.txt")

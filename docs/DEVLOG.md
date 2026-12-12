@@ -4083,3 +4083,30 @@ free space, so it stays a user setting).
 
 Tests: test_copies_app +1, test_ui +1, test_build updated. Full suite 1240 passed, 1 skipped; the known flaky
 lossless-segments test failed once under `-n 2` and passed alone.
+
+
+## 2026-12-12 — CP203: the master's field order is measured (ADR 0024); Settings save fix
+
+Owner: build the field-order fix proposed after the DS9: Redefined comparison.
+
+Found: Orc's masters are bottom field first (S01E03 tag `bb`, idet 0 TFF / 3,585 BFF; TFM c/n matches on S01E03
+and S03E06). fstk set `_FieldBased=2` (top first) everywhere, from v38. Film frames were right; QTGMC repairs,
+video-origin bobs, the film-plate test, the bob chain and the interlaced flag used the fields in the wrong order.
+
+- New `media/fieldorder.py`: tag + idet (three 400-frame stretches), `decide` fails closed on disagreement or no
+  answer. `video.field_order` declared in registry.py.
+- `cadence-evidence` measures it first (NTSC and PAL), records it in the manifest and `cadence.json`, and uses it
+  for the TFM log and field-difference test. `still_current`: a result without it is redone.
+- `ivtc_vpy_script` / `_plain_vpy_script` / `tfm_log_script` / `field_diff_script` take `field_order` (required).
+  znedi3 bob field 2 for bottom first. video-trim requires `video.field_order` and records it in `script_args`;
+  frame probe, stretch previews and episode splits use it. Interlaced encode flag `tt`/`bb`, refused without it.
+- Tests: the suite's stand-in masters are taken as bottom first (conftest; `real_field_order` marker measures for
+  real). New test_fieldorder (6), test_cadence_stage +2, test_rates_and_pal updated.
+- Fix (Mac CP200 report): the start-up drive check stored `volume_advice_seen` among the app settings undeclared,
+  so every later Settings save failed with "unknown app setting(s)". Declared and validated; test_copies_app +1.
+
+Full suite 1250 passed, 1 skipped; ruff clean.
+
+Next: once the Legion runs CP203, S01E03's cadence and later steps run again; check its TFM matches are c/p, then
+re-run the DS9: Redefined comparison (`W:\FSTK Shared\ivtc-compare\s01e03\NOTES.md`; the master-field mapping
+question becomes: master top lines = second field for BFF).

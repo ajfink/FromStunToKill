@@ -26,7 +26,7 @@ from fstk.core.errors import ArtifactError, FstkError
 from fstk.core.fsio import atomic_write_bytes, atomic_write_json, decode_text, read_json
 from fstk.core.timeutil import utc_now_iso, utc_stamp
 from fstk.media import cadence_visual as cvis
-from fstk.media import hybrid
+from fstk.media import fieldorder, hybrid
 from fstk.media.cadence import analyze_tfm_rows, load_motion_trace, parse_tfm_log
 from fstk.media.cadence_map import di_map_text, repair_mask, repair_ranges
 from fstk.tools.progress_lines import LineProgress
@@ -77,7 +77,7 @@ class CadenceEvidence(Stage):
     requires = (ValueSet("stack.frames"), ValueSet("audio.pad_frames"), ArtifactExists("stack_master"))
     writes = ("video.tfm_period5_pct", "video.tfm_unmatched", "video.tfm_combed_count",
               "video.tfm_combed_spans", "video.inserts", "video.repair_frames", "video.repair_pct",
-              "video.hybrid_seconds")
+              "video.hybrid_seconds", "video.field_order")
     writes_artifacts = ("tfm_log", "di_map", "cadence_summary", "hybrid_plan", "cadence_sheet")
     resource = "compute"
     review = "cadence-review"
@@ -110,10 +110,34 @@ class CadenceEvidence(Stage):
                             "master": str(master), "pad": pad, "expected": expected,
                             "motion": motion, "system": m.get("video.system")})
 
+    def _field_order(self, ctx, d) -> dict:
+        """The master's field order, measured (ADR 0024): its tag and ffmpeg idet on three stretches."""
+        ctx.report(0.005, "measuring which field comes first")
+        fo = fieldorder.measure(ctx.tool("ffmpeg"), Path(d["master"]), int(d["expected"]) + int(d["pad"]),
+                                cancel=ctx.cancel)
+        d["field_order"] = fo["order"]
+        return fo
+
+    def still_current(self, step_state: dict) -> str | None:
+        """A cadence result made before the field order was measured assumed top field first (v38). Orc's masters
+        are bottom field first, so such a result is redone with the measured order (ADR 0024)."""
+        for fp in step_state.get("outputs", []):
+            path = Path(fp.get("path", ""))
+            if path.name != "cadence.json":
+                continue
+            try:
+                doc = read_json(path)
+            except (OSError, ValueError):
+                return None                 # the fingerprint check reports a missing or changed report
+            if doc.get("field_order", {}).get("order") not in fieldorder.ORDERS:
+                return "made assuming top field first; the master's field order is now measured (ADR 0024)"
+        return None
+
     def run(self, ctx, plan):
         d = plan.data
+        fo = self._field_order(ctx, d)
         if (d.get("system") or "NTSC") == "PAL":
-            return self._no_pulldown(ctx, d)
+            return self._no_pulldown(ctx, d, fo)
         vs = ctx.tool("vapoursynth")
         log = Path(d["log"])
         log.parent.mkdir(parents=True, exist_ok=True)  # TFM does not create its log folder
@@ -121,7 +145,8 @@ class CadenceEvidence(Stage):
             # TFM appends to its log: a previous run's rows must never be parsed as this run's
             # evidence. Keep the old log (never delete evidence); move it aside.
             log.rename(log.with_name(f"{log.stem}.superseded-{utc_stamp()}{log.suffix}"))
-        atomic_write_bytes(d["script"], tfm_log_script(Path(d["master"]), d["pad"], log).encode())
+        atomic_write_bytes(d["script"], tfm_log_script(Path(d["master"]), d["pad"], log,
+                                                       field_order=fo["order"]).encode())
         ctx.report(0.02, "evaluating every frame through TFM")
         decode = vs.full_decode(Path(d["script"]), name="cadence-tfm", cancel=ctx.cancel,
                                 progress=LineProgress(ctx.report, base=0.02, span=0.85, label="TFM"))
@@ -148,7 +173,7 @@ class CadenceEvidence(Stage):
         issues = cadence_issues(analysis)
         view = self._pictures(ctx, d, analysis, [int(r["mic"]) for r in rows], held=bool(issues))
         atomic_write_json(d["report"], {"schema": "fstk-cadence-v1", "hybrid": plan_doc["summary"], "created_utc": utc_now_iso(),
-                                        "episode": str(ctx.episode), "source_pad": d["pad"],
+                                        "episode": str(ctx.episode), "source_pad": d["pad"], "field_order": fo,
                                         "decoded_frames": decode.frames, "repair_ranges": ranges,
                                         "analysis": analysis, "auto_accept": AUTO_ACCEPT,
                                         "auto_accept_issues": issues,
@@ -167,6 +192,7 @@ class CadenceEvidence(Stage):
         out.measure("video.inserts", int(analysis["insert_count"]))
         out.measure("video.repair_frames", int(analysis["repair_frame_count"]))
         out.measure("video.repair_pct", float(analysis["repair_frame_pct"]))
+        out.measure("video.field_order", fo["order"], note=f"tag {fo['tag']!r}, idet {fo['idet']}")
         probe = ctx.root("probe")
         out.artifacts["tfm_log"] = {"root": "probe", "name": log.relative_to(probe).as_posix()}
         out.artifacts["di_map"] = {"root": "probe", "name": Path(d["di_map"]).relative_to(probe).as_posix()}
@@ -178,7 +204,7 @@ class CadenceEvidence(Stage):
                          f"{plan_doc['summary']['plate_segments']} film plate(s) under a video overlay kept as film")
         return out
 
-    def _no_pulldown(self, ctx, d) -> StepOutput:
+    def _no_pulldown(self, ctx, d, fo: dict) -> StepOutput:
         """PAL (ADR 0016): film is carried two fields a frame, so there is no 3:2 pulldown to measure or remove. The
         step records that, with an empty repair map and no video-origin stretches; the encode matches fields
         (``video-trim``) and nothing is decimated. The TFM measurements stay unset: they were not made."""
@@ -195,6 +221,7 @@ class CadenceEvidence(Stage):
         cvis.render_note(Path(d["sheet"]), f"Film cadence — {ctx.episode}", headline)
         atomic_write_json(d["report"], {"schema": "fstk-cadence-v1", "created_utc": utc_now_iso(),
                                         "episode": str(ctx.episode), "source_pad": d["pad"], "system": "PAL",
+                                        "field_order": fo,
                                         "skipped": headline, "decoded_frames": d["expected"],
                                         "repair_ranges": [], "hybrid": plan_doc["summary"],
                                         "analysis": {"frame_count": d["expected"]}, "auto_accept_issues": [],
@@ -205,6 +232,7 @@ class CadenceEvidence(Stage):
         out.measure("video.repair_frames", 0, note="PAL: no IVTC repair map")
         out.measure("video.repair_pct", 0.0)
         out.measure("video.hybrid_seconds", 0.0, note="PAL: no video-origin stretches to convert")
+        out.measure("video.field_order", fo["order"], note=f"tag {fo['tag']!r}, idet {fo['idet']}")
         probe = ctx.root("probe")
         out.artifacts["di_map"] = {"root": "probe", "name": Path(d["di_map"]).relative_to(probe).as_posix()}
         out.artifacts["cadence_summary"] = {"root": "reports", "name": "cadence.json"}
@@ -246,7 +274,8 @@ class CadenceEvidence(Stage):
             fd_log = Path(d["fd_log"])
             if fd_log.exists():
                 fd_log.rename(fd_log.with_name(f"{fd_log.stem}.superseded-{utc_stamp()}{fd_log.suffix}"))
-            atomic_write_bytes(d["fd_script"], field_diff_script(Path(d["master"]), d["pad"], ranges, fd_log).encode())
+            atomic_write_bytes(d["fd_script"], field_diff_script(Path(d["master"]), d["pad"], ranges, fd_log,
+                                                                 field_order=d["field_order"]).encode())
             ctx.report(0.9, f"film-plate test on {len(cand)} video-origin stretch(es)")
             dec = ctx.tool("vapoursynth").full_decode(Path(d["fd_script"]), name="field-diff", cancel=ctx.cancel,
                                                       progress=LineProgress(ctx.report, base=0.9, span=0.09,

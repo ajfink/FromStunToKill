@@ -149,7 +149,8 @@ class VideoTrim(Stage):
     requires = (Custom("route", _route), Custom("programme start", _start_chosen), Custom("picture", _picture_chosen),
                 Custom("side end", _end_chosen), ValueSet("audio.pad_frames"),
                 ValueSet("stack.frames"),
-                ValueSet("video.repair_frames"), ArtifactExists("stack_master"), ArtifactExists("di_map"))
+                ValueSet("video.repair_frames"), ValueSet("video.field_order"), ArtifactExists("stack_master"),
+                ArtifactExists("di_map"))
     writes = ("video.head_trim", "video.tail_trim", "video.frames", "video.duration_s", "video.delta_s",
               "video.fade_up_output")
     writes_artifacts = ("encode_script",)
@@ -221,6 +222,7 @@ class VideoTrim(Stage):
                               "stack_frames": int(m.require("stack.frames")),
                               "video_cycles": {str(k): v for k, v in video_cycles.items()}, "hybrid": hybrid_info,
                               "chosen_start": chosen, "chosen_end": chosen_end, "picture": chain,
+                              "field_order": m.require("video.field_order"),
                               "rates": {"system": rates.system, "picture": rates.picture}})
 
     def _origin(self, ctx, d, m) -> tuple[int, np.ndarray, int | None, list[str]]:
@@ -284,7 +286,7 @@ class VideoTrim(Stage):
                                  probe_tail=tail_probe(len(flat) if d["dvd"] else int(d["stack_frames"]), tail_cut,
                                                       rates.per_master),
                                  chroma=d["chroma"], video_cycles=vc,
-                                 picture=chain)
+                                 picture=chain, field_order=d["field_order"])
         Path(d["probe_script"]).parent.mkdir(parents=True, exist_ok=True)
         atomic_write_bytes(d["probe_script"], script.encode())
         ctx.report(0.05, "probing the IVTC frame map (head and tail)")
@@ -302,7 +304,7 @@ class VideoTrim(Stage):
         dec.notes = route_notes + dec.notes
         final = ivtc_vpy_script(d["master"], d["pad"], dec.head_trim, dec.tail_trim, [tuple(r) for r in d["ranges"]],
                                 d["repair"], expected_frames=dec.frames, chroma=d["chroma"], video_cycles=vc,
-                                picture=chain)
+                                picture=chain, field_order=d["field_order"])
         atomic_write_bytes(d["script"], final.encode())
         ctx.report(0.6, "confirming the trimmed script")
         info2 = vs.info(Path(d["script"]))
@@ -323,7 +325,8 @@ class VideoTrim(Stage):
                   "script_args": {"source": d["master"], "pad": d["pad"], "trim_start": dec.head_trim,
                                   "trim_end": dec.tail_trim, "ranges": [list(r) for r in d["ranges"]],
                                   "repair": d["repair"], "expected_frames": dec.frames, "chroma": d["chroma"],
-                                  "video_cycles": {str(k): v for k, v in vc.items()}, "picture": chain},
+                                  "video_cycles": {str(k): v for k, v in vc.items()}, "picture": chain,
+                                  "field_order": d["field_order"]},
                   "v38_priors": "delta_s 49.5–52.4 s and tail_trim 0 across 12 completed v38 episodes"}
         atomic_write_json(d["report"], report)
         out = StepOutput(report=Path(d["report"]))

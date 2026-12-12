@@ -95,7 +95,8 @@ def test_stage_writes_trims_delta_and_a_verified_encode_script(tmp_path):
     m.set("mode.dvd_reference_available", True, by="op")
     m.set("video.dvd_alignment", {"acts": [{"start_frame": 1515, "end_frame": 8685}], "origin_master_frame": 1515,
                                   "params": {"step": 15}}, by="t")
-    for k, v in (("audio.pad_frames", PAD), ("stack.frames", STACK), ("video.repair_frames", 2)):
+    for k, v in (("audio.pad_frames", PAD), ("stack.frames", STACK), ("video.repair_frames", 2),
+                 ("video.field_order", "bff")):
         m.set(k, v, by="t")
     m.set_artifact("stack_master", root="prores", name="master.mov")
     m.set_artifact("di_map", root="probe", name="di.txt")
@@ -170,7 +171,8 @@ def _no_dvd_run(tmp_path, ff):
     m = Manifest.new(EP, title="t")
     m.set("mode.dvd_reference_available", False, by="op")
     m.set("mode.no_dvd_proceed_approved", True, by="op")
-    for k, v in (("audio.pad_frames", PAD), ("stack.frames", STACK), ("video.repair_frames", 2)):
+    for k, v in (("audio.pad_frames", PAD), ("stack.frames", STACK), ("video.repair_frames", 2),
+                 ("video.field_order", "bff")):
         m.set(k, v, by="t")
     m.set_artifact("stack_master", root="prores", name="master.mov")
     m.set_artifact("di_map", root="probe", name="di.txt")

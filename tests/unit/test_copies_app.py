@@ -417,3 +417,14 @@ def test_developer_mode_shows_the_contributors_tools(svc, qtbot, monkeypatch):
     assert b.label() == "CP201 (182abd9)"
     assert build.Build().label() == "unknown build"
 
+
+
+def test_settings_save_after_the_drive_check_has_shown_a_warning(svc):
+    """Mac 2026-12-12: the start-up drive check wrote volume_advice_seen among the app settings; it was not declared,
+    so ticking Developer mode and pressing Save failed with "unknown app setting(s) ['volume_advice_seen']"."""
+    svc.profile.ui["volume_advice_seen"] = ["work|/Volumes/Swap Folder"]
+    svc.save_app_prefs({"developer_mode": True})
+    assert svc.app_prefs()["developer_mode"] is True
+    assert svc.app_prefs()["volume_advice_seen"] == ["work|/Volumes/Swap Folder"]          # kept, not dropped
+    with pytest.raises(FstkError):
+        svc.save_app_prefs({"volume_advice_seen": "x"})

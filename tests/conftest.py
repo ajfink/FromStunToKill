@@ -57,3 +57,15 @@ def _no_modal_volume_advice(monkeypatch):
     monkeypatch.setattr(MainWindow, "show_volume_advice", lambda self, advice: None)
     # never open a file manager from a test (a finished delivery opens the folder of its final file)
     monkeypatch.setattr(MainWindow, "reveal_file", lambda self, path: None)
+
+
+@pytest.fixture(autouse=True)
+def _stand_in_masters_are_bottom_field_first(monkeypatch, request):
+    """Test masters are stand-ins ffprobe cannot read; cadence-evidence measures the field order (ADR 0024). They are
+    taken as bottom field first, as Orc's masters are. Tests marked ``real_field_order`` measure for real."""
+    if request.node.get_closest_marker("real_field_order"):
+        return
+    from fstk.media import fieldorder
+
+    monkeypatch.setattr(fieldorder, "measure", lambda ff, master, frames, cancel=None: {
+        "order": fieldorder.BFF, "tag": "bb", "idet": {"tff": 0, "bff": 1200, "progressive": 0, "undetermined": 0}})

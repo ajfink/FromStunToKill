@@ -56,6 +56,7 @@ markers = [
     "media: needs ffmpeg/ffprobe on PATH (synthetic media only)",
     "gui: needs PySide6 and a display or offscreen platform",
     "v38: characterization test that also imports the read-only v38 reference tree",
+    "real_field_order: measure the stack master's field order for real (default: stand-in masters are bff)",
 ]
 
 [tool.ruff]

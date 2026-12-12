@@ -89,7 +89,7 @@ class StretchPreview(Stage):
                    "(default) against motion-compensated interpolation. Review-only clips; nothing delivered.")
     requires = (ArtifactExists("hybrid_plan"), ArtifactExists("stack_master"), ArtifactExists("di_map"),
                 ValueSet("audio.pad_frames"), ValueSet("video.head_trim"), ValueSet("video.tail_trim"),
-                ValueSet("video.frames"))
+                ValueSet("video.frames"), ValueSet("video.field_order"))
     writes = ()
     writes_artifacts = ("stretch_previews",)
     resource = "compute"
@@ -115,7 +115,8 @@ class StretchPreview(Stage):
                               "ranges": parse_ranges(ctx.artifact_path("di_map", m).read_text(encoding="utf-8")),
                               "pad": int(m.require("audio.pad_frames")), "head": int(m.require("video.head_trim")),
                               "tail": int(m.require("video.tail_trim")), "frames": int(m.require("video.frames")),
-                              "chroma": m.get("mode.chroma_output") or DEFAULT_CHROMA})
+                              "chroma": m.get("mode.chroma_output") or DEFAULT_CHROMA,
+                              "field_order": m.require("video.field_order")})
 
     def run(self, ctx, plan):
         d = plan.data
@@ -129,7 +130,8 @@ class StretchPreview(Stage):
                 forced = [hybrid.Segment(s.kind, s.first_cycle, s.end_cycle, s.plate, t) for s in segs]
                 text = ivtc_vpy_script(d["master"], d["pad"], d["head"], d["tail"], [tuple(r) for r in d["ranges"]],
                                        d["repair"], expected_frames=d["frames"], chroma=d["chroma"],
-                                       video_cycles=hybrid.cycle_treatments(forced))
+                                       video_cycles=hybrid.cycle_treatments(forced),
+                                       field_order=d["field_order"])
                 scripts[t] = folder / f"ivtc-{t}.vpy"
                 atomic_write_bytes(scripts[t], text.encode())
             vs = ctx.tool("vapoursynth")

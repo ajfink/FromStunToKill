@@ -70,13 +70,13 @@ def test_choices_and_cycle_map():
 
 def test_script_replaces_only_video_cycles_and_compiles():
     text = ivtc_vpy_script("m.mkv", 3, 2, 1, [(10, 40)], "pp2", 100, video_cycles={4: "NI", 5: "II", 8: "NP"},
-                           probe_json="p.json", probe_head=4, probe_tail=4)
+                           probe_json="p.json", probe_head=4, probe_tail=4, field_order="tff")
     compile(text, "ivtc.vpy", "exec")
     assert "znedi3.nnedi3(src, field=3)" in text            # pp2 route: znedi3 bob
     assert "SelectEvery(bob, 10, [0, 2, 5, 7])" in text and "SelectEvery(fm, 5, [0, 1, 2, 4])" in text
     assert "_flow(bob, 2)" in text and "FrameEval(dec" in text
-    q = ivtc_vpy_script("m.mkv", 3, 0, 0, [(10, 40)], "qtgmc", video_cycles={4: "NI"})
+    q = ivtc_vpy_script("m.mkv", 3, 0, 0, [(10, 40)], "qtgmc", video_cycles={4: "NI"}, field_order="tff")
     compile(q, "q.vpy", "exec")
     assert "bob = di" in q and "znedi3" not in q            # QTGMC route reuses its own bob
     with pytest.raises(ArtifactError):
-        ivtc_vpy_script("m.mkv", 0, 0, 0, [], "none", video_cycles={1: "XX"})
+        ivtc_vpy_script("m.mkv", 0, 0, 0, [], "none", video_cycles={1: "XX"}, field_order="tff")

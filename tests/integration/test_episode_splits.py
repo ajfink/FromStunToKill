@@ -170,7 +170,7 @@ def _setup(prof, stack=9000):
     reports.mkdir(parents=True)
     (scripts / "enc.vpy").write_text("# encode")
     (reports / "video-trim-1.json").write_text(json.dumps({"script": str(scripts / "enc.vpy"), "script_args": {
-        "source": str(master), "pad": PAD, "trim_start": 10, "trim_end": 0, "ranges": [], "repair": "none",
+        "field_order": "bff", "source": str(master), "pad": PAD, "trim_start": 10, "trim_end": 0, "ranges": [], "repair": "none",
         "expected_frames": 7000, "chroma": "422", "video_cycles": {}, "picture": "ivtc"}}))
     m.set_artifact("stack_master", root="prores", name=master.name)
     m.set_artifact("encode_script", root="scripts", name="enc.vpy")

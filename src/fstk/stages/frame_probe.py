@@ -37,6 +37,16 @@ def first_output_at(master_frame: int, probe_map: dict[int, int]) -> int | None:
     return k
 
 
+def _field_order(ctx, args: dict) -> str:
+    """The order the encode script was made with (ADR 0024); a script made before it was measured is out of date,
+    and its trim step runs again before anything relies on it."""
+    order = args.get("field_order") or ctx.manifest.get("video.field_order")
+    if order is None:
+        raise GateError("the encode script was made before the field order was measured (ADR 0024): run video-trim "
+                        "again")
+    return str(order)
+
+
 def output_frames(ctx, trim: dict, masters: list[int], *, master_rate: Fraction, output_rate: Fraction,
                   name: str) -> list[int | None]:
     """Each master frame's first output frame: -1 for one before the encode's first frame, None after its last."""
@@ -61,7 +71,7 @@ def output_frames(ctx, trim: dict, masters: list[int], *, master_rate: Fraction,
     script = ivtc_vpy_script(args["source"], pad, head, int(args["trim_end"]), [tuple(r) for r in args["ranges"]],
                              args["repair"], expected_frames=total, probe_json=str(probe_json), chroma=args["chroma"],
                              video_cycles={int(k): v for k, v in (args.get("video_cycles") or {}).items()},
-                             picture=picture, probe_indices=indices)
+                             picture=picture, probe_indices=indices, field_order=_field_order(ctx, args))
     probe_script.parent.mkdir(parents=True, exist_ok=True)
     probe_json.parent.mkdir(parents=True, exist_ok=True)
     probe_json.unlink(missing_ok=True)

@@ -136,6 +136,7 @@ class EncodeFinal(Stage):
                               "duration": m.require("video.duration_s"), "capture": m.require("audio.capture"),
                               "locked_dar": m.get("quality.dar"), "keyframes": keyframes,
                               "rates": {"system": m.get("video.system"), "picture": m.get("mode.picture")},
+                              "field_order": m.get("video.field_order"),
                               "chroma": video["chroma"], "settings": settings.to_dict(),
                               "description": describe_video(settings),
                               # anything but the settings' preset is a recorded override (smoke runs only)
@@ -161,7 +162,7 @@ class EncodeFinal(Stage):
 
         rates = rates_for(**(d.get("rates") or {}))
         common = dict(aspect=aspect, frames=d["frames"], duration_s=d["duration"], capture=d["capture"],
-                      out=d["tmp"], settings=settings, rates=rates,
+                      out=d["tmp"], settings=settings, rates=rates, field_order=d.get("field_order"),
                       # half a frame early: FFmpeg forces the first frame at or after each time, so it is exactly frame k
                       keyframes=[float((k - Fraction(1, 2)) / rates.output) for k in d.get("keyframes") or []])
         served: dict[str, int] = {}

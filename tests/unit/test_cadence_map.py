@@ -45,18 +45,18 @@ def test_repair_ranges_edges():
 
 
 def test_tail_trim_drops_frames_from_end():
-    script = ivtc_vpy_script("/m.mov", 118, 12, 30, [], "none", expected_frames=60000)
+    script = ivtc_vpy_script("/m.mov", 118, 12, 30, [], "none", expected_frames=60000, field_order="tff")
     assert "out = core.std.Trim(out, TRIM_START, out.num_frames - 1 - TRIM_END)" in script
     assert "assert out.num_frames == 60000" in script
     assert "TRIM_END = 30" in script
-    no_tail = ivtc_vpy_script("/m.mov", 118, 12, 0, [], "none")
+    no_tail = ivtc_vpy_script("/m.mov", 118, 12, 0, [], "none", field_order="tff")
     assert "core.std.Trim(out, TRIM_START, None)" in no_tail
 
 
 def test_measured_ranges_require_a_repair_choice():
     with pytest.raises(ArtifactError, match="deinterlace stage is required"):
-        ivtc_vpy_script("/m.mov", 0, 0, 0, [(5, 9)], "none")
-    s = ivtc_vpy_script("/m.mov", 0, 0, 0, [(5, 9)], "qtgmc")
+        ivtc_vpy_script("/m.mov", 0, 0, 0, [(5, 9)], "none", field_order="tff")
+    s = ivtc_vpy_script("/m.mov", 0, 0, 0, [(5, 9)], "qtgmc", field_order="tff")
     assert "QTempGaussMC" in s and "REPAIR_RANGES = [(5, 9)]" in s
     compile(s, "ivtc.vpy", "exec")
-    assert "PP=2" in ivtc_vpy_script("/m.mov", 0, 0, 0, [(5, 9)], "pp2")
+    assert "PP=2" in ivtc_vpy_script("/m.mov", 0, 0, 0, [(5, 9)], "pp2", field_order="tff")

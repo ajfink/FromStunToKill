@@ -202,6 +202,8 @@ FIELDS: tuple[FieldDef, ...] = (
     # ---------------------------------------------------------------- video / cadence
     _F("video.system", "measurement", "str", "Video system of the captures, from ld-decode's JSON (ADR 0016; "
        "unset = NTSC)", choices=("NTSC", "PAL", "PAL-M")),
+    _F("video.field_order", "measurement", "str", "Which field of the stack master comes first in time, measured "
+       "from its tag and ffmpeg idet (ADR 0024)", choices=("tff", "bff")),
     _F("video.frames", "measurement", "int", "Output frame count (23.976p for NTSC film; ADR 0016)", "frames", "video.frames", 1),
     _F("video.duration_s", "measurement", "number", "Output duration", "s", "video.duration_s", 0),
     _F("video.head_trim", "measurement", "int", "Output frames trimmed at head", "frames", "video.head_trim", 0),

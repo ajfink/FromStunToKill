@@ -210,3 +210,36 @@ def test_accepted_cadence_writes_a_plain_note_and_no_spots(env, monkeypatch):
     report = json.loads((prof.root("reports", EP) / "cadence.json").read_text())
     assert report["review_view"]["verdict"] == "LOOKS GOOD"
     assert report["review_view"]["spots"] == [] and (prof.root("reports", EP) / "cadence-sheet.png").is_file()
+
+
+def test_the_tfm_log_uses_the_measured_field_order_and_records_it(env):
+    """ADR 0024: Orc's masters are bottom field first; v38 told TFM top field first (_FieldBased=2)."""
+    prof, ws = env
+    seen = []
+
+    class Watch(FakeVS):
+        def full_decode(self, script, **kw):
+            seen.append(Path(script).read_text())
+            return super().full_decode(script, **kw)
+
+    state = run(env, "fo1", Watch())
+    assert state["steps"]["cad"]["status"] in ("passed", "awaiting-review")
+    assert "_FieldBased=1" in seen[0] and "_FieldBased=2" not in seen[0]
+    report = json.loads((prof.root("reports", EP) / "cadence.json").read_text())
+    assert report["field_order"]["order"] == "bff" and report["field_order"]["tag"] == "bb"
+
+
+def test_a_cadence_result_from_before_the_measurement_is_redone(env, monkeypatch):
+    """A result made assuming top field first (no field_order in its report) is out of date and runs again."""
+    from fstk.stages.base import get_stage
+
+    prof, ws = env
+    run(env, "fo2", FakeVS())
+    report = prof.root("reports", EP) / "cadence.json"
+    doc = json.loads(report.read_text())
+    stage = get_stage("cadence-evidence")
+    step = {"outputs": [{"path": str(report)}]}
+    assert stage.still_current(step) is None
+    del doc["field_order"]
+    report.write_text(json.dumps(doc))
+    assert "top field first" in stage.still_current(step)

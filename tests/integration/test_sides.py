@@ -161,6 +161,7 @@ def test_a_middle_side_cuts_only_black_at_both_changes(prof):
     m.set("mode.picture", "film", by="t")
     m.set("audio.pad_frames", pad, by="t")
     m.set("video.repair_frames", 0, by="t")
+    m.set("video.field_order", "bff", by="t")
     m.set("video.programme_start", {"start": "auto", "master_frame": 0, "seconds": 0.0, "by": "op",
                                     "chosen_utc": "2026-12-10T00:00:00Z"}, by="op")
     m.set("video.programme_end", {"end": "auto", "master_frame": stack, "before_end_s": 0.0, "by": "op",

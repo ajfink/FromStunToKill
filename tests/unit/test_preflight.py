@@ -98,7 +98,7 @@ def test_the_qtgmc_probe_runs_the_scripts_own_lines():
     from fstk.media.cadence_map import QTGMC_LINES, ivtc_vpy_script
     from fstk.tools.requirements import probe_qtgmc
 
-    script = ivtc_vpy_script("m.mkv", 3, 0, 0, [(10, 40)], "qtgmc")
+    script = ivtc_vpy_script("m.mkv", 3, 0, 0, [(10, 40)], "qtgmc", field_order="tff")
     assert "\n".join(QTGMC_LINES) in script                  # the probe runs exactly this text
     pytest.importorskip("vapoursynth")
     pytest.importorskip("vsdeinterlace")

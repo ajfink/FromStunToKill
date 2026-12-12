@@ -67,9 +67,10 @@ from fstk.workflow.progress import STATUS_WORDS, ProgressTracker, worst_first
 LOG = logging.getLogger("fstk.ui")
 
 
-def code_stamp() -> tuple[int, int]:
-    """(file count, newest change) of the app's Python files, to notice an update made while it runs."""
-    root = Path(__file__).resolve().parent.parent
+def code_stamp(root: Path | None = None) -> tuple[int, int]:
+    """(file count, newest change) of the app's Python files, to notice an update made while it runs. ``root``: the
+    ``src/fstk`` folder to look at (default this app's own; a local copy watches its source's)."""
+    root = root or Path(__file__).resolve().parent.parent
     newest, count = 0, 0
     try:
         for f in root.rglob("*.py"):
@@ -86,9 +87,10 @@ def preflight_new_copy(timeout: float = 180.0) -> str:
     and the app was simply gone (Mac 2026-12-02/03: three times, each while an update was being copied in)."""
     import subprocess
 
+    from fstk.install.localcopy import watched_root
     from fstk.tools.process import hidden
 
-    src = Path(__file__).resolve().parent.parent.parent
+    src = watched_root() / "src"                       # a local copy: the source's code is what a restart copies in
     code = "import sys; sys.path.insert(0, sys.argv[1]); import fstk.ui.app"
     try:
         r = subprocess.run([sys.executable, "-c", code, str(src)], stdin=subprocess.DEVNULL, capture_output=True,
@@ -115,13 +117,24 @@ def launch_new_copy() -> int:
 
     path = log_dir() / "fstk-restart.log"
     path.parent.mkdir(parents=True, exist_ok=True)
+    args = restart_command()
     with open(path, "a", encoding="utf-8") as fh:
         when = datetime.now().astimezone().isoformat(timespec="seconds")
-        fh.write(f"\n--- restart {when} from pid {os.getpid()}: {sys.executable} {sys.argv}\n")
+        fh.write(f"\n--- restart {when} from pid {os.getpid()}: {args}\n")
         fh.flush()
-        child = subprocess.Popen([sys.executable, *sys.argv], stdin=subprocess.DEVNULL, stdout=fh,
+        child = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=fh,
                                  stderr=subprocess.STDOUT, start_new_session=True, close_fds=True, **hidden())
     return child.pid
+
+
+def restart_command() -> list[str]:
+    """How a restart starts the app again: the same way this copy started, except that an app running from a local
+    copy goes back through its launcher, which refreshes the copy from the app folder first (2026-12-12)."""
+    from fstk.install.localcopy import launcher, source_root
+
+    if source_root() is not None and launcher().is_file():
+        return [sys.executable, str(launcher())]
+    return [sys.executable, *sys.argv]
 
 
 def _report_ui_error(exc_type, exc, tb) -> None:
@@ -229,15 +242,21 @@ class Banner(QFrame):
         self.close_button.setText("✕")
         self.close_button.setAutoRaise(True)
         self.close_button.setToolTip("Hide this message")
-        self.close_button.clicked.connect(lambda: self.setVisible(False))
+        self.close_button.clicked.connect(self._hide_by_hand)
         lay.addWidget(self.close_button)
         self.kind = ""                                  # "needs" (what to do next) or "event" (what just happened)
+        self.closed_app_notice = False                  # the person closed an app notice: it is not put back
         self.setObjectName("banner")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setVisible(False)
 
     def text(self) -> str:
         return self.label.text()
+
+    def _hide_by_hand(self) -> None:
+        if self.kind == "app":
+            self.closed_app_notice = True
+        self.setVisible(False)
 
     def show_message(self, text: str, tone: str, actions=(), kind: str = "event") -> None:
         from fstk.ui.visual import tone_colour
@@ -398,6 +417,7 @@ class MainWindow(QMainWindow):
         self._queued_plans: list[str] = []
         self._running_plan: str | None = None
         self.progress_panel = ProgressPanel()
+        self.progress_panel.developer = bool(self.services.app_prefs().get("developer_mode"))
         self.progress_panel.final_file_source = lambda: self.services.final_file(self.episode) if self.episode else None
         self.progress_panel.reveal_file.connect(lambda p: self.reveal_file(Path(p)))
         self.progress_panel.space_refresh.connect(self.recheck_space)
@@ -499,7 +519,9 @@ class MainWindow(QMainWindow):
         self.tick.setInterval(1000)
         self.tick.timeout.connect(self._tick)
         self._taskbar = None
-        self._code_at_start = code_stamp()
+        from fstk.install.localcopy import watched_root
+
+        self._code_at_start = code_stamp(watched_root() / "src" / "fstk")
         self.code_watch = QTimer(self)                    # the app's own files replaced while it runs (a sync)
         self.code_watch.setInterval(120_000)
         self.code_watch.timeout.connect(self.check_code_updated)
@@ -1253,10 +1275,15 @@ class MainWindow(QMainWindow):
 
     def show_about(self) -> None:
         from fstk.build import ROOT, RUNNING, read_build
+        from fstk.install.localcopy import source_root
 
         now = read_build()
         text = (f"<b>FromStunToKill</b><br>This window runs <b>{RUNNING.text()}</b>.<br>"
                 f"Commit: {RUNNING.commit or 'unknown'}<br>App folder: {ROOT}")
+        if source_root() is not None:
+            text += f"<br>Runs from a copy on this computer, made from {source_root()}"
+            with contextlib.suppress(OSError):
+                now = read_build(source_root())
         if now.key != RUNNING.key:
             text += f"<br><br>The folder now holds <b>{now.text()}</b>: restart the app to use it."
         QMessageBox.about(self, "About FromStunToKill", text)
@@ -1309,9 +1336,13 @@ class MainWindow(QMainWindow):
         """The app's files changed since it started (a sync): parts loaded later would mix old and new code.
         Offer a restart now (nothing running) or once the queue is idle (the queue carries on after a restart)."""
         from fstk.build import RUNNING, read_build
+        from fstk.install.localcopy import readable, source_root, watched_root
 
-        now = read_build()
-        stamp = code_stamp()
+        root = watched_root()
+        if source_root() is not None and not readable(root):
+            return False                                  # the share is out of reach: nothing to compare with
+        now = read_build(root)
+        stamp = code_stamp(root / "src" / "fstk")
         if stamp == self._code_at_start and now.key == RUNNING.key:
             return False
         # a sync may still be writing: act only once two checks in a row (two minutes apart) see the same files
@@ -1327,7 +1358,7 @@ class MainWindow(QMainWindow):
                 + ("Restart when the step running now is done: finished steps are kept and the queue carries on "
                    "from the next one." if busy else "Restart to use it."))
         actions = [("Restart when idle", self.restart_when_idle)] if busy else [("Restart now", self.restart_app)]
-        self.set_banner(text, "warn", actions, kind="needs")
+        self.set_banner(text, "warn", actions, kind="app")
         if self.services.app_prefs().get("restart_when_idle"):
             self.restart_when_idle()
         return True
@@ -1355,7 +1386,7 @@ class MainWindow(QMainWindow):
                         "transfers; an item you Start anyway in the Queue tab runs to its end first). Downloads do "
                         "not hold it up: they carry on after the restart. The queue then carries on from the next "
                         "step by itself.", "info",
-                        [("Don't restart", self.cancel_restart_when_idle)], kind="needs")
+                        [("Don't restart", self.cancel_restart_when_idle)], kind="app")
 
     def cancel_restart_when_idle(self) -> None:
         if getattr(self, "_idle_watch", None) is not None:
@@ -1365,6 +1396,7 @@ class MainWindow(QMainWindow):
                 self.queue_runner.resume_new()          # the running items carry on with their next steps
         if self.worker is not None and getattr(self.worker, "engine", None) is not None:
             self.worker.engine.wind_down.clear()
+        self._app_notice = None
         self.set_banner("Not restarting. Restart the app yourself to use the new version.", "info")
 
     def _restart_if_idle(self) -> None:
@@ -1389,7 +1421,7 @@ class MainWindow(QMainWindow):
                             "checked again in a few minutes", "warn")
             self.set_banner(f"Not restarting yet: the version in the app's folder does not start ({why}). If it is "
                             "still being copied in, this clears by itself; the app checks again in a few minutes.",
-                            "warn", kind="needs")
+                            "warn", kind="app")
             self._update_seen = None                     # watch again; a later, complete copy is offered anew
             self.code_watch.start()
             return
@@ -1410,13 +1442,25 @@ class MainWindow(QMainWindow):
                 LOG.warning("restart: could not start a new copy of the app: %s", exc)
                 QMessageBox.warning(self, "Could not restart", "Start FromStunToKill again yourself.")
             return
-        if not QProcess.startDetached(sys.executable, list(sys.argv)):
+        args = restart_command()
+        if not QProcess.startDetached(args[0], args[1:]):
             LOG.warning("restart: could not start a new copy of the app")
             QMessageBox.warning(self, "Could not restart", "Start FromStunToKill again yourself.")
 
     def set_banner(self, text: str, tone: str = "info", actions=(), kind: str = "event") -> None:
-        """Say what just happened (``kind="event"``) or what needs doing next (``"needs"``), with buttons."""
+        """Say what just happened (``kind="event"``) or what needs doing next (``"needs"``), with buttons.
+        ``kind="app"``: a notice about the app itself (a newer version, a restart waiting). It is kept: an
+        episode's own message may take the slot for a while, and once that clears the notice comes back (owner
+        2026-12-12: saving Settings cleared "Will restart…")."""
+        if kind == "app":
+            self._app_notice = (text, tone, list(actions))
+            self.banner.closed_app_notice = False
         self.banner.show_message(text, tone, actions, kind)
+
+    def clear_app_notice(self) -> None:
+        self._app_notice = None
+        if self.banner.kind == "app":
+            self.banner.setVisible(False)
 
     def _needs_you(self, episode: str) -> None:
         """The banner's standing message for this episode: a review waiting, or a step that stopped the run.
@@ -1505,9 +1549,13 @@ class MainWindow(QMainWindow):
                 prompt = self._rf_prompt(episode)
             if prompt is not None:
                 msg, tn, actions = prompt
+        notice = getattr(self, "_app_notice", None)
         if msg:
             if self.banner.kind != "event" or self.banner.isHidden():
                 self.set_banner(msg, tn, actions, kind="needs")
+        elif notice is not None and not self.banner.closed_app_notice:
+            if self.banner.kind == "needs" or self.banner.isHidden():
+                self.banner.show_message(*notice, "app")
         elif self.banner.kind == "needs":
             self.banner.setVisible(False)
 
@@ -2127,6 +2175,10 @@ class MainWindow(QMainWindow):
                     if self.episode == episode:
                         self.show_episode(episode)
                     return
+            if how == "bring" and "still missing" not in text:
+                # every file is here and checked: the sender is told now, not when a step of the work passes here,
+                # which can be hours later behind other work in the queue (owner 2026-12-12)
+                self.confirm_handoff(episode, "media brought over")
             self.append_log(text)
             self.set_banner(text, "info" if how == "send" or "still missing" not in text else "warn",
                             [] if how == "send" or "still missing" not in text
@@ -2573,6 +2625,7 @@ class MainWindow(QMainWindow):
         self._bell(self.notify_button.isChecked())
         if prefs["operator"]:
             self.actor = str(prefs["operator"])
+        self.progress_panel.developer = bool(prefs.get("developer_mode"))
         self.refresh()
         if dlg.reencode_plan:
             self.start_plan(dlg.reencode_plan)
@@ -3246,8 +3299,9 @@ class MainWindow(QMainWindow):
                 pending.pop(episode, None)
                 source = str(doc.get("from") or "").rsplit("-", 1)[0]
                 how = " and ".join(doc.get("via") or []) or "the shared folder"
-                self.append_log(f"{episode}: told {source} the hand-off is complete (media here and checked, "
-                                f"{step} passed here; sent {how}); {source} removes its copy")
+                what = "" if step == "media brought over" else f", {step} passed here"
+                self.append_log(f"{episode}: told {source} the hand-off is complete (media here and checked{what}; "
+                                f"sent {how}); {source} removes its copy")
             elif why:
                 told.discard(episode)            # tried again every few minutes, and at the next step
                 first = episode not in pending
@@ -4175,7 +4229,7 @@ def main(argv: list[str] | None = None) -> int:
         applog.log_environment(services.profile)
     window = MainWindow(services)
     if real_run:                                     # errors in buttons/windows are shown, not only logged
-        _report_ui_error.stamp = window._code_at_start
+        _report_ui_error.stamp = code_stamp()              # this copy's own files (mixed old and new parts)
         previous = sys.excepthook
 
         def hook(exc_type, exc, tb):

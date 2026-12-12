@@ -41,3 +41,9 @@ space.
 - The direct note needs a direct hand-off: one with a token and a sender app that is open, as media sent directly
   already do. A hand-off through the shared folder still confirms through the shared folder.
 - Both machines need this version: an older sender answers 404 to the note, and the shared folder copy then stands.
+
+
+## Amendment (2026-12-12, CP201)
+The receiver gives the note once the media are here and checked (the download step's checks, or a bring-over
+with nothing missing), not after a later step passes. When no note is sent, the log says why: a fork, no sender,
+already told, or the hand-off no longer standing.

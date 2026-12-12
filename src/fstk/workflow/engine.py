@@ -994,6 +994,9 @@ class Engine:
             st.update(status=status, finished_utc=utc_now_iso(), issues=[str(exc)])
             self._emit(f"step-{status}", step=sid, issues=[str(exc)])
         except Exception as exc:  # unexpected: keep the traceback in state for diagnosis
+            # also in the app's log (Flex 2026-12-11: S01E14's "internal error: OSError(22)" left no clue once the
+            # episode, and with it the job's state, was removed)
+            LOG.error("internal error in step %s of %s: %r", sid, self.plan.get("job", "?"), exc, exc_info=True)
             st.update(status="failed", finished_utc=utc_now_iso(),
                       issues=[f"internal error: {exc!r}"], traceback=traceback.format_exc()[-4000:])
             self._emit("step-failed", step=sid, issues=st["issues"])

@@ -136,6 +136,7 @@ class ProgressPanel(QWidget):
         self.refresh_buttons: dict[str, QToolButton] = {}
         self.bars: dict[str, QProgressBar] = {}
         self.save_buttons: dict[str, QToolButton] = {}
+        self.developer = False                          # Settings › General › Developer mode: the pack Save icon
         self.restart_buttons: dict[str, QToolButton] = {}
         self.delete_buttons: dict[str, QToolButton] = {}
         #: (whether the captures can be deleted now, why not): set by the window for the shown episode
@@ -579,7 +580,8 @@ class ProgressPanel(QWidget):
         if step.id in self.delete_buttons:
             self._apply_deletable(self.delete_buttons[step.id], passed=step.status == "passed")
         if step.id in self.save_buttons:               # the DVD has been probed: its opening can be packed
-            self.save_buttons[step.id].setVisible(step.status == "passed" and self.pack_target is not None)
+            self.save_buttons[step.id].setVisible(self.developer and step.status == "passed"
+                                                  and self.pack_target is not None)
         msg = self.message_of(step)
         item = QTableWidgetItem(msg)
         item.setToolTip(msg or self.table.item(row, 0).toolTip())

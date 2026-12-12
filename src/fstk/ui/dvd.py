@@ -151,6 +151,8 @@ class DvdDialog(QDialog):
             reach = "<span style='color:#c62828'>not reachable from this computer now</span>"
         pack = ""
         try:
+            if not self.services.app_prefs().get("developer_mode"):
+                raise LookupError("opening packs are a contributor's tool")   # Settings › General › Developer mode
             target = self.services.opening_pack_target(self.episode)
             pack = ("opening pack saved" if target.is_file() else
                     "no opening pack yet (save one from the DVD probe step once it has run)")

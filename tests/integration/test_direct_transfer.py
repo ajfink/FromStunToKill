@@ -431,3 +431,30 @@ def test_the_receivers_download_step_trusts_files_checked_as_they_arrived(tmp_pa
     client = ArchiveClient(base_url="http://127.0.0.1:9", retry_delay=0.01)
     monkeypatch.setattr(hashlib, "md5", lambda *a: pytest.fail("a checked file was read again"))
     assert client.fetch("x", RemoteFile(f.name, 5000, md5), tmp_path) == "previously-verified"
+
+
+def test_a_resumed_download_re_reads_only_the_file_it_stopped_in(tmp_path):
+    """Owner 2026-12-12: each file is recorded as checked as soon as it is done, so a download that stops part-way
+    reads again only its partial file, not every file before it (the manifest is written only at the very end)."""
+    import hashlib
+
+    from fstk.tools.archive_http import RemoteFile, Selection
+    from tests.integration.test_archive_http import FILES, Server
+
+    server = Server()
+    try:
+        client = server.client()
+        files = tuple(sorted((RemoteFile(n, len(b), hashlib.md5(b).hexdigest()) for n, b in FILES.items()),
+                             key=lambda f: f.name))
+        sel = Selection("DS9-S02E18-LaserDisc-Copies", "t", files)
+        client.download_item(sel, tmp_path, source_url="https://archive.org/details/x")
+        (tmp_path / "download-manifest.csv").unlink()           # as if it stopped before the end
+        partial = tmp_path / files[-1].name
+        partial.write_bytes(partial.read_bytes()[: len(FILES[files[-1].name]) // 2])
+        checked = []
+        client.download_item(sel, tmp_path, source_url="https://archive.org/details/x",
+                             checking=lambda name, have, size: checked.append(name))
+        assert set(checked) == {files[-1].name}                    # only the partial file is read again
+        assert partial.read_bytes() == FILES[files[-1].name]
+    finally:
+        server.close()

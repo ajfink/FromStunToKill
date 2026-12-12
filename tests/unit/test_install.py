@@ -816,3 +816,67 @@ def test_setup_prefers_the_install_kit_and_runs_a_local_copy(tmp_path):
                   home=tmp_path, run_text=lambda c: "" if "kit" in str(c[0]) else " libx265", install=False,
                   doctor=_doctor_ok, venv_bin=tmp_path / "x")
     assert "kit" not in Path(Profile.load(path2).tool("ffmpeg")).parts     # the kit's copy did not run: not used
+
+
+# ---------------------------------------------------------------- the local copy (2026-12-12)
+def _app_folder(root: Path, cp: str = "CP1") -> Path:
+    (root / "src" / "fstk").mkdir(parents=True)
+    (root / "src" / "fstk" / "__init__.py").write_text("")
+    (root / "src" / "fstk" / "build.py").write_text((ROOT / "src" / "fstk" / "build.py").read_text())
+    (root / "tools").mkdir()
+    (root / "tools" / "fstk_launch.py").write_text("# launcher\n")
+    (root / "pyproject.toml").write_text("[project]\nname='fstk'\n")
+    (root / "BUILD.json").write_text(json.dumps({"checkpoint": cp, "commit": "a" * 40}))
+    return root
+
+
+@pytest.fixture
+def local(launch, monkeypatch, tmp_path):
+    monkeypatch.setattr(launch, "machine_dir", lambda: tmp_path / "machine")
+    share = _app_folder(tmp_path / "share")
+    monkeypatch.setattr(launch, "APP", share)
+    return launch, share
+
+
+def test_the_local_copy_is_made_and_refreshed_only_when_the_app_folder_changed(local):
+    """Mac 2026-12-12: the app ran from the share and lost its own code when the SMB mount went stale."""
+    launch, share = local
+    assert launch.code_root() == share                          # off: runs from the app folder
+    launch.save_launch_settings({"local_copy": True, "source": str(share)})
+    root = launch.code_root()
+    assert root == launch.local_app_dir() and (root / "src" / "fstk" / "__init__.py").is_file()
+    assert json.loads((root / "BUILD.json").read_text())["checkpoint"] == "CP1"     # no .git in the copy
+    assert launch.refresh_local_copy(share) == "up to date"
+    (share / "src" / "fstk" / "new.py").write_text("x = 1\n")
+    assert launch.refresh_local_copy(share).startswith("copied")
+    assert (root / "src" / "fstk" / "new.py").is_file()
+    env = launch.child_env(root)
+    assert env["PYTHONPATH"].split(launch.os.pathsep)[0] == str(root / "src")
+    assert env["FSTK_APP_ROOT"] == str(root) and env["FSTK_SOURCE_ROOT"] == str(share)
+
+
+def test_with_the_app_folder_out_of_reach_the_copy_already_here_runs(local, monkeypatch):
+    launch, share = local
+    launch.save_launch_settings({"local_copy": True, "source": str(share)})
+    root = launch.code_root()
+    monkeypatch.setattr(launch, "readable", lambda p: p == root)   # the share went stale
+    assert launch.code_root() == root
+
+
+def test_the_local_copy_shares_the_app_folders_environment(local, monkeypatch):
+    """The copy runs in the same Python environment as the app folder (no second multi-minute build)."""
+    launch, share = local
+    before = launch.venv_dir()
+    launch.save_launch_settings({"local_copy": True, "source": str(share)})
+    root = launch.code_root()
+    monkeypatch.setattr(launch, "APP", root)                      # the copy's own launcher, after a restart
+    assert launch.is_local_copy() and launch.source_root() == share and launch.venv_dir() == before
+
+
+def test_local_copy_on_and_off_from_the_launcher(local, capsys):
+    launch, share = local
+    launch.main(["local-copy", "on"])
+    assert launch.launch_settings() == {"local_copy": True, "source": str(share)}
+    launch.main(["local-copy", "off"])
+    assert launch.launch_settings()["local_copy"] is False
+    assert "local copy: off" in capsys.readouterr().out

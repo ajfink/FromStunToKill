@@ -17,6 +17,7 @@ streamed bytes, so an 80 GB capture is not re-read after it finishes.
 """
 from __future__ import annotations
 
+import contextlib
 import csv
 import hashlib
 import http.client
@@ -274,9 +275,19 @@ class ArchiveClient:
                 if (r.get("Status") or "").lower() == "verified" and r["ArchiveId"] == sel.identifier:
                     prior_ok[(r["Name"], int(r["Bytes"]), r["MD5"].lower())] = when
         try:
+            from fstk.workspace.verified import record_verified, verified_before
+
             for f in sel.files:
-                self.fetch(sel.identifier, f, dest_dir, progress=progress, cancel=cancel, checking=checking,
-                           verified_before=prior_ok.get((f.name, f.size, f.md5.lower())))
+                how = self.fetch(sel.identifier, f, dest_dir, progress=progress, cancel=cancel, checking=checking,
+                                 verified_before=prior_ok.get((f.name, f.size, f.md5.lower())))
+                # the app's own record of each file checked in full, written as soon as that file is done: an
+                # interrupted download re-reads only the file it stopped in, not every file before it (owner
+                # 2026-12-12; the download manifest is written only once the whole item is done)
+                path = dest_dir / f.name
+                if how in ("verified", "already-verified") or not verified_before(path, f.md5):
+                    with contextlib.suppress(OSError, ValueError):
+                        record_verified(path, f.md5, "downloaded and MD5-checked" if how == "verified"
+                                        else "MD5-checked on disk by the download")
                 new = not verified_path.exists()
                 with verified_path.open("a", newline="", encoding="utf-8") as stream:
                     w = csv.DictWriter(stream, fieldnames=VERIFIED_FIELDS)

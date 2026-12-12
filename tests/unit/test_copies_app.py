@@ -1,6 +1,8 @@
 """Copies in the app (ADR 0021): the global default, each episode's count, raise-only, and the windows that show it."""
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from fstk.config.profile import SCHEMA, Profile
@@ -300,3 +302,93 @@ def test_a_received_note_not_given_is_tried_again_every_few_minutes(svc, qtbot, 
     w._receipt_pending()["DS9:S03E09"] = ("download", time.monotonic() - app_mod.RECEIPT_RETRY_S - 1)
     w._retry_receipts()
     assert calls == [("DS9:S03E09", "download")]
+
+
+def test_a_restart_from_a_local_copy_goes_through_its_launcher(monkeypatch, tmp_path):
+    """The launcher refreshes the copy from the app folder first; a plain restart would run the old copy again."""
+    import sys
+
+    from fstk.install import localcopy
+    from fstk.ui import app as app_mod
+
+    monkeypatch.delenv("FSTK_SOURCE_ROOT", raising=False)
+    assert app_mod.restart_command() == [sys.executable, *sys.argv]
+    monkeypatch.setenv("FSTK_SOURCE_ROOT", str(tmp_path / "share"))
+    assert app_mod.restart_command() == [sys.executable, str(localcopy.launcher())]
+    assert localcopy.watched_root() == tmp_path / "share"
+
+
+@pytest.mark.gui
+def test_an_unreachable_source_is_not_taken_for_an_update(svc, qtbot, monkeypatch, tmp_path):
+    from fstk.ui.app import MainWindow
+
+    w = MainWindow(svc, actor="op")
+    qtbot.addWidget(w)
+    monkeypatch.setenv("FSTK_SOURCE_ROOT", str(tmp_path / "gone"))     # the share is stale
+    assert w.check_code_updated() is False
+
+
+def test_the_local_copy_setting_is_kept_with_the_launchers_files(svc, monkeypatch, tmp_path):
+    from fstk.install import localcopy
+
+    monkeypatch.setattr(localcopy, "machine_dir", lambda: tmp_path / "machine")
+    assert not svc.local_copy_enabled()
+    svc.set_local_copy(True)
+    doc = json.loads((tmp_path / "machine" / "launch.json").read_text())
+    assert doc["local_copy"] is True and doc["source"]
+    svc.set_local_copy(False)
+    assert not svc.local_copy_enabled()
+
+
+@pytest.mark.gui
+def test_the_sender_is_told_as_soon_as_the_media_are_here(svc, qtbot, monkeypatch):
+    """Owner 2026-12-12: not when a step of the work passes (S03E09 waited 9 h in the Mac's queue)."""
+    from fstk.ui.app import MainWindow
+
+    w = MainWindow(svc, actor="op")
+    qtbot.addWidget(w)
+    told = []
+    monkeypatch.setattr(w, "confirm_handoff", lambda ep, step: told.append((ep, step)))
+    monkeypatch.setattr(svc, "bring_media", lambda ep, progress=None, cancel=None:
+                        {"media": [{"artifact": "stack_master", "status": "present"}]})
+    w.move_media("bring", "DS9:S03E09")
+    qtbot.waitUntil(lambda: bool(told), timeout=5000)
+    assert told == [("DS9:S03E09", "media brought over")]
+
+
+@pytest.mark.gui
+def test_settings_general_has_the_local_copy_switch(svc, qtbot, monkeypatch, tmp_path):
+    """Owner 2026-12-12: a global setting on the General tab."""
+    from fstk.install import localcopy
+    from fstk.ui.settings import SettingsDialog
+
+    monkeypatch.setattr(localcopy, "machine_dir", lambda: tmp_path / "machine")
+    monkeypatch.setattr("fstk.ui.settings.QMessageBox.information", lambda *a, **k: None)
+    svc._encoders = {"libx265", "libx264", "libsvtav1", "ffv1"}
+    dlg = SettingsDialog(svc, None, None, actor="op")
+    qtbot.addWidget(dlg)
+    assert not dlg.local_copy.isChecked() and "network share" in dlg.local_copy.toolTip()
+    general = dlg.copies.parentWidget()
+    assert dlg.local_copy.parentWidget() is general                       # beside the other General settings
+    dlg.local_copy.setChecked(True)
+    dlg.save()
+    assert svc.local_copy_enabled()
+
+
+@pytest.mark.gui
+def test_settings_open_on_general_with_developer_mode_off(svc, qtbot, monkeypatch):
+    """Owner 2026-12-12: General opens first; Developer mode (off by default) shows the DVD opening-pack Save icon."""
+    from fstk.ui.settings import PAGES, SettingsDialog
+
+    svc._encoders = {"libx265", "libx264", "libsvtav1", "ffv1"}
+    monkeypatch.setattr("fstk.ui.settings.QMessageBox.information", lambda *a, **k: None)
+    dlg = SettingsDialog(svc, "DS9:S01E01", None, actor="op")
+    qtbot.addWidget(dlg)
+    assert PAGES[dlg.groups.currentRow()] == "General" and dlg.stack.currentWidget() is dlg.pages["General"]
+    assert not dlg.developer.isChecked() and "contributing" in dlg.developer.toolTip()
+    assert dlg.developer.parentWidget() is dlg.copies.parentWidget()
+    dlg.developer.setChecked(True)
+    dlg.save()
+    assert svc.app_prefs()["developer_mode"] is True
+    with pytest.raises(FstkError):
+        svc.save_app_prefs({"developer_mode": "yes"})

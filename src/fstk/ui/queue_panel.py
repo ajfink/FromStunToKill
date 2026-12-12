@@ -241,7 +241,7 @@ class QueuePanel(QWidget):
                 now = ("waiting for the app to restart into a newer version (it restarts when the work running now "
                        "reaches the end of its step); starts after the restart, or use Start anyway")
             elif hold == "last-step":
-                now = f"{now} · last step before the app restarts into a newer version (Start anyway: keep going)"
+                now = f"{now} · last step before the app restarts into a newer version (to keep going: Don't restart, at the top)"
             cells = [str(r + 1), it.episode, KIND_SHORT.get(it.kind, it.kind),
                      "Waiting for restart" if hold == "held" else status_text(it),
                      None, now, _local(it.added_utc)]

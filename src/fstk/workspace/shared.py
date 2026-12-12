@@ -302,9 +302,11 @@ class SharedTree:
         return portable.PathMap(self.pmap.windows, vols).encode_path(path) if vols and path else None
 
     def confirm_received(self, episode: EpisodeId, *, step: str, actor: str) -> tuple[dict | None, str]:
-        """Receiver, once its own run of a taken-over episode has passed a step: tell the sender the hand-off is
-        complete (every file the sender had is here and checked, and the work goes on here), so the sender frees
-        its copy (``completed_handoffs``). Returns (the receipt when sent now, why not when it could not be; else "").
+        """Receiver, once every file the sender had of a taken-over episode is here and checked: tell the sender the
+        hand-off is complete, so it frees its copy (``completed_handoffs``). ``step`` says what happened here (the
+        media were brought over, or a step passed). Owner 2026-12-12: no longer waits for a step of the work to pass
+        here (S03E09 waited 9 hours in the Mac's queue while the Legion kept 410 GB). Returns (the receipt when
+        sent now, why not when it could not be; else "").
 
         The note goes **straight to the sending app** over the network, with the hand-off's token (Mac 2026-12-12:
         it loses the shared folder now and then, and the Legion kept 410 GB it no longer needed all night). The
@@ -319,11 +321,15 @@ class SharedTree:
         adopted = read_json(adopted_path)
         frm = adopted.get("from") or {}
         source = frm.get("device")
+        log = logging.getLogger("fstk.shared")
         if not source or frm.get("fork"):
+            log.info("hand-off %s: no sender to tell (%s)", episode.canonical,
+                     "a parallel copy, not a hand-off" if frm.get("fork") else "no sender recorded")
             return None, ""
         sent_path = state / SENT_FILE
         with contextlib.suppress(OSError, ValueError, FstkError):
             if sent_path.is_file() and read_json(sent_path).get("snapshot") == frm.get("snapshot"):
+                log.info("hand-off %s: %s was already told it is complete", episode.canonical, source)
                 return None, ""                          # already told
         peer: dict = {}
         with contextlib.suppress(OSError, ValueError, FstkError):
@@ -339,6 +345,10 @@ class SharedTree:
             h = status.get("handoff") or {}
             if status.get("state") != "handed-off" or h.get("to") != self.device \
                     or h.get("snapshot") != frm.get("snapshot"):
+                # Mac 2026-12-12: silent here, it looked like a failure (the Legion had removed it by hand)
+                log.info("hand-off %s: not telling %s it is complete: that hand-off no longer stands there "
+                         "(its state is %r, to %s, snapshot %s; taken over here from snapshot %s)", episode.canonical,
+                         source, status.get("state"), h.get("to"), h.get("snapshot"), frm.get("snapshot"))
                 return None, ""                          # that hand-off no longer stands there
         elif peer.get("snapshot") == frm.get("snapshot") and peer.get("token"):
             h = {"utc": peer.get("handoff_utc"), "snapshot": peer.get("snapshot"), "direct": {"token": peer["token"]}}

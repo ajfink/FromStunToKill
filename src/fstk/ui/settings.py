@@ -50,6 +50,9 @@ from fstk.config.output import (
 )
 from fstk.core.errors import FstkError
 
+DEVELOPER_TIP = ("For people contributing to FromStunToKill, not for making videos. Shows tools whose output goes "
+                 "into the project rather than into your episodes: for now, the Save icon beside the DVD probe step "
+                 "that writes a DVD opening pack for the app's packaged packs. Off by default.")
 PAGES = ("General", "Folders", "Video", "Audio", "Output", "Processing", "Tools", "Logging")
 PER_EPISODE = ("Video", "Audio")
 CHROMA_TEXT = {"422": "4:2:2 (keeps the master's chroma)", "420": "4:2:0 (plays on more devices)"}
@@ -405,7 +408,7 @@ class SettingsDialog(QDialog):
             self.pages[name] = page
             self.stack.addWidget(page)
         self.groups.currentRowChanged.connect(self.stack.setCurrentIndex)
-        self.groups.setCurrentRow(PAGES.index("Video"))
+        self.groups.setCurrentRow(PAGES.index("General"))           # owner 2026-12-12: General opens first
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.save)
@@ -473,6 +476,18 @@ class SettingsDialog(QDialog):
         self.copies.setCurrentIndex(self.copies.findData(copies.profile_default(prefs)))
         self.copies.setToolTip(copies.tooltip())
         form.addRow("Copies to download and stack:", self.copies)
+        from fstk.install import localcopy
+
+        self.local_copy = QCheckBox("Run the app from a copy on this computer")
+        self.local_copy.setObjectName("local_copy")
+        self.local_copy.setChecked(self.services.local_copy_enabled())
+        self.local_copy.setToolTip(localcopy.TOOLTIP)
+        form.addRow("App code:", self.local_copy)
+        self.developer = QCheckBox("Developer mode")
+        self.developer.setObjectName("developer_mode")
+        self.developer.setChecked(bool(prefs["developer_mode"]))
+        self.developer.setToolTip(DEVELOPER_TIP)
+        form.addRow("Contributing:", self.developer)
         return w
 
     def _folders(self) -> QWidget:
@@ -704,12 +719,18 @@ class SettingsDialog(QDialog):
                                               "restart_when_idle": self.restart_idle.isChecked(),
                                               "lossless_intermediate": self.lossless.isChecked(),
                                               "copies_default": int(self.copies.currentData()),
+                                              "developer_mode": self.developer.isChecked(),
                                               "log_level": self.log_level.currentData(),
                                               "priority": self.priority.currentData()})
                 if abs(self.reserve.value() - self.services.profile.limits.min_free_gb) > 1e-9:
                     self.services.save_limits(min_free_gb=self.reserve.value())
                 self.services.save_tools(self._tool_paths())
-        except (FstkError, ValueError) as exc:
+                if self.local_copy.isChecked() != self.services.local_copy_enabled():
+                    self.services.set_local_copy(self.local_copy.isChecked())
+                    QMessageBox.information(self, "App code", "This takes effect the next time the app starts "
+                                            + ("(it is copied to this computer first)." if self.local_copy.isChecked()
+                                               else "(straight from the app folder)."))
+        except (FstkError, ValueError, OSError) as exc:
             QMessageBox.warning(self, "Settings not saved", str(exc))
             return
         self.accept()

@@ -7,6 +7,9 @@
     fstk_launch.py cli <args...>    run an `fstk` command line (e.g. `cli episode create ...`)
     fstk_launch.py env              show where this machine keeps the environment and profile
     fstk_launch.py reset-env        delete this machine's Python environment (rebuilt on the next start)
+    fstk_launch.py local-copy on|off|status
+                                    run the app from a copy on this machine, refreshed from the app folder whenever
+                                    that folder can be reached (for an app folder on a network share that drops)
 
 The app folder is never written to: the Python environment, the bytecode cache and the profile live on this
 machine (per user), so the same folder can sit on a share that several computers use at once.
@@ -49,8 +52,146 @@ def machine_dir() -> Path:
 
 
 def venv_dir() -> Path:
-    key = hashlib.sha1(str(APP).encode("utf-8")).hexdigest()[:8]      # one environment per copy of the app
+    key = hashlib.sha1(str(source_root()).encode("utf-8")).hexdigest()[:8]   # one environment per app folder
     return machine_dir() / "venvs" / key
+
+
+# ------------------------------------------------------------------------------ the local copy (2026-12-12)
+# Mac 2026-12-12: the app ran from the share (/Volumes/Swap Folder/FromStunToKill). When the SMB mount went stale
+# overnight its own code was out of reach: 152 restarts onto an update failed, and any part loaded later would have
+# failed mid-run. With the local copy on, the app runs from a copy in this machine's folder; the share is the
+# source it is refreshed from whenever it can be read.
+LOCAL_SETTINGS = "launch.json"
+COPY_PARTS = ("src", "tools", "pyproject.toml", "FromStunToKill.command", "FromStunToKill.sh", "FromStunToKill.app")
+COPY_META = "LOCAL-COPY.json"
+
+
+def local_app_dir() -> Path:
+    return machine_dir() / "app"
+
+
+def launch_settings() -> dict:
+    with contextlib.suppress(OSError, ValueError):
+        doc = json.loads((machine_dir() / LOCAL_SETTINGS).read_text(encoding="utf-8"))
+        if isinstance(doc, dict):
+            return doc
+    return {}
+
+
+def save_launch_settings(doc: dict) -> None:
+    machine_dir().mkdir(parents=True, exist_ok=True)
+    tmp = machine_dir() / (LOCAL_SETTINGS + ".partial")
+    tmp.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+    tmp.replace(machine_dir() / LOCAL_SETTINGS)
+
+
+def is_local_copy(root: Path | None = None) -> bool:
+    root = root or APP
+    with contextlib.suppress(OSError):
+        return root.resolve() == local_app_dir().resolve()
+    return False
+
+
+def source_root() -> Path:
+    """The app folder the local copy is made from: this folder, unless this IS the local copy (then the folder it
+    was copied from)."""
+    if not is_local_copy():
+        return APP
+    src = os.environ.get("FSTK_SOURCE_ROOT") or launch_settings().get("source")
+    if not src:
+        with contextlib.suppress(OSError, ValueError):
+            src = json.loads((APP / COPY_META).read_text(encoding="utf-8")).get("source")
+    return Path(src) if src else APP
+
+
+def readable(root: Path) -> bool:
+    """The folder holds the app's code and can be read now (a stale network mount answers with an error)."""
+    try:
+        return (root / "src" / "fstk" / "__init__.py").is_file() and (root / "pyproject.toml").is_file()
+    except OSError:
+        return False
+
+
+def fingerprint(root: Path) -> dict:
+    """Count, total size and newest change of the files the copy carries (an update changes at least one)."""
+    count = size = newest = 0
+    for part in COPY_PARTS:
+        base = root / part
+        files = [base] if base.is_file() else [f for f in base.rglob("*") if f.is_file()] if base.is_dir() else []
+        for f in files:
+            if "__pycache__" in f.parts:
+                continue
+            st = f.stat()
+            count, size, newest = count + 1, size + st.st_size, max(newest, st.st_mtime_ns)
+    return {"files": count, "bytes": size, "newest_ns": newest}
+
+
+def source_build(source: Path) -> dict:
+    """The source's build (checkpoint and commit), stamped into the copy, which has no .git or DEVLOG."""
+    sys.path.insert(0, str(source / "src"))
+    try:
+        from fstk.build import read_build  # standard library only
+
+        return read_build(source).to_dict()
+    except Exception:                                    # an unknown build is "?" in the window title, never fatal
+        return {"checkpoint": "?", "commit": ""}
+    finally:
+        with contextlib.suppress(ValueError):
+            sys.path.remove(str(source / "src"))
+
+
+def refresh_local_copy(source: Path) -> str:
+    """Make the local copy match ``source`` (a fresh copy beside it, then swapped in). Returns what was done."""
+    target = local_app_dir()
+    want = fingerprint(source)
+    with contextlib.suppress(OSError, ValueError):
+        have = json.loads((target / COPY_META).read_text(encoding="utf-8"))
+        if have.get("fingerprint") == want and have.get("source") == str(source):
+            return "up to date"
+    fresh = target.with_name("app.new")
+    shutil.rmtree(fresh, ignore_errors=True)
+    fresh.mkdir(parents=True)
+    ignore = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store")
+    for part in COPY_PARTS:
+        src = source / part
+        if src.is_dir():
+            shutil.copytree(src, fresh / part, ignore=ignore, symlinks=True)
+        elif src.is_file():
+            shutil.copy2(src, fresh / part)
+    if fingerprint(source) != want:                       # the source changed while it was copied: next start
+        shutil.rmtree(fresh, ignore_errors=True)
+        raise OSError("the app folder changed while it was being copied")
+    build = source_build(source)
+    (fresh / "BUILD.json").write_text(json.dumps(build, indent=2), encoding="utf-8")
+    (fresh / COPY_META).write_text(json.dumps({"source": str(source), "fingerprint": want, "build": build},
+                                              indent=2), encoding="utf-8")
+    old = target.with_name("app.old")
+    shutil.rmtree(old, ignore_errors=True)
+    if target.exists():
+        target.rename(old)
+    fresh.rename(target)
+    shutil.rmtree(old, ignore_errors=True)
+    return f"copied {build.get('checkpoint', '?')} from {source}"
+
+
+def code_root() -> Path:
+    """Where the app's code runs from: the local copy when it is on (refreshed first when the source can be read),
+    else this folder."""
+    if not launch_settings().get("local_copy"):
+        return APP
+    source = source_root()
+    if readable(source):
+        try:
+            note = refresh_local_copy(source)
+            if note != "up to date":
+                say(f"Local copy: {note}")
+        except OSError as exc:
+            say(f"Local copy not refreshed ({exc}); the copy already on this machine runs.")
+    elif readable(local_app_dir()):
+        say(f"The app folder {source} cannot be read now: the copy on this machine runs.")
+    if readable(local_app_dir()):
+        return local_app_dir()
+    return APP
 
 
 def venv_python(windowed: bool = False) -> Path:
@@ -157,11 +298,18 @@ def stamp() -> dict:
             "requirements": hashlib.sha256("\n".join(sorted(requirements())).encode()).hexdigest()}
 
 
-def child_env() -> dict[str, str]:
+def child_env(root: Path | None = None) -> dict[str, str]:
+    root = root or APP
     env = dict(os.environ)
-    env["PYTHONPATH"] = os.pathsep.join(p for p in (str(APP / "src"), env.get("PYTHONPATH", "")) if p)
+    old = [p for p in env.get("PYTHONPATH", "").split(os.pathsep)
+           if p and Path(p).name != "src"]                # a restart from the local copy: not the old src twice
+    env["PYTHONPATH"] = os.pathsep.join([str(root / "src"), *old])
     env["PYTHONPYCACHEPREFIX"] = str(machine_dir() / "pycache")      # no .pyc files inside the app folder
-    env["FSTK_APP_ROOT"] = str(APP)
+    env["FSTK_APP_ROOT"] = str(root)
+    if is_local_copy(root):
+        env["FSTK_SOURCE_ROOT"] = str(source_root())      # where updates come from (the app watches it)
+    else:
+        env.pop("FSTK_SOURCE_ROOT", None)
     return env
 
 
@@ -266,16 +414,17 @@ def repair_tools(vpy: Path) -> None:
         run_fstk(vpy, ["setup"])
 
 
-def launch_gui(vpy: Path, extra: list[str]) -> int:
+def launch_gui(vpy: Path, extra: list[str], root: Path | None = None) -> int:
+    root = root or APP
     probe = subprocess.run(
         [str(vpy), "-c", "import sys\nfrom fstk.install.wizard import check_environment\n"
                          "p = check_environment()\nprint('\\n'.join(p))\nsys.exit(1 if p else 0)"],
-        env=child_env(), capture_output=True, text=True, check=False)
+        env=child_env(root), capture_output=True, text=True, check=False)
     if probe.returncode != 0:
         say("The app cannot start:\n" + (probe.stdout or probe.stderr).strip())
         pause()
         return 4
-    env = child_env()
+    env = child_env(root)
     if system() == "windows":                       # no console window behind the app
         flags = 0x00000008 | 0x00000200             # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
         subprocess.Popen([str(venv_python(windowed=True)), "-m", "fstk.ui.app", *extra], env=env,
@@ -300,6 +449,17 @@ def main(argv: list[str]) -> int:
     rest = argv[1:] if argv and not argv[0].startswith("-") else argv
     if mode == "env":
         say(f"app folder  : {APP}\nenvironment : {venv_dir()}\nmachine dir : {machine_dir()}")
+        return 0
+    if mode == "local-copy":
+        doc = launch_settings()
+        want = (rest[0] if rest else "status").lower()
+        if want in ("on", "off"):
+            doc["local_copy"] = want == "on"
+            if want == "on" and not is_local_copy():
+                doc["source"] = str(APP)
+            save_launch_settings(doc)
+        on = bool(doc.get("local_copy"))
+        say(f"local copy: {'on' if on else 'off'}; source {doc.get('source') or APP}; copy {local_app_dir()}")
         return 0
     if mode == "reset-env":
         shutil.rmtree(venv_dir(), ignore_errors=True)
@@ -335,7 +495,7 @@ def main(argv: list[str]) -> int:
                 pass
     else:
         repair_tools(vpy)
-    return launch_gui(vpy, rest)
+    return launch_gui(vpy, rest, code_root())
 
 
 if __name__ == "__main__":

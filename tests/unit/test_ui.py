@@ -688,7 +688,7 @@ def test_an_update_while_the_app_is_open_is_noticed(services, qtbot, monkeypatch
     w = MainWindow(services, actor="op")
     qtbot.addWidget(w)
     assert w.check_code_updated() is False
-    monkeypatch.setattr(app_mod, "code_stamp", lambda: (999, 1))
+    monkeypatch.setattr(app_mod, "code_stamp", lambda *a: (999, 1))
     assert w.check_code_updated() is False              # first sight: a sync may still be writing
     assert w.check_code_updated() is True               # the same files two checks running: settled
     assert "newer version" in w.banner.text().lower() and not w.code_watch.isActive()
@@ -703,7 +703,7 @@ def test_an_update_still_being_copied_in_is_not_acted_on(services, qtbot, monkey
     w = MainWindow(services, actor="op")
     qtbot.addWidget(w)
     stamps = iter([(999, 1), (1000, 2), (1001, 3), (1001, 3)])
-    monkeypatch.setattr(app_mod, "code_stamp", lambda: next(stamps))
+    monkeypatch.setattr(app_mod, "code_stamp", lambda *a: next(stamps))
     assert [w.check_code_updated() for _ in range(3)] == [False, False, False]
     assert w.check_code_updated() is True
 
@@ -1816,3 +1816,44 @@ def test_the_picture_choice_is_offered_only_where_it_applies(services, qtbot, mo
     monkeypatch.setattr(QMessageBox, "clickedButton", lambda box: box._clicked)
     w.choose_picture()
     assert picked == ["interlaced", "film"]
+
+
+@pytest.mark.gui
+def test_the_restart_notice_outlasts_a_refresh_and_saving_settings(services, qtbot, monkeypatch):
+    """Owner 2026-12-12: changing the copies default and pressing Save cleared "Will restart…" (the refresh after
+    Settings hid every standing message, the app's own included). It comes back once the episode's message clears;
+    closing it with ✕ keeps it away."""
+    import fstk.build as build
+    from fstk.ui.app import MainWindow
+
+    w = MainWindow(services, actor="op")
+    qtbot.addWidget(w)
+    monkeypatch.setattr(build, "read_build", lambda root=None: build.Build("CP999", "f" * 40))
+    monkeypatch.setattr(w, "busy_here", lambda **kw: True)
+    w.check_code_updated()
+    w.check_code_updated()
+    w.restart_when_idle()
+    assert "Will restart" in w.banner.text() and w.banner.isVisibleTo(w)
+    w.refresh()
+    w._needs_you(w.episode)
+    assert "Will restart" in w.banner.text() and w.banner.isVisibleTo(w)
+    w.set_banner("Shot review is waiting for your review.", "info", kind="needs")
+    w._needs_you(w.episode)                             # nothing about the episode needs the person any more
+    assert "Will restart" in w.banner.text() and w.banner.isVisibleTo(w)
+    w.banner.close_button.click()
+    w._needs_you(w.episode)
+    assert not w.banner.isVisibleTo(w)
+    w.cancel_restart_when_idle()
+    assert w._app_notice is None
+
+
+@pytest.mark.gui
+def test_the_queue_names_the_button_that_keeps_the_last_step_going():
+    """Owner 2026-12-12: the Now column said "Start anyway: keep going" beside a banner whose button is "Don't
+    restart"."""
+    import inspect
+
+    from fstk.ui import queue_panel
+
+    src = inspect.getsource(queue_panel)
+    assert "Don't restart" in src and "Start anyway: keep going" not in src

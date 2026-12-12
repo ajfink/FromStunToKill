@@ -517,6 +517,19 @@ class Services:
             m.set("mode.lossless_intermediate", want, by=actor, note="taken from the app setting when intake started")
         return want
 
+    # ---------------------------------------------------------------- the app's own code (2026-12-12)
+    def local_copy_enabled(self) -> bool:
+        from fstk.install import localcopy
+
+        return localcopy.enabled()
+
+    def set_local_copy(self, on: bool) -> None:
+        """Run the app from a copy on this computer from the next start (``fstk.install.localcopy``)."""
+        from fstk.install import localcopy
+
+        localcopy.set_enabled(on)
+        LOG_SETTINGS.info("local copy of the app: %s (source %s)", "on" if on else "off", localcopy.watched_root())
+
     # ---------------------------------------------------------------- copies (ADR 0021)
     def _copies_on_disk(self, m) -> list[str]:
         """Capture labels whose TBC is in the episode's download folder, whole or in part."""
@@ -1909,7 +1922,8 @@ class Services:
     # ---------------------------------------------------------------- settings
     APP_PREFS: ClassVar[dict[str, Any]] = {"operator": "", "notifications": True, "catalog_refresh_days": 30, "log_level": "INFO",
                  "priority": "below_normal", "progress_columns": {}, "pane_sizes": {},
-                 "restart_when_idle": False, "lossless_intermediate": False, "copies_default": 5}
+                 "restart_when_idle": False, "lossless_intermediate": False, "copies_default": 5,
+                 "developer_mode": False}
 
     def app_prefs(self) -> dict[str, Any]:
         return {**self.APP_PREFS, **(self.profile.ui or {})}
@@ -1931,6 +1945,8 @@ class Services:
             raise FstkError("pane sizes must be a mapping of pane name to sizes")
         if not (1 <= int(merged["catalog_refresh_days"]) <= 365):
             raise FstkError("catalog check interval must be 1–365 days")
+        if not isinstance(merged["developer_mode"], bool):
+            raise FstkError("developer mode is on or off")
         if type(merged["copies_default"]) is not int or not (1 <= merged["copies_default"] <= 12):
             raise FstkError("the copies setting must be a whole number from 1 to 12")
         self.profile.ui = {k: merged[k] for k in self.APP_PREFS}

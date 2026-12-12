@@ -4037,3 +4037,30 @@ test_qc_stage single-black-frame test failed once under `-n 2` and passed alone.
 
 Both machines need CP200. Then the Mac's S03E09 download step passes quickly, the note reaches the Legion directly,
 and the Legion removes S03E09 and starts S01E03's delivery again.
+
+
+## 2026-12-12 — CP201: local copy of the app; resumed downloads re-read only partial files; developer mode
+
+Owner requests: confirm hand-offs as soon as the media are here; resumed downloads re-check only partial files; a
+local-copy option in Settings › General; the Queue's Now column names "Don't restart"; saving Settings must not clear
+the restart notice; Settings opens on General; a Developer mode setting that hides the DVD opening-pack Save icon.
+
+- ADR 0023 (new): local copy. `tools/fstk_launch.py local-copy on|off|status` and `src/fstk/install/localcopy.py`.
+  The app watches `FSTK_SOURCE_ROOT` for updates; restarts go through the launcher; an unreadable source is not an
+  update. Settings › General › "App code".
+- ADR 0022 amended: the receiver confirms once the media are here and checked (a bring with nothing missing included).
+  `confirm_received` logs why no note is sent.
+- Engine: an unexpected exception in a step is logged with its traceback (Flex S01E14 "internal error: OSError(22)").
+- `archive_http.download_item` records every file it fetched or verified in `fstk-verified.json`, so a resumed
+  download reads again only the file it stopped in.
+- Banner: `kind="app"` for notices about the app itself (newer version, restart waiting, restart not yet possible).
+  An episode's message may take the slot; the notice comes back when that clears. Closing it with ✕ keeps it away.
+- Queue › Now: "(to keep going: Don't restart, at the top)" in place of "(Start anyway: keep going)".
+- Settings opens on General. New app setting `developer_mode` (default off): Settings › General › "Contributing:
+  Developer mode". Off hides the DVD probe opening-pack Save icon and the DVD window's pack hint.
+
+Tests: test_install +4, test_copies_app +7, test_ui +2, test_direct_transfer +1, test_opening_pack_save updated.
+Full suite 1239 passed, 1 skipped.
+
+Both machines need CP201. On the Mac, turn on Settings › General › App code (or run `fstk_launch.py local-copy on`),
+then start the app once through the launcher.

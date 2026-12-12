@@ -109,6 +109,9 @@ def test_save_icon_beside_dvd_probe(services, tmp_path, qtbot, monkeypatch):
     t.on_event({"kind": "step-start", "step": "dvd-probe"})
     t.on_event({"kind": "step-passed", "step": "dvd-probe"})
     p.refresh()
+    assert btn.isHidden()                               # owner 2026-12-12: a contributor's tool, off by default
+    p.developer = True                                  # Settings › General › Developer mode
+    p.refresh()
     assert not btn.isHidden()
     target = tmp_path / "packs" / "DS9" / "S01E20.npz"
     tip = btn.toolTip()

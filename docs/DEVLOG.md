@@ -4001,3 +4001,39 @@ enabled only once the Download step had passed.
 
 Tests: test_copies_app + 2 (the menu follows the item, not the step's status; raising while running stops and
 restarts). Full suite 1220 passed, 1 skipped.
+
+## CP200 — A hand-off's "received" note goes straight to the sender (ADR 0022) (2026-12-12)
+
+Legion debug bundle, CP199, 2026-12-12 07:43:
+- S03E09 was handed to the Mac at 22:11, and the Mac had fetched every file directly by 22:44.
+- The Legion never removed its 410 GB copy, so S01E03's delivery (stack-render: 39.1 GiB free on Z:, 38.7 + 5
+  reserve needed) stayed blocked all night.
+- Causes:
+  - the Mac's first step, Download, was still running at 15:44 UTC, re-reading the 410 GB it had just been sent and
+    checked;
+  - the note that frees the sender's copy is written only after a step passes there, and only in the shared folder,
+    which the Mac loses now and then (owner).
+
+Changes:
+- `workspace/direct`: `MediaServer` takes `POST /fstk/v1/received/<episode>` with the hand-off token.
+  `Remote.send_receipt`. `Remote.reached` keeps the address that answered.
+- `workspace/shared`:
+  - `accept_receipt`: the sender checks the token, the target, the snapshot and the time, and keeps the note
+    locally.
+  - `received` reads the local copy first.
+  - `remember_peer` (at adopt and bring): `direct-peer.json`.
+  - `confirm_received`: direct first, shared folder as fallback, works from `direct-peer.json` when the share
+    cannot be read. `handoff-receipt-sent.json` records when the note was given.
+  - `SharedTree.unreachable(profile)`: paths only, nothing touched in the share.
+- `Services.confirm_handoff_received` uses `unreachable` when the share is gone. The media server gets
+  `receive=tree.accept_receipt`.
+- App: a note not given is retried every 5 minutes (`RECEIPT_RETRY_S`). After a finished hand-off frees space,
+  blocked-for-space queue items are measured again and started when they fit.
+- `tools/archive_http.fetch`: a complete file recorded in `fstk-verified.json`, unchanged since, is
+  "previously-verified" (not read again).
+
+Tests: test_direct_transfer + 5, test_copies_app + 1. Full suite 1226 passed, 1 skipped; the known flaky
+test_qc_stage single-black-frame test failed once under `-n 2` and passed alone.
+
+Both machines need CP200. Then the Mac's S03E09 download step passes quickly, the note reaches the Legion directly,
+and the Legion removes S03E09 and starts S01E03's delivery again.

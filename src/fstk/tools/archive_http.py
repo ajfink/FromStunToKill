@@ -171,6 +171,16 @@ class ArchiveClient:
             if progress:
                 progress(f.name, f.size, f.size)
             return "previously-verified"
+        if have == f.size:
+            # checked in full another way and unchanged since: a hand-off hashes every byte against the Archive's MD5
+            # as it arrives (fstk-verified.json). Mac 2026-12-12: without this the receiver's download step read the
+            # 410 GB it had just been sent again, and the hand-off stayed unconfirmed all night.
+            from fstk.workspace.verified import verified_before as checked_before
+
+            if checked_before(path, f.md5):
+                if progress:
+                    progress(f.name, f.size, f.size)
+                return "previously-verified"
         digest = hashlib.md5()
         if have:
             read = 0

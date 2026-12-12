@@ -280,3 +280,23 @@ def test_raising_while_the_download_runs_stops_it_and_starts_again(svc, qtbot, m
         w.queue_runner.store.items = real
     assert svc.copies_status(ep)["count"] == 3
     assert stopped == ["q1"] and after and after[0][0] == "q1" and after[0][1].endswith(".plan.json")
+
+
+@pytest.mark.gui
+def test_a_received_note_not_given_is_tried_again_every_few_minutes(svc, qtbot, monkeypatch):
+    """Mac 2026-12-12: the note was only tried when a step passed, and steps can be hours apart."""
+    import time
+
+    from fstk.ui import app as app_mod
+    from fstk.ui.app import MainWindow
+
+    w = MainWindow(svc, actor="op")
+    qtbot.addWidget(w)
+    calls = []
+    monkeypatch.setattr(w, "confirm_handoff", lambda ep, step: calls.append((ep, step)))
+    w._receipt_pending()["DS9:S03E09"] = ("download", time.monotonic())
+    w._retry_receipts()
+    assert calls == []                                          # not yet
+    w._receipt_pending()["DS9:S03E09"] = ("download", time.monotonic() - app_mod.RECEIPT_RETRY_S - 1)
+    w._retry_receipts()
+    assert calls == [("DS9:S03E09", "download")]

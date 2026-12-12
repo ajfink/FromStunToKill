@@ -45,6 +45,8 @@ PORT_TRIES = 10
 CHUNK = 8 * 1024 * 1024
 ADDRESS_FILE = "direct.json"          # in this machine's own device folder of the shared tree
 TOKEN_HEADER = "X-FSTK-Token"
+MAX_NOTE = 1024 * 1024                # the largest "received" note accepted (a few KB in practice)
+PEER_FILE = "direct-peer.json"        # receiver: how to reach the sender without the shared folder
 
 
 class DirectError(FstkError):
@@ -77,8 +79,9 @@ class MediaServer:
     """Serves the files of this machine's standing hand-offs. ``lookup(episode, key, token)`` → path or None."""
 
     def __init__(self, lookup: Callable[[EpisodeId, str, str], Path | None], *, device: str, port: int = DEFAULT_PORT,
-                 bind: str = "0.0.0.0"):
+                 bind: str = "0.0.0.0", receive: Callable[[EpisodeId, str, dict], tuple[int, str]] | None = None):
         self.lookup, self.device, self.want_port, self.bind = lookup, device, port, bind
+        self.receive = receive          # the receiver's "here, checked and running" note (2026-12-12)
         self.httpd: ThreadingHTTPServer | None = None
         self.port = 0
         self._hashes: dict[tuple, str] = {}
@@ -185,6 +188,27 @@ class MediaServer:
                         server._end(token)
                 return self._send(path)
 
+            def do_POST(self):                         # http.server's name
+                """``POST /fstk/v1/received/<episode>`` with the hand-off's token: the receiver's note that the
+                hand-off is complete, sent straight here (Mac 2026-12-12: it loses the shared folder now and then)."""
+                parts = [urllib.parse.unquote(p) for p in self.path.split("?")[0].split("/") if p]
+                length = int(self.headers.get("Content-Length") or 0)
+                if len(parts) != 4 or parts[:3] != ["fstk", "v1", "received"] or server.receive is None \
+                        or not 0 < length <= MAX_NOTE:
+                    if 0 < length <= MAX_NOTE:
+                        self.rfile.read(length)
+                    return self._json(404, {"error": "not found"})
+                body = self.rfile.read(length)
+                try:
+                    ep = EpisodeId.parse(parts[3])
+                    doc = json.loads(body.decode())
+                    if not isinstance(doc, dict):
+                        raise ValueError("not an object")
+                except Exception:
+                    return self._json(400, {"error": "not a receipt"})
+                code, why = server.receive(ep, self.headers.get(TOKEN_HEADER, ""), doc)
+                return self._json(code, {"ok": code == 200, "why": why})
+
             def _send(self, path: Path) -> None:
                 size = path.stat().st_size
                 start = 0
@@ -245,15 +269,24 @@ class Remote:
     def __init__(self, device_dir: Path, *, device: str, episode: EpisodeId, token: str, timeout: float = 15.0):
         self.device_dir, self.device, self.episode, self.token, self.timeout = device_dir, device, episode, token, timeout
         self.base = ""
+        self.reached: dict | None = None
         self._open = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # never through a proxy
 
-    def connect(self) -> str:
-        """Find the sender: the first of its published addresses that answers as that device."""
-        path = self.device_dir / ADDRESS_FILE
-        if not path.is_file():
+    def address(self) -> dict | None:
+        """The sender's published address (hosts, port), or None when the shared folder cannot be read."""
+        with contextlib.suppress(OSError, ValueError, FstkError):
+            path = self.device_dir / ADDRESS_FILE
+            if path.is_file():
+                return read_json(path)
+        return None
+
+    def connect(self, known: dict | None = None) -> str:
+        """Find the sender: the first of its published addresses that answers as that device. ``known``: an address
+        kept from an earlier connection, tried when the shared folder cannot be read."""
+        doc = self.address() or known
+        if not doc:
             raise DirectError(f"{self.device} is not offering its media right now: open FromStunToKill there "
                               "(it offers a hand-off's media while it is open)")
-        doc = read_json(path)
         tried = []
         for host in doc.get("hosts") or []:
             base = f"http://{host}:{int(doc['port'])}{API}"
@@ -261,12 +294,36 @@ class Remote:
                 with self._open.open(f"{base}/ping", timeout=4) as resp:
                     if json.loads(resp.read().decode()).get("device") == self.device:
                         self.base = base
+                        # the answering host first: kept by the receiver to find the sender without the share
+                        self.reached = {"hosts": [host, *[h for h in doc.get("hosts") or [] if h != host]],
+                                        "port": int(doc["port"])}
                         return base
             except (OSError, ValueError) as exc:
                 tried.append(f"{host}: {getattr(exc, 'reason', exc)}")
         raise DirectError(f"could not reach {self.device} on port {doc.get('port')} ({'; '.join(tried) or 'no address'}). "
                           "Is FromStunToKill open there, and allowed through that machine's firewall on Private "
                           "networks?")
+
+    def send_receipt(self, doc: dict, *, known: dict | None = None) -> None:
+        """Give the sender the receiver's "here, checked and running" note directly. Raises DirectError."""
+        if not self.base:
+            self.connect(known)
+        url = "/".join([self.base, "received", urllib.parse.quote(self.episode.canonical, safe="")])
+        body = json.dumps(doc).encode()
+        req = urllib.request.Request(url, data=body, method="POST",
+                                     headers={TOKEN_HEADER: self.token, "Content-Type": "application/json"})
+        try:
+            with self._open.open(req, timeout=self.timeout) as resp:
+                answer = json.loads(resp.read().decode() or "{}")
+        except urllib.error.HTTPError as exc:
+            why = ""
+            with contextlib.suppress(Exception):
+                why = json.loads(exc.read().decode()).get("why") or ""
+            raise DirectError(f"{self.device} did not take the note ({exc.code}){': ' + why if why else ''}") from None
+        except (OSError, ValueError) as exc:
+            raise DirectError(f"could not reach {self.device}: {getattr(exc, 'reason', exc)}") from None
+        if not answer.get("ok"):
+            raise DirectError(f"{self.device} did not take the note: {answer.get('why') or answer}")
 
     def _url(self, key: str, *extra: str) -> str:
         if not self.base:

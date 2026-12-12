@@ -113,6 +113,23 @@ class SharedTree:
         self.folder = claim_folder(self.devices, self.ident, os_name=profile.os)
         self.pmap = portable.PathMap.for_profile(profile)
 
+    offline = False
+
+    @classmethod
+    def unreachable(cls, profile) -> SharedTree:
+        """This machine's tree while the shared folder cannot be reached (Mac 2026-12-12: it loses the SMB share
+        now and then): paths are worked out, nothing is read or written there. Only what talks to the other app
+        directly uses it (the "received" note); everything else keeps waiting for the share."""
+        tree = cls.__new__(cls)
+        tree.profile = profile
+        tree.root = Path(profile.shared_root)
+        tree.devices = tree.root / "devices"
+        tree.ident = load_or_create(profile)
+        tree.folder = None
+        tree.pmap = portable.PathMap.for_profile(profile)
+        tree.offline = True
+        return tree
+
     @property
     def device(self) -> str:
         return self.ident.name
@@ -287,8 +304,14 @@ class SharedTree:
     def confirm_received(self, episode: EpisodeId, *, step: str, actor: str) -> tuple[dict | None, str]:
         """Receiver, once its own run of a taken-over episode has passed a step: tell the sender the hand-off is
         complete (every file the sender had is here and checked, and the work goes on here), so the sender frees
-        its copy (``completed_handoffs``). Written once per hand-off in this machine's own folder. Returns (the
-        receipt when written now, why not when the media are not all here and checked; else "")."""
+        its copy (``completed_handoffs``). Returns (the receipt when sent now, why not when it could not be; else "").
+
+        The note goes **straight to the sending app** over the network, with the hand-off's token (Mac 2026-12-12:
+        it loses the shared folder now and then, and the Legion kept 410 GB it no longer needed all night). The
+        shared folder is the fallback. Where the sender's status cannot be read there, the hand-off details kept
+        when the media were brought (``direct-peer.json``) stand in for it."""
+        from .direct import PEER_FILE, DirectError, Remote
+
         state = self.profile.episode_state_dir(episode)
         adopted_path = state / ADOPTED_MARKER
         if not adopted_path.is_file():
@@ -298,18 +321,30 @@ class SharedTree:
         source = frm.get("device")
         if not source or frm.get("fork"):
             return None, ""
-        mine = self._received_path(episode)
+        sent_path = state / SENT_FILE
         with contextlib.suppress(OSError, ValueError, FstkError):
-            old = read_json(mine) if mine.is_file() else {}
-            if old.get("from") == source and old.get("snapshot") == frm.get("snapshot"):
+            if sent_path.is_file() and read_json(sent_path).get("snapshot") == frm.get("snapshot"):
                 return None, ""                          # already told
+        peer: dict = {}
+        with contextlib.suppress(OSError, ValueError, FstkError):
+            if (state / PEER_FILE).is_file():
+                peer = read_json(state / PEER_FILE)
         status_path = self.episode_dir(str(source), episode) / "status.json"
-        if not status_path.is_file():
-            return None, ""
-        status = read_json(status_path)
-        h = status.get("handoff") or {}
-        if status.get("state") != "handed-off" or h.get("to") != self.device or h.get("snapshot") != frm.get("snapshot"):
-            return None, ""                              # that hand-off no longer stands there
+        h: dict | None = None
+        status = None
+        if not self.offline:
+            with contextlib.suppress(OSError, ValueError, FstkError):
+                status = read_json(status_path) if status_path.is_file() else None
+        if status is not None:
+            h = status.get("handoff") or {}
+            if status.get("state") != "handed-off" or h.get("to") != self.device \
+                    or h.get("snapshot") != frm.get("snapshot"):
+                return None, ""                          # that hand-off no longer stands there
+        elif peer.get("snapshot") == frm.get("snapshot") and peer.get("token"):
+            h = {"utc": peer.get("handoff_utc"), "snapshot": peer.get("snapshot"), "direct": {"token": peer["token"]}}
+        else:
+            return None, (f"{source}'s status cannot be read in the shared folder, and how to reach it directly "
+                          "is not known here yet")
         latest = state / "media.json"
         rows = (read_json(latest).get("media") if latest.is_file() else None) or adopted.get("media") or []
         unchecked = [r for r in rows if r.get("sender_had_it") and r.get("needed") is not False
@@ -329,22 +364,89 @@ class SharedTree:
         doc = {"schema": "fstk-handoff-received-v1", "episode": episode.canonical, "from": source,
                "handoff_utc": h.get("utc"), "snapshot": h.get("snapshot"), "device": self.device,
                "machine": self.profile.machine, "running": step, "media": media, "by": actor, "utc": utc_now_iso()}
-        self._own(episode).mkdir(parents=True, exist_ok=True)
-        atomic_write_json(mine, doc)
-        self.ring(str(source), why="handoff-complete", episode=episode)
-        return doc, ""
+        via, why = [], []
+        token = str((h.get("direct") or {}).get("token") or peer.get("token") or "")
+        if token:
+            remote = Remote(status_path.parent, device=str(source), episode=episode, token=token)
+            try:
+                remote.send_receipt(doc, known=peer.get("address"))
+                via.append("direct")
+            except DirectError as exc:
+                why.append(f"directly: {exc}")
+        if self.offline:
+            why.append("shared folder: not reachable now")
+        else:
+            try:
+                self._own(episode).mkdir(parents=True, exist_ok=True)
+                atomic_write_json(self._received_path(episode), doc)
+                via.append("shared folder")
+                with contextlib.suppress(OSError, FstkError):
+                    self.ring(str(source), why="handoff-complete", episode=episode)
+            except (OSError, FstkError) as exc:
+                why.append(f"shared folder: {exc}")
+        if not via:
+            return None, f"could not tell {source}: " + "; ".join(why)
+        atomic_write_json(sent_path, {"schema": "fstk-handoff-receipt-sent-v1", "snapshot": frm.get("snapshot"),
+                                      "to": source, "via": via, "utc": utc_now_iso()})
+        return {**doc, "via": via}, ""
+
+    def remember_peer(self, episode: EpisodeId, source: str, handoff: dict, remote=None) -> None:
+        """Receiver: keep how to reach the sender of this hand-off without the shared folder (its token, which
+        hand-off, and the address that answered), for the "received" note (2026-12-12)."""
+        from .direct import PEER_FILE
+
+        token = str((handoff.get("direct") or {}).get("token") or "")
+        if not source or not token:
+            return
+        state = self.profile.episode_state_dir(episode)
+        old: dict = {}
+        with contextlib.suppress(OSError, ValueError, FstkError):
+            if (state / PEER_FILE).is_file():
+                old = read_json(state / PEER_FILE)
+        address = (getattr(remote, "reached", None) or (remote.address() if remote is not None else None)
+                   or old.get("address"))
+        if address:
+            address = {"hosts": list(address.get("hosts") or []), "port": int(address.get("port") or 0)}
+        doc = {"schema": "fstk-direct-peer-v1", "device": source, "token": token, "handoff_utc": handoff.get("utc"),
+               "snapshot": handoff.get("snapshot"), "address": address, "utc": utc_now_iso()}
+        if {k: v for k, v in doc.items() if k != "utc"} != {k: v for k, v in old.items() if k != "utc"}:
+            state.mkdir(parents=True, exist_ok=True)
+            atomic_write_json(state / PEER_FILE, doc)
+
+    def accept_receipt(self, episode: EpisodeId, token: str, doc: dict) -> tuple[int, str]:
+        """Sender's media server: the receiver's "here, checked and running" note, sent straight here. Kept beside
+        the hand-off record when it is for this very hand-off, with its token; ``completed_handoffs`` then sees it."""
+        import hmac
+
+        record = self.handoff_record(episode)
+        if not record:
+            return 404, "no standing hand-off of this episode here"
+        want = str((record.get("direct") or {}).get("token") or "")
+        if not want or not token or not hmac.compare_digest(str(token), want):
+            return 403, "wrong token"
+        if (doc.get("from") != self.device or doc.get("device") != record.get("to")
+                or doc.get("handoff_utc") != record.get("utc") or doc.get("snapshot") != record.get("snapshot")
+                or doc.get("episode") != episode.canonical):
+            return 409, "the note is not for this hand-off"
+        path = self.profile.episode_state_dir(episode) / RECEIVED_FILE
+        atomic_write_json(path, {**doc, "came": "direct", "received_utc": utc_now_iso()})
+        logging.getLogger("fstk.shared").info("hand-off %s: %s says it has everything, checked, and works on it "
+                                              "(sent directly)", episode.canonical, doc.get("device"))
+        return 200, ""
 
     def received(self, episode: EpisodeId, handoff: dict) -> dict | None:
-        """The target's receipt for this very hand-off of this machine, if it wrote one."""
+        """The target's receipt for this very hand-off of this machine: sent straight here (kept beside the hand-off
+        record), or written in the shared folder."""
         to = str(handoff.get("to") or "")
         if not to:
             return None
-        with contextlib.suppress(OSError, ValueError, FstkError):
-            path = self._received_path(episode, to)
-            doc = read_json(path) if path.is_file() else None
-            if doc and doc.get("from") == self.device and doc.get("handoff_utc") == handoff.get("utc") \
-                    and doc.get("snapshot") == handoff.get("snapshot"):
-                return doc
+        for path in (self.profile.episode_state_dir(episode) / RECEIVED_FILE,
+                     self._received_path(episode, to)):
+            with contextlib.suppress(OSError, ValueError, FstkError):
+                doc = read_json(path) if path.is_file() else None
+                if doc and doc.get("from") == self.device and doc.get("device") == to \
+                        and doc.get("handoff_utc") == handoff.get("utc") and doc.get("snapshot") == handoff.get("snapshot"):
+                    return doc
         return None
 
     def completed_handoffs(self) -> list[dict]:
@@ -726,6 +828,13 @@ class SharedTree:
                   "downloads_localized": utc_now_iso(), "downloads_choices_dropped": dropped,
                   "note": "job state does not travel; plan the remaining stages on this device"}
         atomic_write_json(state / ADOPTED_MARKER, report, exclusive=True)
+        if not fork and (handoff.get("direct") or {}).get("token"):
+            from .direct import Remote
+
+            with contextlib.suppress(OSError, FstkError):         # how to reach the sender without the share
+                self.remember_peer(episode, source, handoff,
+                                   Remote(status_path.parent, device=source, episode=episode,
+                                          token=str(handoff["direct"]["token"])))
         self.publish(episode, state="active")
         if not fork:
             self.ring(source, why="handoff-taken", episode=episode)
@@ -846,8 +955,16 @@ class SharedTree:
                 for kind, rec in (cap.get("files") or {}).items():
                     if rec.get("md5"):
                         archive_md5[f"capture:{cap.get('label')}:{kind}"] = str(rec["md5"])
-        rows = mt.bring(rows, transfer=transfer, decode=self.pmap.decode_path, progress=progress, cancel=cancel,
-                        remote=remote, archive_md5=archive_md5)
+        if source and direct.get("token"):
+            with contextlib.suppress(OSError, FstkError):
+                self.remember_peer(episode, str(source), handoff, remote)
+        try:
+            rows = mt.bring(rows, transfer=transfer, decode=self.pmap.decode_path, progress=progress, cancel=cancel,
+                            remote=remote, archive_md5=archive_md5)
+        finally:
+            if remote is not None and getattr(remote, "reached", None):   # the address that answered
+                with contextlib.suppress(OSError, FstkError):
+                    self.remember_peer(episode, str(source), handoff, remote)
         self._repoint(episode, rows)
         removed = mt.finish_transfer(transfer, rows)
         self._point_at_captures(episode, rows)
@@ -963,6 +1080,7 @@ def try_publish(profile, episode: EpisodeId) -> str:
 
 NOT_NEEDED = "not needed"
 RECEIVED_FILE = "handoff-received.json"   # the target's "here, checked and running" (a finished hand-off)
+SENT_FILE = "handoff-receipt-sent.json"    # receiver: the note was given to the sender (directly or via the share)
 
 
 def still_missing(rows: list[dict]) -> list[dict]:

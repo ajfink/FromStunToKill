@@ -263,6 +263,7 @@ class Banner(QFrame):
 
 
 DOORBELL_MS = 2000          # how often the doorbells addressed to this machine are looked at
+RECEIPT_RETRY_S = 300       # a hand-off's "received" note not given yet is tried again this often (2026-12-12)
 
 
 class MainWindow(QMainWindow):
@@ -511,6 +512,7 @@ class MainWindow(QMainWindow):
         self.machine_beat.timeout.connect(
             lambda: self.tabs.currentWidget() is self.queue_panel and self.machines_view.refresh())
         self.machine_beat.timeout.connect(self.check_peers)
+        self.machine_beat.timeout.connect(self._retry_receipts)
         self.machine_beat.timeout.connect(
             lambda: self.tabs.currentWidget() is self.overview and self.overview.refresh())
         self._peer_seen: set | None = None                # reviews waiting on other machines, already announced
@@ -3239,15 +3241,39 @@ class MainWindow(QMainWindow):
 
         def done(result) -> None:
             doc, why = result if isinstance(result, tuple) else (None, "")
+            pending = self._receipt_pending()
             if doc:
+                pending.pop(episode, None)
                 source = str(doc.get("from") or "").rsplit("-", 1)[0]
+                how = " and ".join(doc.get("via") or []) or "the shared folder"
                 self.append_log(f"{episode}: told {source} the hand-off is complete (media here and checked, "
-                                f"{step} passed here); {source} removes its copy")
+                                f"{step} passed here; sent {how}); {source} removes its copy")
             elif why:
-                told.discard(episode)            # asked again at the next step
-                self.append_log(f"{episode}: the sending machine keeps its copy for now: {why}", "warn")
+                told.discard(episode)            # tried again every few minutes, and at the next step
+                first = episode not in pending
+                pending[episode] = (step, time.monotonic())
+                if first:
+                    self.append_log(f"{episode}: the sending machine keeps its copy for now: {why}. Tried again "
+                                    f"every {RECEIPT_RETRY_S // 60} minutes.", "warn")
+                else:
+                    LOG.info("%s: receipt not sent yet: %s", episode, why)
 
         load_async(work, done, self)
+
+    def _receipt_pending(self) -> dict:
+        pending = getattr(self, "_receipts_waiting", None)
+        if pending is None:
+            pending = self._receipts_waiting = {}
+        return pending
+
+    def _retry_receipts(self) -> None:
+        """Receiver: a "received" note that could not be given (the sender was out of reach, or the shared folder
+        was gone) is tried again every few minutes, not only when the next step passes (Mac 2026-12-12)."""
+        now = time.monotonic()
+        for episode, (step, when) in list(self._receipt_pending().items()):
+            if now - when >= RECEIPT_RETRY_S:
+                self._receipt_pending()[episode] = (step, now)
+                self.confirm_handoff(episode, step)
 
     def _completed_loaded(self, items) -> None:
         """Sender: the target confirmed a hand-off: remove the episode here and free its files, then say so."""
@@ -3295,6 +3321,29 @@ class MainWindow(QMainWindow):
             self.details.set_rows([])
         self.set_banner(text, "good")
         self.publish_machine_status()
+        self._recheck_space_after_freeing(episode)
+
+    def _recheck_space_after_freeing(self, episode: str) -> None:
+        """Space was freed (a finished hand-off removed its copy here): items that stopped because the disk was full
+        are measured again and wait in the queue again when they now fit (Legion 2026-12-12: S01E03's delivery stayed
+        blocked all night behind S03E09's 410 GB)."""
+        runner = getattr(self, "queue_runner", None)
+        if runner is None:
+            return
+        try:
+            results = self.services.recheck_queue_space(runner)
+        except (FstkError, OSError) as exc:
+            LOG.warning("space re-check after %s was removed: %s", episode, exc)
+            return
+        back = [r for r in results if r["ok"]]
+        for r in back:
+            self.append_log(f"{r['episode']}: {r['kind']} — enough space now that {episode} was removed here; "
+                            "waiting in the queue again")
+        if back and runner.running and runner.other_runner() is None:
+            with contextlib.suppress(FstkError):         # what fits again starts in its turn (as the Queue tab does)
+                runner.start()
+        if back:
+            self.refresh()
 
     def _retry_finish(self, episode: str) -> None:
         (getattr(self, "_finishing", None) or set()).discard(episode)

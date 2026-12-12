@@ -155,7 +155,14 @@ class Services:
         checked (``SharedTree.confirm_received``)."""
         tree = self.shared_tree()
         if tree is None:
-            return None, ""
+            if not self.profile.shared_root:
+                return None, ""
+            from fstk.workspace.shared import SharedTree
+
+            try:                                 # the share is unreachable: the note still goes straight across
+                tree = SharedTree.unreachable(self.profile)
+            except (FstkError, OSError) as exc:
+                return None, str(exc)
         return tree.confirm_received(EpisodeId.parse(str(episode)), step=step, actor=actor)
 
     def tidy_shared_statuses(self) -> list[str]:
@@ -346,7 +353,7 @@ class Services:
             raise FstkError(self.shared_problem)
         server = getattr(self, "_media_server", None)
         if server is None:
-            server = MediaServer(tree.serve_lookup, device=tree.device)
+            server = MediaServer(tree.serve_lookup, device=tree.device, receive=tree.accept_receipt)
             server.start()
             self._media_server = server
             LOG_SETTINGS.info("media server listening on port %d", server.port)

@@ -335,3 +335,99 @@ def test_captures_brought_over_are_checked_against_the_archive_md5(serving, monk
     md5s = {rec["name"]: rec["md5"] for cap in sources["captures"] for rec in cap["files"].values()}
     assert all(verified_before(home / n, md5s[n]) for n in caps if n != wrong)
     assert not (home / wrong).exists()
+
+
+@pytest.fixture
+def serving_receipts(setup):
+    """As ``serving``, with the sender's server also taking the receiver's "received" note (2026-12-12)."""
+    pc, mac, folder = setup
+    tree = SharedTree(pc)
+    server = direct.MediaServer(tree.serve_lookup, device=tree.device, port=0, bind="127.0.0.1",
+                                receive=tree.accept_receipt)
+    server.start()
+    doc = direct.publish_address(tree.own_device_dir(), device=tree.device, port=server.port)
+    doc["hosts"] = ["127.0.0.1"]
+    (tree.own_device_dir() / direct.ADDRESS_FILE).write_text(json.dumps(doc))
+    yield pc, mac, folder, tree, server
+    server.stop()
+
+
+def _taken_over(serving_receipts):
+    pc, mac, folder, tree, server = serving_receipts
+    _stack(pc)
+    tree.handoff(EP, to=SharedTree(mac).device, actor="a", send_media=True, via="direct")
+    mt = SharedTree(mac)
+    mt.adopt(EP, source=tree.device, actor="b")
+    mt.bring_media(EP)
+    return mt
+
+
+def test_the_received_note_goes_straight_to_the_sender(serving_receipts):
+    """Mac 2026-12-12: the receiver loses the shared folder now and then. Its note that the hand-off is complete
+    goes straight to the sending app, which keeps it beside its hand-off record."""
+    pc, mac, folder, tree, server = serving_receipts
+    mt = _taken_over(serving_receipts)
+    peer = json.loads((mac.episode_state_dir(EP) / direct.PEER_FILE).read_text())
+    assert peer["device"] == tree.device and peer["address"]["hosts"][0] == "127.0.0.1" and len(peer["token"]) == 64
+    doc, why = mt.confirm_received(EP, step="video-quality", actor="b")
+    assert why == "" and doc["via"] == ["direct", "shared folder"]
+    kept = json.loads((pc.episode_state_dir(EP) / "handoff-received.json").read_text())
+    assert kept["came"] == "direct" and kept["device"] == mt.device
+    (shared_copy,) = [p for p in pc.shared_root.rglob("handoff-received.json")]
+    shared_copy.unlink()                                       # the sender sees it without the shared folder's copy
+    (it,) = tree.completed_handoffs()
+    assert it["episode"] == EP.canonical and it["receipt"]["came"] == "direct"
+    assert mt.confirm_received(EP, step="encode", actor="b") == (None, "")          # told once
+
+
+def test_with_the_share_gone_the_note_still_reaches_the_sender(serving_receipts):
+    """The receiver cannot read the shared folder at all: the hand-off details kept when the media came, and the
+    address that answered then, are enough."""
+    pc, mac, folder, tree, server = serving_receipts
+    _taken_over(serving_receipts)
+    (tree.own_device_dir() / direct.ADDRESS_FILE).unlink()          # nothing to read in the share
+    offline = SharedTree.unreachable(mac)
+    doc, why = offline.confirm_received(EP, step="video-quality", actor="b")
+    assert why == "" and doc["via"] == ["direct"]
+    assert tree.completed_handoffs()
+
+
+def test_the_sender_takes_a_note_only_for_its_standing_hand_off_with_its_token(serving_receipts):
+    pc, mac, folder, tree, server = serving_receipts
+    mt = _taken_over(serving_receipts)
+    h = tree.handoff_record(EP)
+    note = {"episode": EP.canonical, "from": tree.device, "device": mt.device, "handoff_utc": h["utc"],
+            "snapshot": h["snapshot"]}
+    assert tree.accept_receipt(EP, "0" * 64, note)[0] == 403
+    assert tree.accept_receipt(EP, h["direct"]["token"], {**note, "snapshot": "other"})[0] == 409
+    assert tree.accept_receipt(EP, h["direct"]["token"], {**note, "device": "SOMEONE-ELSE"})[0] == 409
+    assert tree.completed_handoffs() == []
+    remote = direct.Remote(tree.own_device_dir(), device=tree.device, episode=EP, token="0" * 64)
+    with pytest.raises(direct.DirectError, match="403"):
+        remote.send_receipt(note)
+
+
+def test_a_note_that_cannot_be_sent_is_reported_and_tried_again(serving_receipts):
+    pc, mac, folder, tree, server = serving_receipts
+    _taken_over(serving_receipts)
+    server.stop()
+    doc, why = SharedTree.unreachable(mac).confirm_received(EP, step="video-quality", actor="b")
+    assert doc is None and "directly:" in why and "shared folder: not reachable now" in why
+    assert not (mac.episode_state_dir(EP) / "handoff-receipt-sent.json").exists()     # not told: asked again later
+
+
+def test_the_receivers_download_step_trusts_files_checked_as_they_arrived(tmp_path, monkeypatch):
+    """Mac 2026-12-12: the download step of a taken-over episode read again every byte (410 GB) it had just been
+    sent and checked against the Archive's MD5; a file recorded as checked, unchanged since, is accepted."""
+    import hashlib
+
+    from fstk.tools.archive_http import ArchiveClient, RemoteFile
+    from fstk.workspace.verified import record_verified
+
+    f = tmp_path / "DS9-S03E09-Defiant-P1.tbc"
+    f.write_bytes(b"x" * 5000)
+    md5 = hashlib.md5(f.read_bytes()).hexdigest()
+    record_verified(f, md5, "while it was brought over")
+    client = ArchiveClient(base_url="http://127.0.0.1:9", retry_delay=0.01)
+    monkeypatch.setattr(hashlib, "md5", lambda *a: pytest.fail("a checked file was read again"))
+    assert client.fetch("x", RemoteFile(f.name, 5000, md5), tmp_path) == "previously-verified"

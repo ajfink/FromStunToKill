@@ -4134,7 +4134,7 @@ ran top field first, so it never saw a "u".
   `cadence_map.repair_mask` agree on it. Combing (mic) and inserts decide repairs as before.
 - `cadence.json` records `match_codes`; a result without it is out of date (`still_current`), so it runs again.
 - Tests: test_cadence_map (u not repaired, unknown code repaired, +1 test), test_v38_cadence characterization
-  changed and marked as a deliberate change, test_cadence_stage. Full suite 1253 passed, 1 skipped.
+  changed and marked as a deliberate change, test_cadence_stage. Full suite 1252 passed, 1 skipped.
 
 S01E03: its cadence step is waiting for review under the old rule. Episode › Restart from here on Film cadence (or
 approving it) runs it again under CP205.

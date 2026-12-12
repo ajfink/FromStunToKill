@@ -50,9 +50,10 @@ from fstk.config.output import (
 )
 from fstk.core.errors import FstkError
 
-DEVELOPER_TIP = ("For people contributing to FromStunToKill, not for making videos. Shows tools whose output goes "
-                 "into the project rather than into your episodes: for now, the Save icon beside the DVD probe step "
-                 "that writes a DVD opening pack for the app's packaged packs. Off by default.")
+DEVELOPER_TIP = ("For people contributing to FromStunToKill, not for making videos. Shows: the Save icon beside "
+                 "the DVD probe step (writes a DVD opening pack for the app's packaged packs), Run › Run a plan "
+                 "file…, commit hashes beside version numbers, and editable tool paths in Settings › Tools. Off by "
+                 "default.")
 PAGES = ("General", "Folders", "Video", "Audio", "Output", "Processing", "Tools", "Logging")
 PER_EPISODE = ("Video", "Audio")
 CHROMA_TEXT = {"422": "4:2:2 (keeps the master's chroma)", "420": "4:2:0 (plays on more devices)"}
@@ -407,6 +408,7 @@ class SettingsDialog(QDialog):
             page = builders[name]()
             self.pages[name] = page
             self.stack.addWidget(page)
+        self._wire_developer()                        # General and Tools are both built now
         self.groups.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.groups.setCurrentRow(PAGES.index("General"))           # owner 2026-12-12: General opens first
 
@@ -489,6 +491,10 @@ class SettingsDialog(QDialog):
         self.developer.setToolTip(DEVELOPER_TIP)
         form.addRow("Contributing:", self.developer)
         return w
+
+    def _wire_developer(self) -> None:
+        self.developer.toggled.connect(self._tools_editable)
+        self._tools_editable(self.developer.isChecked())
 
     def _folders(self) -> QWidget:
         w = QWidget()
@@ -596,6 +602,9 @@ class SettingsDialog(QDialog):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.addWidget(_note("Leave a path blank to use the copy found on PATH."))
+        self.tools_locked = _note("The paths can be changed in Developer mode (General). The app finds its tools by "
+                                  "itself; Check tools shows which copies it uses.")
+        lay.addWidget(self.tools_locked)
         self.tool_table = QTableWidget(0, 3)
         self.tool_table.setHorizontalHeaderLabels(["Tool", "Path", ""])
         self.tool_table.horizontalHeader().setStretchLastSection(False)
@@ -620,6 +629,16 @@ class SettingsDialog(QDialog):
         self.tool_result = _note("")
         lay.addWidget(self.tool_result)
         return w
+
+    def _tools_editable(self, on: bool) -> None:
+        """Settings › Tools: tool paths are a contributor's setting (owner 2026-12-12); read-only otherwise."""
+        from PySide6.QtWidgets import QAbstractItemView
+
+        self.tool_table.setEditTriggers(QAbstractItemView.EditTrigger.AllEditTriggers if on
+                                        else QAbstractItemView.EditTrigger.NoEditTriggers)
+        for r in range(self.tool_table.rowCount()):
+            self.tool_table.cellWidget(r, 2).setEnabled(on)
+        self.tools_locked.setVisible(not on)
 
     def _browse_tool(self, row: int) -> None:
         path, _ = QFileDialog.getOpenFileName(self, f"Locate {self.tool_table.item(row, 0).text()}")

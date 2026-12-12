@@ -192,6 +192,9 @@ class CatalogRefreshWorker(QObject):
     def __init__(self, services: Services):
         super().__init__()
         self.services = services
+        import fstk.build as _build
+
+        _build.SHOW_COMMIT = bool(services.app_prefs().get("developer_mode"))
 
     @Slot()
     def run(self) -> None:
@@ -322,6 +325,7 @@ class MainWindow(QMainWindow):
         self.override_flag.setVisible(False)
         self._build_actions()
         self.run_menu = QMenu(self)
+        self.run_menu.setSeparatorsCollapsible(True)
         for a in (self.intake_button, self.deliver_button, self.no_dvd_run_action):
             self.run_menu.addAction(a)
         self.run_menu.addSeparator()
@@ -417,12 +421,12 @@ class MainWindow(QMainWindow):
         self._queued_plans: list[str] = []
         self._running_plan: str | None = None
         self.progress_panel = ProgressPanel()
-        self.progress_panel.developer = bool(self.services.app_prefs().get("developer_mode"))
         self.progress_panel.final_file_source = lambda: self.services.final_file(self.episode) if self.episode else None
         self.progress_panel.reveal_file.connect(lambda p: self.reveal_file(Path(p)))
         self.progress_panel.space_refresh.connect(self.recheck_space)
         self.progress_panel.pack_save.connect(self.save_opening_pack)
         self.progress_panel.more_copies.connect(self.use_more_copies)
+        self.apply_developer_mode(bool(self.services.app_prefs().get("developer_mode")))
         self.progress_panel.delete_captures.connect(self.ask_release_captures)
         self.progress_panel.restart_from.connect(self.restart_step)
         self.progress_panel.open_step_log.connect(self.open_step_log)
@@ -1268,24 +1272,36 @@ class MainWindow(QMainWindow):
             return "the remaining steps"
         return ", ".join(todo[:3]) + (f" and {len(todo) - 3} more" if len(todo) > 3 else "")
 
+    def apply_developer_mode(self, on: bool) -> None:
+        """Settings › General › Developer mode (owner 2026-12-12): tools for people contributing to the project.
+        On: the DVD opening-pack Save icon, "Run a plan file…", commit hashes beside checkpoints, and editable tool
+        paths in Settings › Tools."""
+        import fstk.build as build
+
+        build.SHOW_COMMIT = on
+        self.progress_panel.developer = on
+        self.run_button.setVisible(on)
+
     def idle_title(self) -> str:
         from fstk.build import RUNNING
 
-        return f"FromStunToKill {RUNNING.text()} — {self.services.profile.machine}"
+        return f"FromStunToKill {RUNNING.label()} — {self.services.profile.machine}"
 
     def show_about(self) -> None:
         from fstk.build import ROOT, RUNNING, read_build
         from fstk.install.localcopy import source_root
 
         now = read_build()
-        text = (f"<b>FromStunToKill</b><br>This window runs <b>{RUNNING.text()}</b>.<br>"
-                f"Commit: {RUNNING.commit or 'unknown'}<br>App folder: {ROOT}")
+        text = f"<b>FromStunToKill</b><br>This window runs <b>{RUNNING.label()}</b>.<br>"
+        if self.services.app_prefs().get("developer_mode"):
+            text += f"Commit: {RUNNING.commit or 'unknown'}<br>"
+        text += f"App folder: {ROOT}"
         if source_root() is not None:
             text += f"<br>Runs from a copy on this computer, made from {source_root()}"
             with contextlib.suppress(OSError):
                 now = read_build(source_root())
         if now.key != RUNNING.key:
-            text += f"<br><br>The folder now holds <b>{now.text()}</b>: restart the app to use it."
+            text += f"<br><br>The folder now holds <b>{now.label()}</b>: restart the app to use it."
         QMessageBox.about(self, "About FromStunToKill", text)
 
     def busy_here(self, *, ignore_downloads: bool = False) -> bool:
@@ -1351,10 +1367,12 @@ class MainWindow(QMainWindow):
             LOG.info("the app's files are changing (%s); waiting for them to settle", now.text())
             return False
         self.code_watch.stop()
-        newer = f"A newer version ({now.text()})" if now.key != RUNNING.key else "A newer version"
-        self.append_log(f"the app's folder now holds {now.text()} (this window runs {RUNNING.text()}); restart to use it")
+        newer = f"A newer version ({now.label()})" if now.key != RUNNING.key else "A newer version"
+        LOG.info("the app's folder now holds %s (this window runs %s)", now.text(), RUNNING.text())
+        self.append_log(f"the app's folder now holds {now.label()} (this window runs {RUNNING.label()}); restart to "
+                        "use it")
         busy = self.busy_or_moving()
-        text = (f"{newer} of FromStunToKill is in the app's folder; this window runs {RUNNING.text()}. "
+        text = (f"{newer} of FromStunToKill is in the app's folder; this window runs {RUNNING.label()}. "
                 + ("Restart when the step running now is done: finished steps are kept and the queue carries on "
                    "from the next one." if busy else "Restart to use it."))
         actions = [("Restart when idle", self.restart_when_idle)] if busy else [("Restart now", self.restart_app)]
@@ -2625,7 +2643,7 @@ class MainWindow(QMainWindow):
         self._bell(self.notify_button.isChecked())
         if prefs["operator"]:
             self.actor = str(prefs["operator"])
-        self.progress_panel.developer = bool(prefs.get("developer_mode"))
+        self.apply_developer_mode(bool(prefs.get("developer_mode")))
         self.refresh()
         if dlg.reencode_plan:
             self.start_plan(dlg.reencode_plan)

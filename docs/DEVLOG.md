@@ -4064,3 +4064,22 @@ Full suite 1239 passed, 1 skipped.
 
 Both machines need CP201. On the Mac, turn on Settings › General › App code (or run `fstk_launch.py local-copy on`),
 then start the app once through the launcher.
+
+
+## 2026-12-12 — CP202: more behind Developer mode
+
+Owner: apply the recommendations, except Lossless intermediate (it is what lets the downloaded rips be deleted to
+free space, so it stays a user setting).
+
+- Run › "Run a plan file… (advanced)" is shown only in Developer mode (`MainWindow.apply_developer_mode`, applied at
+  start and after Settings is saved).
+- Version text: `Build.label()` shows the checkpoint only ("CP202"); with Developer mode on (`fstk.build.SHOW_COMMIT`)
+  it adds the commit. Used in the window title, About (the Commit line only in Developer mode), the update banner,
+  the visible log and the other-machines version lines. Logs on file and debug bundles keep `text()`.
+- Settings › Tools: the paths and Browse buttons are read-only unless Developer mode is ticked (live, in the same
+  dialog). Check tools stays available.
+- Not gated: Pause / Resume. Its tooltip, "Freeze or continue the running tools", read like a separate debugging
+  control in CP201's review; it is the ordinary pause.
+
+Tests: test_copies_app +1, test_ui +1, test_build updated. Full suite 1240 passed, 1 skipped; the known flaky
+lossless-segments test failed once under `-n 2` and passed alone.

@@ -392,3 +392,28 @@ def test_settings_open_on_general_with_developer_mode_off(svc, qtbot, monkeypatc
     assert svc.app_prefs()["developer_mode"] is True
     with pytest.raises(FstkError):
         svc.save_app_prefs({"developer_mode": "yes"})
+
+
+@pytest.mark.gui
+def test_developer_mode_shows_the_contributors_tools(svc, qtbot, monkeypatch):
+    """Owner 2026-12-12: Run a plan file…, commit hashes and editable tool paths only in Developer mode."""
+    import fstk.build as build
+    from fstk.ui.settings import SettingsDialog
+
+    svc._encoders = {"libx265", "libx264", "libsvtav1", "ffv1"}
+    dlg = SettingsDialog(svc, None, None, actor="op")
+    qtbot.addWidget(dlg)
+    t = dlg.tool_table
+    assert t.editTriggers() == t.EditTrigger.NoEditTriggers and not t.cellWidget(0, 2).isEnabled()
+    assert not dlg.tools_locked.isHidden()
+    dlg.developer.setChecked(True)
+    assert t.editTriggers() != t.EditTrigger.NoEditTriggers and t.cellWidget(0, 2).isEnabled()
+    assert dlg.tools_locked.isHidden()
+
+    b = build.Build("CP201", "182abd9" + "0" * 33)
+    monkeypatch.setattr(build, "SHOW_COMMIT", False)
+    assert b.label() == "CP201" and b.text() == "CP201 (182abd9)"
+    monkeypatch.setattr(build, "SHOW_COMMIT", True)
+    assert b.label() == "CP201 (182abd9)"
+    assert build.Build().label() == "unknown build"
+

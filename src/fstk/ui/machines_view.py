@@ -44,10 +44,10 @@ def version_text(ms: MachineStatus, mine) -> tuple[str, str]:
     if b is None:
         return "older than CP102", "warn"                # apps before CP102 did not publish their build
     if ms.mine:
-        return b.text(), ""
+        return b.label(), ""
     how = compare(mine, b)
     word = {"same": "", "older": " (older)", "newer": " (newer)", "different": " (different)", "unknown": ""}[how]
-    return b.text() + word, ("warn" if how in ("older", "newer", "different") else "")
+    return b.label() + word, ("warn" if how in ("older", "newer", "different") else "")
 
 
 def version_problems(statuses: list[MachineStatus], mine=None) -> list[str]:

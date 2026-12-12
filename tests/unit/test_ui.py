@@ -1857,3 +1857,16 @@ def test_the_queue_names_the_button_that_keeps_the_last_step_going():
 
     src = inspect.getsource(queue_panel)
     assert "Don't restart" in src and "Start anyway: keep going" not in src
+
+
+@pytest.mark.gui
+def test_run_a_plan_file_is_shown_only_in_developer_mode(services, qtbot):
+    from fstk.ui.app import MainWindow
+
+    w = MainWindow(services, actor="op")
+    qtbot.addWidget(w)
+    assert not w.run_button.isVisible() and w.run_button in w.run_menu.actions()
+    assert "(" not in w.idle_title().split("—")[0].replace("FromStunToKill", "")
+    w.apply_developer_mode(True)
+    assert w.run_button.isVisible()
+    w.apply_developer_mode(False)

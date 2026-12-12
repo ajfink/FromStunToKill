@@ -53,7 +53,7 @@ def test_machine_status_carries_build_and_waiting_reviews(tmp_path):
     (tmp_path / "FLEX-1" / "machine.json").write_text(json.dumps(doc), encoding="utf-8")
     [ms] = machines.read_all(tmp_path, me="LEGION-1")
     assert awaiting_text(ms) == "S02E07 A/V check"
-    assert version_problems([ms], Build("CP101", "a" * 40)) == ["LenovoFlex runs CP1 (ddddddd) (older)"]
+    assert version_problems([ms], Build("CP101", "a" * 40)) == ["LenovoFlex runs CP1 (older)"]
 
 
 def test_bundle_name_carries_the_checkpoint(monkeypatch):

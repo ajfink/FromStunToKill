@@ -24,6 +24,10 @@ ROOT = Path(__file__).resolve().parents[2]          # src/fstk/build.py → the 
 CP_RE = re.compile(r"^##\s+CP(\d+)\b", re.MULTILINE)
 
 
+# Settings › General › Developer mode: show commit hashes beside checkpoints (owner 2026-12-12)
+SHOW_COMMIT = False
+
+
 @dataclass(frozen=True)
 class Build:
     checkpoint: str = "?"          # "CP102"
@@ -42,6 +46,13 @@ class Build:
         if self.checkpoint == "?" and not self.commit:
             return "unknown build"
         return self.checkpoint + (f" ({self.short})" if self.commit else "")
+
+    def label(self) -> str:
+        """What the app shows: the checkpoint ("CP102"), with its commit only in Developer mode (SHOW_COMMIT).
+        Logs on file and debug bundles keep ``text()``."""
+        if SHOW_COMMIT or self.checkpoint == "?":
+            return self.text()
+        return self.checkpoint
 
     def number(self) -> int | None:
         m = re.fullmatch(r"CP(\d+)", self.checkpoint)

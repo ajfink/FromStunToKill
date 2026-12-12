@@ -124,3 +124,19 @@ def test_no_class_defines_a_method_twice():
                                      f"{node.lineno})")
                     seen[node.name] = node.lineno
     assert not twice, twice
+
+
+def test_every_checkpoint_heading_in_the_devlog_is_read_as_the_version():
+    """Owner 2026-12-12: the app showed CP200 after CP201–CP203 were installed; those log entries were headed
+    "## 2026-12-12 — CP201: …", which the version rule (``## CPnnn``) does not see."""
+    import re
+
+    from fstk.build import ROOT, devlog_checkpoint
+
+    text = (ROOT / "docs" / "DEVLOG.md").read_text(encoding="utf-8", errors="replace")
+    named = [int(n) for line in text.splitlines() if line.startswith("## ")
+             for n in re.findall(r"\bCP(\d+)\b", line)[:1]]
+    assert named and devlog_checkpoint(ROOT) == f"CP{max(named)}"
+    late = [line for line in text.splitlines() if line.startswith("## ") and re.search(r"\bCP\d+\b", line)
+            and not re.match(r"^##\s+CP\d+\b", line)]
+    assert not [x for x in late if int(re.search(r"\bCP(\d+)\b", x).group(1)) >= 200], late

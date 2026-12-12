@@ -4039,7 +4039,7 @@ Both machines need CP200. Then the Mac's S03E09 download step passes quickly, th
 and the Legion removes S03E09 and starts S01E03's delivery again.
 
 
-## 2026-12-12 — CP201: local copy of the app; resumed downloads re-read only partial files; developer mode
+## CP201 — local copy of the app; resumed downloads re-read only partial files; developer mode (2026-12-12)
 
 Owner requests: confirm hand-offs as soon as the media are here; resumed downloads re-check only partial files; a
 local-copy option in Settings › General; the Queue's Now column names "Don't restart"; saving Settings must not clear
@@ -4066,7 +4066,7 @@ Both machines need CP201. On the Mac, turn on Settings › General › App code 
 then start the app once through the launcher.
 
 
-## 2026-12-12 — CP202: more behind Developer mode
+## CP202 — more behind Developer mode (2026-12-12)
 
 Owner: apply the recommendations, except Lossless intermediate (it is what lets the downloaded rips be deleted to
 free space, so it stays a user setting).
@@ -4085,7 +4085,7 @@ Tests: test_copies_app +1, test_ui +1, test_build updated. Full suite 1240 passe
 lossless-segments test failed once under `-n 2` and passed alone.
 
 
-## 2026-12-12 — CP203: the master's field order is measured (ADR 0024); Settings save fix
+## CP203 — the master's field order is measured (ADR 0024); Settings save fix (2026-12-12)
 
 Owner: build the field-order fix proposed after the DS9: Redefined comparison.
 
@@ -4110,3 +4110,12 @@ Full suite 1250 passed, 1 skipped; ruff clean.
 Next: once the Legion runs CP203, S01E03's cadence and later steps run again; check its TFM matches are c/p, then
 re-run the DS9: Redefined comparison (`W:\FSTK Shared\ivtc-compare\s01e03\NOTES.md`; the master-field mapping
 question becomes: master top lines = second field for BFF).
+
+
+## CP204 — The app's version number follows the log again (2026-12-12)
+
+Owner: the version shown in the app stayed at CP200 after updating. The app reads its checkpoint from the newest
+`## CPnnn` heading here; the CP201–CP203 entries were headed `## 2026-12-12 — CPnnn`, which the rule does not see.
+Headings put back in the `## CPnnn — … (date)` form. New test: every heading that names a checkpoint starts with it,
+so the version the app shows is the newest checkpoint in the log. Machines running CP201–CP203 report CP200 until
+they take this one.

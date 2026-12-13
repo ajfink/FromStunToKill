@@ -60,7 +60,7 @@ def tool_problems(profile, adapters: Iterable[str], *, skip: Iterable[str] = (),
     zipped captures), and such a step still says exactly what is missing if it does need it."""
     from fstk.tools import process
 
-    run = runner or (lambda argv: process.run(argv, capture_stdout=True, timeout=60).returncode)
+    run = runner or (lambda argv: process.run(argv, capture_stdout=True, timeout=60))
     skipped = set(skip)
     problems: list[str] = []
     seen: set[str] = set()
@@ -79,12 +79,16 @@ def tool_problems(profile, adapters: Iterable[str], *, skip: Iterable[str] = (),
             if args is None:
                 continue
             try:
-                code = run([str(path), *args])
+                res = run([str(path), *args])
             except Exception as exc:
                 problems.append(f"{name} at {path} does not start ({exc.__class__.__name__}: {exc})")
                 continue
+            code = res if isinstance(res, int) else res.returncode
             if code != 0:
-                problems.append(f"{name} at {path} does not work (`{name} {' '.join(args)}` exits {code})")
+                # what the tool said (Mac 2026-12-12: "vspipe --version exits 1" and nothing else to go on)
+                said = [ln.split("] ", 1)[-1].strip() for ln in getattr(res, "tail", []) or [] if ln.strip()]
+                why = f": {said[-1][:200]}" if said and said[-1] else ""
+                problems.append(f"{name} at {path} does not work (`{name} {' '.join(args)}` exits {code}{why})")
     if "vapoursynth" in set(adapters) - skipped:
         problems += vapoursynth_problems()
     return problems

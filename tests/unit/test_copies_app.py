@@ -428,3 +428,21 @@ def test_settings_save_after_the_drive_check_has_shown_a_warning(svc):
     assert svc.app_prefs()["volume_advice_seen"] == ["work|/Volumes/Swap Folder"]          # kept, not dropped
     with pytest.raises(FstkError):
         svc.save_app_prefs({"volume_advice_seen": "x"})
+
+
+def test_a_restart_goes_through_the_launcher_once_the_local_copy_is_turned_on(monkeypatch, tmp_path):
+    """Mac 2026-12-12: the setting was on from 11:21, but the 13:30 restart started the app from the share again
+    (it went through the launcher only when already running from a copy); at 16:09 the share went stale and the next
+    delivery stopped on its tool check."""
+    import sys
+
+    from fstk.install import localcopy
+    from fstk.ui import app as app_mod
+
+    monkeypatch.delenv("FSTK_SOURCE_ROOT", raising=False)
+    monkeypatch.setattr(localcopy, "machine_dir", lambda: tmp_path / "machine")
+    assert app_mod.restart_command() == [sys.executable, *sys.argv]
+    localcopy.set_enabled(True)
+    assert app_mod.restart_command() == [sys.executable, str(localcopy.launcher())]
+    localcopy.set_enabled(False)
+    assert app_mod.restart_command() == [sys.executable, *sys.argv]

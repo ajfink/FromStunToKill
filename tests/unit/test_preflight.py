@@ -104,3 +104,18 @@ def test_the_qtgmc_probe_runs_the_scripts_own_lines():
     pytest.importorskip("vsdeinterlace")
     label, status, note = probe_qtgmc()
     assert status == "PASS", note
+
+
+
+def test_a_broken_tool_says_what_it_printed(tmp_path, monkeypatch):
+    """Mac 2026-12-12: "vspipe --version exits 1" with nothing else to go on."""
+    from types import SimpleNamespace
+
+    vspipe = tmp_path / "venv" / "bin" / "vspipe"
+    vspipe.parent.mkdir(parents=True)
+    vspipe.write_text("")
+    prof = _profile(tmp_path, {"vspipe": str(vspipe)})
+    monkeypatch.setattr(preflight, "vapoursynth_problems", lambda probe=None: [])
+    res = SimpleNamespace(returncode=1, tail=["[vspipe] Failed to initialize VSScript: [Errno 22] Invalid argument"])
+    problems = preflight.tool_problems(prof, {"vapoursynth"}, runner=lambda argv: res)
+    assert any("exits 1: Failed to initialize VSScript: [Errno 22]" in p for p in problems), problems

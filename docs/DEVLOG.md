@@ -4172,3 +4172,21 @@ record the measured Mbps, reconnect count and resume offset; recovery is logged 
 Tests use an injected monotonic clock and controlled responses: persistent low speed resumes exact ranges, three
 ineffective reconnects stop without losing bytes, a recovered connection resets the ineffective count, the cooldown
 is respected, and a fast download is not interrupted. Tests: test_archive_http + 4; test_intake_flow unchanged.
+
+
+## CP208 — The local-copy setting takes effect at the next restart; tool checks say why (2026-12-13)
+
+Owner: two Mac bundles (CP207): S03E09 delivered with the field-order fixes; S03E10 stopped on a tool error.
+
+- S03E09 (Mac): cadence measured bottom field first (tag bb, idet 1,188 / 0), c 36,276 / p 46,841 / u 43 / n 2,
+  repairs 1.82%, passed without a hold; delivered, verdict REVIEW for reasons not tied to field order (levels vs
+  DVD, dropouts left, subtitle shift 0.35 s, one single black frame at 56367).
+- S03E10 (Mac): delivery refused before starting: `vspipe --version exits 1` at 16:11, though it ran at 16:09. At
+  16:09:28 the share went stale (Errno 22). The local-copy setting had been on since 11:21, but the 13:30 restart
+  started the app from the share again: `restart_command` went through the launcher only when already running from
+  a copy. Now it also does when the setting is on (and falls back if the app folder cannot be read).
+- `preflight.tool_problems` adds the tool's last output line to a failure ("exits 1: ..."); the cause of the
+  vspipe failure was not recorded, so it is not proven to be the share (that is the only thing that changed).
+- Tests: test_copies_app +1, test_preflight +1. Full suite 1258 passed, 1 skipped.
+
+Mac: after taking CP208, the next restart (or a start through the launcher) runs from the local copy.

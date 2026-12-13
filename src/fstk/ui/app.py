@@ -128,11 +128,17 @@ def launch_new_copy() -> int:
 
 
 def restart_command() -> list[str]:
-    """How a restart starts the app again: the same way this copy started, except that an app running from a local
-    copy goes back through its launcher, which refreshes the copy from the app folder first (2026-12-12)."""
-    from fstk.install.localcopy import launcher, source_root
+    """How a restart starts the app again: the same way this copy started, except that it goes through the launcher
+    when the app runs from a local copy (the launcher refreshes it from the app folder first) or the local-copy
+    setting is on (CP208, Mac 2026-12-12: the setting was on from 11:21, but every restart started the app from the
+    share again, so the share dropping out still broke it; the launcher makes the copy and starts that)."""
+    from fstk.install.localcopy import enabled, launcher, source_root
 
-    if source_root() is not None and launcher().is_file():
+    try:
+        through_launcher = (source_root() is not None or enabled()) and launcher().is_file()
+    except OSError:                                          # the app folder cannot be read just now
+        through_launcher = False
+    if through_launcher:
         return [sys.executable, str(launcher())]
     return [sys.executable, *sys.argv]
 

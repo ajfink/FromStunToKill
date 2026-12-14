@@ -55,7 +55,7 @@ MASTER_BYTES_PER_STACK_FRAME = 500_000     # FFV1 10-bit 4:2:2: 415 KB/frame mea
 ENCODE_BYTES_PER_OUTPUT_FRAME = 110_000
 
 
-def delivery_plan(manifest, *, job: str | None = None) -> dict[str, Any]:
+def delivery_plan(manifest, *, job: str | None = None, dropouts_every_episode: bool = False) -> dict[str, Any]:
     """Everything after intake, in order, for the episode's DVD choice.
 
     DVD:    stack-render → dvd-probe → dvd-alignment → cadence-evidence → video-trim →
@@ -67,7 +67,8 @@ def delivery_plan(manifest, *, job: str | None = None) -> dict[str, Any]:
     There is no PAD step: the stack master no longer contains Orc's CLV time-code PAD frames (ADR 0004).
 
     Every step's prerequisites are still gated by the engine; finished steps are reused on resume.
-    The only human review left is the A/V check after ``qc-report``.
+    The only human review left is the A/V check after ``qc-report``. ``dropouts_every_episode``: the app setting
+    that runs Orc's Dropout Correction on stacked episodes too (``stages.stack.dropout_correction_reason``).
     """
     from fstk.core.errors import FstkError
 
@@ -89,8 +90,13 @@ def delivery_plan(manifest, *, job: str | None = None) -> dict[str, Any]:
     def add(sid: str, stage: str, after: list[str], **params) -> None:
         steps.append({"id": sid, "stage": stage, "after": after, "params": params})
 
+    from fstk.stages.stack import dropout_correction_reason
+
+    # only named when on: a param added to every plan would make every finished episode's master step run again
+    correct = dropout_correction_reason(manifest, every_episode=dropouts_every_episode)
     add("stack-render", "stack-render", [], planned_gib=round(master_gib, 2),
-        estimate_basis=f"{stack_frames} stack frames × {MASTER_BYTES_PER_STACK_FRAME} B (S01E20 FFV1 measured 415 KB/frame, ProRes 287 KB)")
+        estimate_basis=f"{stack_frames} stack frames × {MASTER_BYTES_PER_STACK_FRAME} B (S01E20 FFV1 measured 415 KB/frame, ProRes 287 KB)",
+        **({"dropout_correct": True, "dropout_correct_why": correct} if correct else {}))
     from fstk.stages.soundtracks import has_digital, needs_sound_step
 
     sound = needs_sound_step(ep, manifest)

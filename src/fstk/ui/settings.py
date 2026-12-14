@@ -50,6 +50,14 @@ from fstk.config.output import (
 )
 from fstk.core.errors import FstkError
 
+DROPOUT_TIP = ("Orc's Dropout Correction fills the specks and streaks where the disc's signal dropped out (ld-decode marks "
+               "them) from the nearest clean lines of the same field.\n\n"
+               "It always runs on an episode made from one capture and on discs that are not Star Trek, where nothing "
+               "else fills them. A stack fills them from the other copies; this setting also runs it after the stack, "
+               "for the few pixels no copy had clean.\n\n"
+               "It takes effect when an episode's delivery is next planned. An episode whose master was rendered the "
+               "other way renders it again (about 20-40 minutes) and keeps the old master beside it.")
+
 DEVELOPER_TIP = ("For people contributing to FromStunToKill, not for making videos. Shows: the Save icon beside "
                  "the DVD probe step (writes a DVD opening pack for the app's packaged packs), Run › Run a plan "
                  "file…, commit hashes beside version numbers, and editable tool paths in Settings › Tools. Off by "
@@ -478,6 +486,11 @@ class SettingsDialog(QDialog):
         self.copies.setCurrentIndex(self.copies.findData(copies.profile_default(prefs)))
         self.copies.setToolTip(copies.tooltip())
         form.addRow("Copies to download and stack:", self.copies)
+        self.dropouts_all = QCheckBox("Correct dropouts on stacked episodes too")
+        self.dropouts_all.setObjectName("dropout_correction")
+        self.dropouts_all.setChecked(prefs.get("dropout_correction") == "all")
+        self.dropouts_all.setToolTip(DROPOUT_TIP)
+        form.addRow("Dropout correction:", self.dropouts_all)
         from fstk.install import localcopy
 
         self.local_copy = QCheckBox("Run the app from a copy on this computer")
@@ -738,6 +751,7 @@ class SettingsDialog(QDialog):
                                               "restart_when_idle": self.restart_idle.isChecked(),
                                               "lossless_intermediate": self.lossless.isChecked(),
                                               "copies_default": int(self.copies.currentData()),
+                                              "dropout_correction": "all" if self.dropouts_all.isChecked() else "auto",
                                               "developer_mode": self.developer.isChecked(),
                                               "log_level": self.log_level.currentData(),
                                               "priority": self.priority.currentData()})

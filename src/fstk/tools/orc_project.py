@@ -146,19 +146,59 @@ def set_sink_path(block: list[str], value: str) -> None:
             del block[i:i + 3]
 
 
-def lossless_render_project(text: str, master_out: Path) -> str:
+#: Orc's Dropout Correction (``dropout_correct``) as fstk renders it (CP216, owner 2026-12-14): it fills what the
+#: source (ld-decode's RF dropout flags) or the Stacker (pixels no copy had clean) marks as dropout, from the nearest
+#: clean lines of the same field. ``interpolate`` (Orc's default; about half the error of ``line_copy`` in Orc's own
+#: measurements) is written out so a change of Orc's default cannot change the masters unnoticed.
+DROPOUT_CORRECT_PARAMS = (("method", "string", "interpolate"), ("match_chroma_phase", "bool", "true"),
+                          ("highlight_corrections", "bool", "false"))
+
+
+def has_dropout_correct(text: str) -> bool:
+    """The project corrects dropouts before its video sink."""
+    return bool(re.search(r"(?m)^      stage: dropout_correct\s*$", text))
+
+
+def _dropout_correct_node(node_id: int, x: int) -> list[str]:
+    lines = [f"    - id: {node_id}", "      stage: dropout_correct", "      node_type: TRANSFORM",
+             "      display_name: Dropout Correction", "      user_label: Dropout Correction", f"      x: {x}",
+             "      y: 0", "      parameters:"]
+    for name, kind, value in DROPOUT_CORRECT_PARAMS:
+        lines += [f"        {name}:", f"          type: {kind}", f"          value: {value}"]
+    return lines
+
+
+def lossless_render_project(text: str, master_out: Path, *, dropout_correct: bool = False) -> str:
     """A copy of a stack project whose video sink writes the lossless FFV1 master to ``master_out``.
 
     Used to re-render an episode whose recorded project (v38's, or an older fstk one) still asks for ProRes.
-    Only the sink node changes: sources, frame maps and the measured alignment are kept exactly.
+    Only the sink node changes: sources, frame maps and the measured alignment are kept exactly. ``dropout_correct``:
+    Orc's Dropout Correction goes between the node that fed the sink and the sink (a project that has one already
+    keeps it as it is).
     """
     head, blocks, tail = split_nodes(text)
     sinks = [i for i, b in blocks.items() if re.search(r"(?m)^      stage: video_sink\s*$", "\n".join(b))]
     if len(sinks) != 1:
         raise PipelineError(f"stack project must have exactly one video_sink node (found {len(sinks)})")
-    block = list(blocks[sinks[0]])
+    sink_id = sinks[0]
+    block = list(blocks[sink_id])
     set_sink_path(block, str(master_out))
-    blocks[sinks[0]] = block
+    blocks[sink_id] = block
+    if dropout_correct and not has_dropout_correct(text):
+        new_id = max(blocks) + 1
+        feeds = [i for i in range(len(tail) - 1)
+                 if re.match(r"^    - from: \d+\s*$", tail[i]) and re.match(rf"^      to: {sink_id}\s*$", tail[i + 1])]
+        if len(feeds) != 1:
+            raise PipelineError(f"the video sink must have exactly one input to correct dropouts before (found "
+                                f"{len(feeds)})")
+        x = next((int(m.group(1)) for line in block if (m := re.match(r"^      x: (\d+)\s*$", line))), 0)
+        blocks[new_id] = _dropout_correct_node(new_id, x)
+        for line_no, line in enumerate(block):            # the sink moves one place to the right
+            if re.match(r"^      x: \d+\s*$", line):
+                block[line_no] = f"      x: {x + 200}"
+        tail = list(tail)
+        tail[feeds[0] + 1] = f"      to: {new_id}"
+        tail[feeds[0] + 2:feeds[0] + 2] = [f"    - from: {new_id}", f"      to: {sink_id}"]
     lines = [*head, "  nodes:"]
     for i in blocks:
         lines.extend(blocks[i])

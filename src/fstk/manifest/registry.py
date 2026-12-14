@@ -161,6 +161,9 @@ FIELDS: tuple[FieldDef, ...] = (
     _F("stack.fit_trusted", "measurement", "bool", "Orc stack fit flagged trustworthy", v38="stack.fit_trusted"),
     _F("stack.fell_back_to_mean", "measurement", "bool", "Stacker fell back to mean", v38="stack.fell_back_to_mean"),
     _F("stack.stack_sigma", "measurement", "number", "Stack noise estimate", v38="stack.stack_sigma", minimum=0),
+    _F("stack.dropout_correction", "measurement", "str",
+       "Orc's Dropout Correction in the master's render: \"off\" or the method and why it ran (CP216: on by default "
+       "for one capture and for discs that are not Star Trek; the app setting can turn it on for every episode)"),
     _F("stack.best_single_sigma", "measurement", "number", "Best single-capture noise estimate",
        v38="stack.best_single_sigma", minimum=0),
     # ---------------------------------------------------------------- audio

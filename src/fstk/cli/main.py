@@ -644,7 +644,8 @@ def cmd_plan_delivery(args) -> int:
 
     ws = _workspace(args, args.episode)
     approve_no_dvd(ws.store, "cli")          # "no DVD" recorded before CP185 lacked the route's approval
-    plan = delivery_plan(ws.store.load())
+    every = (ws.profile.ui or {}).get("dropout_correction") == "all"
+    plan = delivery_plan(ws.store.load(), dropouts_every_episode=every)
     out = Path(args.out) if args.out else ws.state_dir / "plans" / f"{plan['job']}.plan.json"
     atomic_write_json(out, plan)
     _print(args, {"plan": str(out), "steps": [s["stage"] for s in plan["steps"]]},

@@ -4327,3 +4327,26 @@ Owner: ETA plan part 3 of 3, history-based estimates.
   column: directly (the receiver's direct speed) and through the shared folder (this machine's send plus the
   receiver's bring), or "not measured yet".
 - Tests: `test_progress` +2, `test_rate` +2, `test_machines` +1, `test_intake_flow` +1.
+
+
+## CP216 — Orc's Dropout Correction on single captures and other discs; a setting for stacks (2026-12-14)
+
+Owner: "Add Orc dropout correction on as default for single-capture episodes and other discs; make it a global
+option to run on all captures." Found on S04E04 (one capture, FINDING-SINGLE-CAPTURE-S04E04): the single-capture
+project is TBC source → frame map → video sink, so ld-decode's 2,211 RF dropouts in the picture were never corrected.
+
+- `tools/orc_project.lossless_render_project(..., dropout_correct=)`: Orc's `dropout_correct` stage (stage id read
+  from the installed plugin) between the node feeding the sink and the sink (single: frame map → correction → sink;
+  stack: Stacker → correction → sink). `method: interpolate` (Orc's default, about half the error of line copy),
+  `match_chroma_phase: true`, `highlight_corrections: false` written out. `has_dropout_correct()`.
+- `stages/stack.dropout_correction_reason`: one capture, or a disc that is not Star Trek (series not DS9/VOY/TNG),
+  or the app setting "every episode". `delivery_plan(..., dropouts_every_episode=)` puts `dropout_correct: true`
+  (and why) in stack-render's params only when on, so finished stacked episodes keep their plans and masters.
+- stack-render: a master rendered the other way is moved aside (`…without-dropout-correction.mkv` /
+  `…with-…`; never deleted) and rendered again; records `stack.dropout_correction` ("interpolate (Orc)" / "off")
+  and `dropout_correction` in stack-render.json. A master with no render project counts as rendered without.
+- App setting `dropout_correction` ("auto" | "all"), Settings › General "Correct dropouts on stacked episodes too";
+  the CLI's plan-delivery reads it from the profile.
+- Tests: `test_stack_stages` +4.
+- **Rerun owed:** S04E04 (and S04E15): a new delivery renders the master again with the correction (about 20-40 min,
+  the old 37 GB master kept beside it) and every later step runs again.

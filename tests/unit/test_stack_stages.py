@@ -697,3 +697,86 @@ def test_the_reference_bar_follows_orcs_own_progress_through_both_passes(env):
     assert p1 and p2 and p1 == sorted(p1) and p2 == sorted(p2)
     assert 0 < max(p1) <= 0.5 <= min(p2) < max(p2) <= 1.0
     assert any("frame 48,256 of 83,115" in m for _f, m in seen)
+
+
+# ------------------------------------------------------------------ Orc's Dropout Correction (CP216)
+def test_dropout_correction_goes_between_the_stack_and_the_sink():
+    """Owner 2026-12-14: Orc's Dropout Correction before the video sink, its method written out."""
+    from fstk.tools.orc_project import (
+        build_single_project,
+        bundled_template,
+        has_dropout_correct,
+        lossless_render_project,
+    )
+
+    single = build_single_project(bundled_template(), "L1", Path("Z:/c/L1.tbc"), Path("Z:/m.mkv"), "one")
+    assert not has_dropout_correct(lossless_render_project(single, Path("Z:/m.mkv")))
+    corrected = lossless_render_project(single, Path("Z:/m.mkv"), dropout_correct=True)
+    assert has_dropout_correct(corrected) and "value: interpolate" in corrected
+    edges = corrected.split("  edges:", 1)[1].split()
+    assert edges == ["-", "from:", "1", "to:", "2", "-", "from:", "2", "to:", "4", "-", "from:", "4", "to:", "3"]
+    assert lossless_render_project(corrected, Path("Z:/m.mkv"), dropout_correct=True) == corrected   # once only
+    stacked = lossless_render_project(bundled_template(), Path("Z:/m.mkv"), dropout_correct=True)
+    tail = stacked.split("  edges:", 1)[1]
+    assert "from: 14\n      to: 16\n    - from: 16\n      to: 15" in tail             # stacker → correction → sink
+
+
+def test_dropout_correction_is_on_for_one_capture_and_other_discs_and_by_setting_for_stacks():
+    from fstk.stages.stack import dropout_correction_reason
+
+    def manifest(ep, labels):
+        m = Manifest.new(EpisodeId.parse(ep), title="t")
+        m.set_sources({"captures": [{"label": x, "files": {}} for x in labels]})
+        return m
+
+    assert dropout_correction_reason(manifest("DS9:S04E04", ["L1"])) == "one capture"
+    assert dropout_correction_reason(manifest("DS9:S01E20", LABELS)) == ""
+    assert dropout_correction_reason(manifest("DS9:S01E20", LABELS), every_episode=True).startswith("the app")
+
+
+def test_a_single_capture_delivery_plan_asks_for_it_and_a_stack_does_not(env):
+    from fstk.workflow.plans import delivery_plan
+
+    _, ws, _ = env
+    with ws.store.transaction(by="t", reason="t") as m:
+        m.set("stack.frames", 1000, by="t", note="t")
+        m.set("mode.dvd_reference_available", False, by="t", note="t")
+    stacked = delivery_plan(ws.store.load())
+    params = next(s["params"] for s in stacked["steps"] if s["stage"] == "stack-render")
+    assert "dropout_correct" not in params              # unchanged: finished stacked episodes keep their masters
+    every = delivery_plan(ws.store.load(), dropouts_every_episode=True)
+    assert next(s["params"] for s in every["steps"] if s["stage"] == "stack-render")["dropout_correct"] is True
+
+
+def test_a_master_rendered_without_dropout_correction_is_kept_and_rendered_again_with_it(env):
+    """S04E04 (Legion 2026-12-14): one capture, its 2,211 RF dropouts in the picture never corrected. With the
+    correction asked for, the master rendered without it is moved aside (never deleted) and rendered again."""
+    prof, ws, _ = env
+    run(env, [REF], "d0", orc=FakeOrc())
+    master = prof.root("prores", EP) / "S01E20-stack-master.mkv"
+    master.parent.mkdir(parents=True, exist_ok=True)
+    master.write_bytes(b"ffv1 without")
+    first = run(env, [REF, RENDER], "d1", orc=FakeOrc(), ffmpeg=FakeFF())
+    assert first["steps"]["render"]["status"] == "passed"
+    assert ws.store.load().get("stack.dropout_correction") == "off"
+    corrected = {**RENDER, "params": {**RENDER["params"], "dropout_correct": True}}
+    orc = FakeOrc()
+    rendered = []
+    real = orc.process_project
+
+    def process(project, **kw):
+        rendered.append(Path(project).read_text())
+        return real(project, **kw)
+
+    orc.process_project = process
+    state = run(env, [REF, corrected], "d2", orc=orc, ffmpeg=FakeFF())
+    assert state["steps"]["render"]["status"] == "passed", state["steps"]["render"].get("issues")
+    assert rendered and "stage: dropout_correct" in rendered[0]
+    aside = master.with_name("S01E20-stack-master.without-dropout-correction.mkv")
+    assert aside.read_bytes() == b"ffv1 without" and master.read_bytes() != b"ffv1 without"
+    rep = json.loads((prof.root("reports", EP) / "stack-render.json").read_text())
+    assert rep["dropout_correction"]["applied"] is True
+    assert ws.store.load().get("stack.dropout_correction") == "interpolate (Orc)"
+    again = run(env, [REF, corrected], "d3", orc=FakeOrc(), ffmpeg=FakeFF())   # now it matches: reused
+    assert json.loads((prof.root("reports", EP) / "stack-render.json").read_text())["evidence"]["reused"] is True
+    assert again["steps"]["render"]["status"] == "passed"

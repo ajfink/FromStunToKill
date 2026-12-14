@@ -630,7 +630,7 @@ class Services:
         self.localize_adopted(episode)
         ws = self.workspace(episode)
         approve_no_dvd(ws.store, "app")      # an episode marked "no DVD" before CP185 lacked the route's approval
-        plan = delivery_plan(ws.store.load())
+        plan = delivery_plan(ws.store.load(), dropouts_every_episode=self.dropouts_every_episode())
         resume = self.resumable_job(episode, plan)
         if resume is not None:
             return resume
@@ -684,7 +684,7 @@ class Services:
         start = None if start is None else parse_start(start)
         self.localize_adopted(episode)
         ws = self.workspace(episode)
-        plan = delivery_plan(ws.store.load())
+        plan = delivery_plan(ws.store.load(), dropouts_every_episode=self.dropouts_every_episode())
         steps = [s for s in plan["steps"] if s["stage"] == "programme-start"]
         if not steps:
             raise FstkError(f"{ws.episode}: its programme start is not chosen by hand (Star Trek, or a DVD finds it)")
@@ -716,7 +716,7 @@ class Services:
         choice = parse_choice(choice)
         self.localize_adopted(episode)
         ws = self.workspace(episode)
-        plan = delivery_plan(ws.store.load())
+        plan = delivery_plan(ws.store.load(), dropouts_every_episode=self.dropouts_every_episode())
         steps = [s for s in plan["steps"] if s["stage"] == "sound-tracks"]
         if not steps:
             raise FstkError(f"{ws.episode}: there is no sound to choose (one kind of sound, or a DVD episode)")
@@ -758,7 +758,7 @@ class Services:
         end = None if end is None else parse_end(end)
         self.localize_adopted(episode)
         ws = self.workspace(episode)
-        plan = delivery_plan(ws.store.load())
+        plan = delivery_plan(ws.store.load(), dropouts_every_episode=self.dropouts_every_episode())
         steps = [s for s in plan["steps"] if s["stage"] == "programme-end"]
         if not steps:
             raise FstkError(f"{ws.episode}: no other side follows this one")
@@ -883,7 +883,7 @@ class Services:
 
         self.localize_adopted(episode)
         ws = self.workspace(episode)
-        plan = delivery_plan(ws.store.load())
+        plan = delivery_plan(ws.store.load(), dropouts_every_episode=self.dropouts_every_episode())
         steps = [s for s in plan["steps"] if s["stage"] == "episode-splits"]
         if not steps:
             raise FstkError(f"{ws.episode}: one episode on this side, nothing to split")
@@ -930,7 +930,7 @@ class Services:
         choice = parse_choice(choice)
         self.localize_adopted(episode)
         ws = self.workspace(episode)
-        plan = delivery_plan(ws.store.load())
+        plan = delivery_plan(ws.store.load(), dropouts_every_episode=self.dropouts_every_episode())
         steps = [s for s in plan["steps"] if s["stage"] == "picture"]
         if not steps:
             raise FstkError(f"{ws.episode}: its picture is NTSC film (Star Trek, or the DVD route)")
@@ -1822,7 +1822,7 @@ class Services:
                     unknown.append(label)                      # its master size is measured by that intake
                     continue
                 try:
-                    plan = delivery_plan(m)
+                    plan = delivery_plan(m, dropouts_every_episode=self.dropouts_every_episode())
                 except FstkError:
                     unknown.append(label)
                     continue
@@ -1925,9 +1925,16 @@ class Services:
                  "priority": "below_normal", "progress_columns": {}, "pane_sizes": {},
                  "restart_when_idle": False, "lossless_intermediate": False, "copies_default": 5,
                  "developer_mode": False,
+                 # Orc's Dropout Correction: "auto" = one capture and discs that are not Star Trek; "all" = every
+                 # episode, stacked ones too (CP216, owner 2026-12-14)
+                 "dropout_correction": "auto",
                  # the drive check's blocking warnings already shown on this computer (written at start-up; Mac
                  # 2026-12-12: undeclared, it made every later Settings save fail with "unknown app setting(s)")
                  "volume_advice_seen": []}
+
+    def dropouts_every_episode(self) -> bool:
+        """The app setting runs Orc's Dropout Correction on stacked episodes too (CP216)."""
+        return self.app_prefs().get("dropout_correction") == "all"
 
     def app_prefs(self) -> dict[str, Any]:
         return {**self.APP_PREFS, **(self.profile.ui or {})}
@@ -1952,6 +1959,8 @@ class Services:
         if not (isinstance(merged["volume_advice_seen"], list)
                 and all(isinstance(x, str) for x in merged["volume_advice_seen"])):
             raise FstkError("the drive warnings already shown must be a list of names")
+        if merged["dropout_correction"] not in ("auto", "all"):
+            raise FstkError("dropout correction is auto (one capture and other discs) or all (every episode)")
         if not isinstance(merged["developer_mode"], bool):
             raise FstkError("developer mode is on or off")
         if type(merged["copies_default"]) is not int or not (1 <= merged["copies_default"] <= 12):

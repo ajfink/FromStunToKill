@@ -880,3 +880,51 @@ def test_local_copy_on_and_off_from_the_launcher(local, capsys):
     launch.main(["local-copy", "off"])
     assert launch.launch_settings()["local_copy"] is False
     assert "local copy: off" in capsys.readouterr().out
+
+
+def test_leftover_app_new_and_app_old_no_longer_stop_the_refresh(local, monkeypatch):
+    """Mac 2026-12-13: an app.old that could not be emptied stopped the swap; the app.new it left stopped every
+    refresh after it ("File exists"); the app restarted every 4 minutes for 80 minutes on the old copy."""
+    launch, share = local
+    launch.save_launch_settings({"local_copy": True, "source": str(share)})
+    root = launch.code_root()
+    stuck = []
+    real = launch._remove_tree
+
+    def cannot_empty(path):
+        if path.name in ("app.new", "app.old") and path.exists() and path not in stuck:
+            stuck.append(path)
+            raise OSError(f"[Errno 66] Directory not empty: {path}")
+        real(path)
+
+    for name in ("app.new", "app.old"):
+        (root.parent / name / "src").mkdir(parents=True)
+        (root.parent / name / "src" / "busy.pyc").write_text("x")
+    monkeypatch.setattr(launch, "_remove_tree", cannot_empty)
+    (share / "src" / "fstk" / "new.py").write_text("x = 1\n")
+    assert launch.refresh_local_copy(share).startswith("copied")
+    assert (root / "src" / "fstk" / "new.py").is_file()
+    assert len(list(root.parent.glob("app.*-stale-*"))) == 2         # moved aside, tidied at a later start
+    monkeypatch.setattr(launch, "_remove_tree", real)
+    (share / "src" / "fstk" / "newer.py").write_text("y = 2\n")
+    launch.refresh_local_copy(share)
+    assert not list(root.parent.glob("app.*-stale-*"))
+
+
+def test_a_failed_refresh_is_recorded_for_its_build_and_cleared_after_a_good_one(local, monkeypatch):
+    launch, share = local
+    launch.save_launch_settings({"local_copy": True, "source": str(share)})
+    launch.code_root()
+    (share / "BUILD.json").write_text(json.dumps({"checkpoint": "CP2", "commit": "b" * 40}))
+    (share / "src" / "fstk" / "new.py").write_text("x = 1\n")
+
+    def boom(source):
+        raise OSError("[Errno 17] File exists: app.new")
+    real = launch.refresh_local_copy
+    monkeypatch.setattr(launch, "refresh_local_copy", boom)
+    launch.code_root()
+    err = json.loads((launch.machine_dir() / launch.COPY_ERROR).read_text())
+    assert err["build"]["checkpoint"] == "CP2" and "File exists" in err["error"]
+    monkeypatch.setattr(launch, "refresh_local_copy", real)
+    launch.code_root()
+    assert not (launch.machine_dir() / launch.COPY_ERROR).exists()

@@ -4237,3 +4237,24 @@ Owner: Legion bundles (CP209): S01E06 stack-render failed, S01E05 QC failed.
   under -n 2 (test_pause_button_drives_the_engine passes alone, before and after).
 
 S01E05: run QC again. S01E06: run stack-render again.
+
+
+## CP211 — The local copy refreshes past leftovers; no restart loop when it cannot (2026-12-14)
+
+Owner: Mac bundle (CP208), "anything to learn?".
+
+- Good: the Mac runs from its local copy since CP208; 04:05-04:58 on 13 Dec the share could not be read and the app
+  rightly did not restart into it; S03E13 is at its A/V check.
+- Restart loop, 13 Dec 18:39-20:04: the launcher's swap failed on an app.old it could not empty ("[Errno 66]
+  Directory not empty"), which left app.new behind; every later refresh failed on it ("[Errno 17] File exists"). The
+  copy stayed CP208, saw CP209 in the app folder, restarted through the launcher, and so on every 4 minutes (about
+  20 restarts) until the share stalled at 20:08. `rmtree(ignore_errors=True)` had hidden why the folders stayed.
+- `tools/fstk_launch.py`: leftovers are removed (read-only files made writable) or, when that fails, moved aside as
+  `app.*-stale-<ns>` and tidied at a later start; a failed refresh is recorded in `local-copy-error.json` with the
+  build it could not copy, and cleared by a good one.
+- `ui/app.py`: no restart for a version the copy could not take; the banner says why once. A restart uses the app
+  folder's own launcher when the folder can be read, so a launcher fix applies at the next restart (the copy's old
+  launcher was the one that kept failing).
+- Tests: test_install +2, test_ui +1, test_copies_app (restart_command); full suite 1270 passed, 1 skipped. The Mac still runs CP208's launcher: once,
+  remove `~/Library/Application Support/FromStunToKill/app.new` (and app.old if present) or start the app from the
+  share's FromStunToKill.command; after that CP211's own launcher does the refreshes.

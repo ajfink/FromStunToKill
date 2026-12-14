@@ -314,8 +314,15 @@ def test_a_restart_from_a_local_copy_goes_through_its_launcher(monkeypatch, tmp_
     monkeypatch.delenv("FSTK_SOURCE_ROOT", raising=False)
     assert app_mod.restart_command() == [sys.executable, *sys.argv]
     monkeypatch.setenv("FSTK_SOURCE_ROOT", str(tmp_path / "share"))
-    assert app_mod.restart_command() == [sys.executable, str(localcopy.launcher())]
+    assert app_mod.restart_command() == [sys.executable, str(localcopy.launcher())]   # the share cannot be read
     assert localcopy.watched_root() == tmp_path / "share"
+    # the share can be read: its own launcher, so a launcher fix applies at once (Mac 2026-12-13)
+    share = tmp_path / "share"
+    (share / "src" / "fstk").mkdir(parents=True)
+    (share / "src" / "fstk" / "__init__.py").write_text("")
+    (share / "tools").mkdir()
+    (share / "tools" / "fstk_launch.py").write_text("# launcher\n")
+    assert app_mod.restart_command() == [sys.executable, str(share / "tools" / "fstk_launch.py")]
 
 
 @pytest.mark.gui

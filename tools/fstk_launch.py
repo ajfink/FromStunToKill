@@ -25,6 +25,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
 from pathlib import Path
 
@@ -64,6 +65,8 @@ def venv_dir() -> Path:
 LOCAL_SETTINGS = "launch.json"
 COPY_PARTS = ("src", "tools", "pyproject.toml", "FromStunToKill.command", "FromStunToKill.sh", "FromStunToKill.app")
 COPY_META = "LOCAL-COPY.json"
+#: the last refresh that failed, and for which build (the app does not restart again for that build: CP211)
+COPY_ERROR = "local-copy-error.json"
 
 
 def local_app_dir() -> Path:
@@ -140,16 +143,50 @@ def source_build(source: Path) -> dict:
             sys.path.remove(str(source / "src"))
 
 
+def _remove_tree(path: Path) -> None:
+    """Remove a folder; read-only files are made writable first. Raises when something is left."""
+    def writable_again(func, p, _exc):
+        with contextlib.suppress(OSError):
+            os.chmod(p, 0o700)
+            func(p)
+
+    if path.exists():
+        if sys.version_info >= (3, 12):                   # noqa: UP036 (the launcher also runs on 3.11)
+            shutil.rmtree(path, onexc=writable_again)
+        else:
+            shutil.rmtree(path, onerror=writable_again)
+    if path.exists():
+        raise OSError(f"could not remove {path}")
+
+
+def _clear(path: Path) -> None:
+    """Get ``path`` out of the way: remove it, or, when that fails, move it aside to be tidied at a later start
+    (Mac 2026-12-13: an app.old that could not be emptied stopped the swap, the app.new it left stopped every refresh
+    after it, and the app restarted every 4 minutes for 80 minutes)."""
+    try:
+        _remove_tree(path)
+    except OSError:
+        aside = path.with_name(f"{path.name}-stale-{time.time_ns()}")
+        path.rename(aside)
+
+
+def _tidy_stale() -> None:
+    for old in local_app_dir().parent.glob("app.*-stale-*"):
+        with contextlib.suppress(OSError):
+            _remove_tree(old)
+
+
 def refresh_local_copy(source: Path) -> str:
     """Make the local copy match ``source`` (a fresh copy beside it, then swapped in). Returns what was done."""
     target = local_app_dir()
+    _tidy_stale()
     want = fingerprint(source)
     with contextlib.suppress(OSError, ValueError):
         have = json.loads((target / COPY_META).read_text(encoding="utf-8"))
         if have.get("fingerprint") == want and have.get("source") == str(source):
             return "up to date"
     fresh = target.with_name("app.new")
-    shutil.rmtree(fresh, ignore_errors=True)
+    _clear(fresh)
     fresh.mkdir(parents=True)
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store")
     for part in COPY_PARTS:
@@ -166,12 +203,25 @@ def refresh_local_copy(source: Path) -> str:
     (fresh / COPY_META).write_text(json.dumps({"source": str(source), "fingerprint": want, "build": build},
                                               indent=2), encoding="utf-8")
     old = target.with_name("app.old")
-    shutil.rmtree(old, ignore_errors=True)
+    _clear(old)
     if target.exists():
         target.rename(old)
     fresh.rename(target)
-    shutil.rmtree(old, ignore_errors=True)
+    with contextlib.suppress(OSError):
+        _clear(old)                                       # the window that just quit may still hold it: next time
     return f"copied {build.get('checkpoint', '?')} from {source}"
+
+
+def note_refresh(source: Path, error: str | None) -> None:
+    """Record a failed refresh (and for which build of the source), or clear the record after a good one."""
+    path = machine_dir() / COPY_ERROR
+    with contextlib.suppress(OSError):
+        if error is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_text(json.dumps({"build": source_build(source), "error": error,
+                                        "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, indent=2),
+                            encoding="utf-8")
 
 
 def code_root() -> Path:
@@ -183,9 +233,11 @@ def code_root() -> Path:
     if readable(source):
         try:
             note = refresh_local_copy(source)
+            note_refresh(source, None)
             if note != "up to date":
                 say(f"Local copy: {note}")
         except OSError as exc:
+            note_refresh(source, str(exc))
             say(f"Local copy not refreshed ({exc}); the copy already on this machine runs.")
     elif readable(local_app_dir()):
         say(f"The app folder {source} cannot be read now: the copy on this machine runs.")

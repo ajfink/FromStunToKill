@@ -1870,3 +1870,36 @@ def test_run_a_plan_file_is_shown_only_in_developer_mode(services, qtbot):
     w.apply_developer_mode(True)
     assert w.run_button.isVisible()
     w.apply_developer_mode(False)
+
+
+@pytest.mark.gui
+def test_no_restart_loop_when_the_local_copy_could_not_take_the_new_version(services, qtbot, monkeypatch, tmp_path):
+    """Mac 2026-12-13: the launcher could not refresh the local copy; every restart started the old copy, which saw
+    the newer version again and restarted: every 4 minutes for 80 minutes. Now it says why, once, and stays."""
+    import json
+
+    import fstk.build as build
+    from fstk.install import localcopy
+    from fstk.ui import app as app_mod
+    from fstk.ui.app import MainWindow
+
+    share = tmp_path / "share"
+    (share / "src" / "fstk").mkdir(parents=True)
+    (share / "src" / "fstk" / "__init__.py").write_text("")
+    monkeypatch.setenv("FSTK_SOURCE_ROOT", str(share))
+    monkeypatch.setattr(localcopy, "machine_dir", lambda: tmp_path / "machine")
+    newer = build.Build("CP209", "6" * 40)
+    monkeypatch.setattr(build, "read_build", lambda root=None: newer)
+    monkeypatch.setattr(app_mod, "code_stamp", lambda *a: (999, 1))
+    (tmp_path / "machine").mkdir()
+    (tmp_path / "machine" / localcopy.COPY_ERROR).write_text(json.dumps(
+        {"build": newer.to_dict(), "error": "[Errno 17] File exists: app.new"}))
+    w = MainWindow(services, actor="op")
+    qtbot.addWidget(w)
+    restarts = []
+    monkeypatch.setattr(w, "restart_app", lambda *a, **k: restarts.append(1))
+    monkeypatch.setattr(w, "restart_when_idle", lambda *a, **k: restarts.append(1))
+    assert [w.check_code_updated() for _ in range(4)] == [False] * 4
+    assert restarts == [] and "could not be updated" in w.banner.text() and "File exists" in w.banner.text()
+    (tmp_path / "machine" / localcopy.COPY_ERROR).unlink()                 # a later refresh worked
+    assert w.check_code_updated() is True

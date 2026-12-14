@@ -20,6 +20,7 @@ from pathlib import Path
 from fstk.build import ROOT
 
 SETTINGS = "launch.json"
+COPY_ERROR = "local-copy-error.json"           # written by tools/fstk_launch.note_refresh
 
 
 def machine_dir() -> Path:
@@ -62,6 +63,15 @@ def settings() -> dict:
         if isinstance(doc, dict):
             return doc
     return {}
+
+
+def refresh_error() -> dict | None:
+    """The launcher's last failed refresh of the local copy ({'build', 'error', 'utc'}), if one is recorded."""
+    with contextlib.suppress(OSError, ValueError):
+        doc = json.loads((machine_dir() / COPY_ERROR).read_text(encoding="utf-8"))
+        if isinstance(doc, dict):
+            return doc
+    return None
 
 
 def enabled() -> bool:

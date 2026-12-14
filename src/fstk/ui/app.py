@@ -132,10 +132,16 @@ def restart_command() -> list[str]:
     when the app runs from a local copy (the launcher refreshes it from the app folder first) or the local-copy
     setting is on (CP208, Mac 2026-12-12: the setting was on from 11:21, but every restart started the app from the
     share again, so the share dropping out still broke it; the launcher makes the copy and starts that)."""
-    from fstk.install.localcopy import enabled, launcher, source_root
+    from fstk.install.localcopy import enabled, launcher, readable, source_root
 
+    # the app folder's own launcher when it can be read, so a fix to the launcher applies at the next restart (Mac
+    # 2026-12-13: the copy's own launcher could not refresh the copy, and it was the one that kept being used)
+    source = source_root()
+    with contextlib.suppress(OSError):
+        if source is not None and readable(source) and (source / "tools" / "fstk_launch.py").is_file():
+            return [sys.executable, str(source / "tools" / "fstk_launch.py")]
     try:
-        through_launcher = (source_root() is not None or enabled()) and launcher().is_file()
+        through_launcher = (source is not None or enabled()) and launcher().is_file()
     except OSError:                                          # the app folder cannot be read just now
         through_launcher = False
     if through_launcher:
@@ -1394,6 +1400,9 @@ class MainWindow(QMainWindow):
         if seen != (stamp, now.key):
             LOG.info("the app's files are changing (%s); waiting for them to settle", now.text())
             return False
+        failed = self._local_copy_failed(now)
+        if failed:
+            return False
         self.code_watch.stop()
         newer = f"A newer version ({now.label()})" if now.key != RUNNING.key else "A newer version"
         LOG.info("the app's folder now holds %s (this window runs %s)", now.text(), RUNNING.text())
@@ -1408,6 +1417,28 @@ class MainWindow(QMainWindow):
         if self.services.app_prefs().get("restart_when_idle"):
             self.restart_when_idle()
         return True
+
+    def _local_copy_failed(self, now) -> str | None:
+        """The launcher could not refresh the local copy to ``now``: a restart would start the old copy again and the
+        app would restart every few minutes (Mac 2026-12-13, 80 minutes). Say so once and do not restart for it."""
+        from fstk.build import RUNNING, Build
+        from fstk.install.localcopy import refresh_error, source_root
+
+        if source_root() is None:
+            return None
+        err = refresh_error()
+        failed_build = Build.from_dict(err.get("build")) if err else None
+        if failed_build is None or failed_build.key != now.key:
+            return None
+        why = str(err.get("error") or "unknown reason")
+        if getattr(self, "_copy_failed_said", None) != now.key:
+            self._copy_failed_said = now.key
+            LOG.warning("not restarting for %s: the copy on this machine could not be updated (%s)", now.text(), why)
+            self.set_banner(f"{now.label()} is in the app's folder, but the copy of the app on this machine could not "
+                            f"be updated ({why}). This window keeps running {RUNNING.label()}. Turn the local copy "
+                            "off and on in Settings › General, or start the app through its launcher, to try again.",
+                            "warn", kind="app")
+        return why
 
     def restart_when_idle(self) -> None:
         """Restart at the end of the step running now (owner 2026-12-01: not at the end of the whole intake or

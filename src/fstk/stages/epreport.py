@@ -39,6 +39,37 @@ def _fixes(path: Path | None) -> list[dict]:
     return out
 
 
+def capture_rows(ctx, m) -> list[dict]:
+    """The captures' signal-to-noise and RF dropouts (``quality.sidecar``), and whether the master's render corrected
+    the dropouts. Never fatal: a capture folder that is gone leaves the cached figures or none."""
+    import math
+
+    from fstk.quality import sidecar
+
+    from .stack import _capture_paths
+
+    try:
+        paths = _capture_paths(ctx, m)
+    except Exception:                                  # captures moved or freed: the cache may still have them
+        paths = {}
+    sidecars = {label: p.with_name(p.name + ".json") for label, p in paths.items()}
+    for label in m.capture_labels:
+        sidecars.setdefault(label, Path("missing") / f"{label}.tbc.json")
+    try:
+        summaries = sidecar.collect(sidecars, ctx.root("reports"))
+    except Exception as exc:                          # an unreadable sidecar is reported, never fatal here
+        return [{"area": "Source chain", "check": "capture signal-to-noise (ld-decode, VITS lines)", "status": "NOTE",
+                 "detail": f"not read: {exc}"}]
+    applied = m.get("stack.dropout_correction")
+    corrected = None if applied is None else applied != "off"
+    if corrected is None and m.artifact("stack_master"):
+        corrected = False                             # rendered before CP216: there was no correction then
+    stack, best = m.get("stack.stack_sigma"), m.get("stack.best_single_sigma")
+    gain = (20 * math.log10(best / stack) if isinstance(stack, int | float) and isinstance(best, int | float)
+            and stack > 0 and best > 0 else None)
+    return sidecar.rows(summaries, labels=list(m.capture_labels), corrected=corrected, stack_gain_db=gain)
+
+
 @register
 class EpisodeReport(Stage):
     id = "episode-report"
@@ -92,11 +123,14 @@ class EpisodeReport(Stage):
             tags.append({"area": "Source chain", "check": "stack master is lossless (single lossy generation)",
                          "value": codec, "expected": "/".join(LOSSLESS_MASTER_CODECS),
                          "status": "PASS" if codec in LOSSLESS_MASTER_CODECS else "FLAG"})
+        ctx.report(0.1, "reading the captures' ld-decode measurements")
+        source_rows = [copies.report_row(m, copies.read_report(ctx.root("reports") / "copy-ranking.json"))]
+        source_rows += capture_rows(ctx, m)
+        efm = report.efm_row(_load(ctx.root("reports") / "efm-selection.json"))
         rep = report.build(str(ctx.episode), m.title or "", video=video, audio=audio, qc=qc,
                            fixes=_fixes(art("quality_fixes")), duration_s=duration, frames=frames, tags=tags,
                            operator_fixes=(_load(art("manualfix_report")) or {}).get("fixes", []),
-                           source_rows=[copies.report_row(m, copies.read_report(ctx.root("reports")
-                                                                                 / "copy-ranking.json"))])
+                           source_rows=source_rows, extra_rows=[efm] if efm else [])
         rep["delivered_tags"] = tags
         ctx.report(0.3, "contact sheet of the worst moments")
         n = contact.contact_sheet(ctx.tool("ffmpeg"), Path(d["deliverable"]), rep["moments"], Path(d["png"]))

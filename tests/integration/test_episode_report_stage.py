@@ -49,3 +49,43 @@ def test_report_and_contact_sheet(tmp_path):
     assert all(t["status"] == "PASS" for t in rep["delivered_tags"])
     sheet = prof.root("reports", EP) / got.artifact("episode_contact_sheet")["name"]
     assert sheet.is_file() and sheet.stat().st_size > 1000
+
+
+def test_a_single_capture_report_gives_its_signal_to_noise_and_its_rf_dropouts(tmp_path):
+    """CP217 (S04E04): the capture's own SNR is the master's; ld-decode's RF dropouts decide the dropout flag."""
+    dl = tmp_path / "dl"
+    folder = dl / "DS9-S01E20-LaserDisc-Copies"
+    folder.mkdir(parents=True)
+    (folder / "DS9-S01E20-x-L1.tbc").write_bytes(b"tbc")
+    (folder / "DS9-S01E20-x-L1.tbc.json").write_text(json.dumps({
+        "videoParameters": {"system": "NTSC", "activeVideoStart": 134, "activeVideoEnd": 894},
+        "fields": [{"vitsMetrics": {"wSNR": 36.3, "bPSNR": 38.9},
+                    "dropOuts": {"startx": [300], "endx": [340], "fieldLine": [100]}}]}))
+    prof = Profile.from_dict({"schema": SCHEMA, "machine": "T", "os": "linux", "data_root": str(tmp_path / "d"),
+                              "media_root": str(tmp_path / "m"), "sources": {"downloads_root": str(dl)},
+                              "limits": {"min_free_gb": 0.001}})
+    vdir = prof.root("out", EP)
+    vdir.mkdir(parents=True)
+    video = vdir / "ep.mkv"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=24:duration=4",
+                    "-c:v", "libx264", str(video)], check=True)
+    m = Manifest.new(EP, title="t")
+    m.set_sources({"captures": [{"label": "L1", "files": {}}]})
+    m.set("video.frames", 96, by="t")
+    m.set("video.duration_s", 4.0, by="t")
+    m.set("deliverable.key", "final", by="t")
+    m.set("stack.dropout_correction", "interpolate (Orc)", by="t")
+    m.set_artifact("final", root="out", name=video.name)
+    ws = EpisodeWorkspace(prof, EP)
+    ws.store.create(m, by="t", reason="setup")
+    plan = {"schema": PLAN_SCHEMA, "episode": str(EP), "job": "r2",
+            "steps": [{"id": "r", "stage": "episode-report", "after": [], "params": {}}]}
+    st = Engine(prof, plan, actor="op", tool_overrides={"ffmpeg": FFmpeg("ffmpeg", "ffprobe")}).run()["steps"]["r"]
+    assert st["status"] == "passed", st
+    got = ws.store.load()
+    rep = json.loads((prof.root("reports", EP) / got.artifact("episode_quality_report")["name"]).read_text())
+    rows = {r["check"]: r for r in rep["rows"]}
+    assert rows["capture signal-to-noise (ld-decode, VITS lines)"]["detail"].startswith("L1: white 36.3 dB")
+    rf = rows["RF dropouts (ld-decode's flags)"]
+    assert rf["status"] == "PASS" and rf["detail"].startswith("1 in the picture") and "corrected by Orc" in rf["detail"]
+    assert (prof.root("reports", EP) / "capture-sidecars.json").is_file()

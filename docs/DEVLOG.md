@@ -4350,3 +4350,31 @@ project is TBC source → frame map → video sink, so ld-decode's 2,211 RF drop
 - Tests: `test_stack_stages` +4.
 - **Rerun owed:** S04E04 (and S04E15): a new delivery renders the master again with the correction (about 20-40 min,
   the old 37 GB master kept beside it) and every later step runs again.
+
+
+## CP217 — Quality report: capture SNR, RF dropouts, and honest dropout/cross-colour/click figures (2026-12-14)
+
+Owner: add capture SNR to the quality report; make the dropout, cross-colour and click figures honest.
+
+- `quality/sidecar.py`: per capture, from ld-decode's `.tbc.json`: white SNR and black PSNR (median, p10, p90) and
+  RF dropouts (all, and in the picture: active samples and field lines, NTSC 20-259 / PAL 22-308 when the sidecar
+  does not say). Kept in `reports/capture-sidecars.json`, read again only when a sidecar changes; kept when the
+  download folder is freed. stack-render reads them while the captures are certainly there (CP216 commit);
+  episode-report reads or reuses them.
+- Episode report rows:
+  - "capture signal-to-noise (ld-decode, VITS lines)": per copy; one copy: "this is the master's"; a stack: Orc's
+    stack/best-single estimate in dB and the resulting white SNR.
+  - "RF dropouts (ld-decode's flags)": one copy: PASS when Orc corrected them, FLAG when not; a stack: filled by
+    the stack, and whether the pixels no copy had clean were corrected.
+  - fstk's own detector is now "one-frame defects (fstk's detector, finished frames)", always a NOTE, worded for
+    what it finds (dropouts, film dirt, sparkle, some motion). It no longer makes every episode REVIEW.
+  - Cross-colour: new `measure.cross_colour` gives the excess of colour activity at luma detail over flat areas
+    (codes), which does not move with colour noise; the ratio is kept beside it with that caveat.
+  - Clicks: "N sudden jumps found by the click detector (…drum hits and consonants included)"; defects left
+    counted separately (FLAG only for those).
+  - New "digital sound errors on the disc (EFM decode)": C2 uncorrectable, muted samples, missing sections of the
+    capture in use (from efm-selection.json).
+- S04E04's sidecar through the module: 36.3 dB white (35.3-37.3), 38.9 dB black, 3,157 RF dropouts, 2,211 in the
+  picture, longest 84 samples (matches FINDING-SINGLE-CAPTURE-S04E04).
+- Tests: `test_capture_sidecar` (2), `test_quality_report` +2 (one updated for the click wording),
+  `test_quality_measure` +1, `test_episode_report_stage` +1. Full suite 1298 passed, 1 skipped.

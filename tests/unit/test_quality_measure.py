@@ -90,3 +90,23 @@ def test_geometry_crop_and_lock():
     rows = check_colour_tags({"color_primaries": "smpte170m", "color_transfer": "smpte170m",
                               "color_space": "bt709", "color_range": "tv"})
     assert [r["status"] for r in rows] == ["PASS", "PASS", "FAIL", "PASS"]
+
+
+def test_cross_colour_excess_does_not_move_with_colour_noise():
+    """CP217: the ratio falls when colour noise rises (S04E04, one capture: 1.16 against 1.24-1.36 for stacks); the
+    excess over flat areas stays with what luma detail adds to the colour."""
+    from fstk.quality.measure import cross_colour
+
+    yy, xx = np.mgrid[0:96, 0:128]
+    y = np.where(xx < 64, 100.0, 100.0 + 40 * ((xx // 2) % 2)).astype(np.float32)   # flat left, fine stripes right
+    leak = np.where(xx < 64, 0.0, 6 * ((xx // 2) % 2 * 2 - 1)).astype(np.float32)
+
+    def planes(noise):
+        r = np.random.default_rng(1)
+        u = (128 + leak[:, ::2] + r.normal(0, noise, (96, 64))).astype(np.float32)
+        v = (128 + r.normal(0, noise, (96, 64))).astype(np.float32)
+        return Planes(y, u, v)
+
+    quiet, noisy = cross_colour(planes(1.0)), cross_colour(planes(2.0))
+    assert noisy["ratio"] < quiet["ratio"]
+    assert abs(noisy["excess"] - quiet["excess"]) < 0.25 * quiet["excess"]

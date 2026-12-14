@@ -120,7 +120,18 @@ def checker_energy(a: np.ndarray, block: int = 16) -> float:
 
 
 def cross_colour_ratio(p: Planes) -> float | None:
-    """Chroma activity where luma has fine detail vs where it is flat; >> 1 means luma detail leaks into colour."""
+    """Chroma activity where luma has fine detail vs where it is flat; >> 1 means luma detail leaks into colour.
+
+    The flat-area activity is mostly colour noise, so the ratio falls when the noise rises (a single capture reads
+    lower than a stack) and rises when the noise is cleaned: use ``cross_colour`` for a figure that does not."""
+    out = cross_colour(p)
+    return None if out is None else out["ratio"]
+
+
+def cross_colour(p: Planes) -> dict[str, float] | None:
+    """Chroma activity where luma has fine detail, as a ratio to flat areas (``ratio``) and as the excess over flat
+    areas in 8-bit codes (``excess``, CP217): the colour noise is in both areas alike, so the excess is what luma
+    detail adds to the colour (cross-colour, and real colour edges), whatever the noise."""
     mask = flat_mask(p.y)
     detail = ~mask
     detail[:4, :] = detail[-4:, :] = False
@@ -129,8 +140,8 @@ def cross_colour_ratio(p: Planes) -> float | None:
         return None
     u, v = upsample_chroma(p)
     act = np.abs(_residual(u)) + np.abs(_residual(v))
-    base = max(float(act[mask].mean()), 1e-3)
-    return float(act[detail].mean() / base)
+    flat, busy = float(act[mask].mean()), float(act[detail].mean())
+    return {"ratio": busy / max(flat, 1e-3), "excess": busy - flat}
 
 
 # ------------------------------------------------------------------------------ dropouts

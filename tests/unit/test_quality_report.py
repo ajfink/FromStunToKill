@@ -58,9 +58,43 @@ def test_audio_row_counts_everything_left_and_reads_the_loudness_it_was_given():
           "left_long_gaps": 2, "left_other": 0, "left_as_captured": [{"time_s": 1.0}] * 300,
           "loudness": {"integrated_lufs": -24.5, "lra_lu": 11.7, "true_peak_dbfs": -2.2}}
     rows = {r["check"]: r for r in _audio_rows({"ld": ld})}
-    clicks = rows["LD clicks/gaps"]
-    assert clicks["status"] == "FLAG" and "213962 left as captured (213960 look like programme material, 2 gaps" \
+    clicks = rows["LD clicks/gaps (sudden jumps in the waveform)"]
+    assert clicks["status"] == "FLAG" and "213,960 left as programme material; defects left: 2 gaps" \
         in clicks["detail"]
+    assert clicks["detail"].startswith("219,211 sudden jumps found by the click detector")   # CP217: what it counts
     assert rows["loudness (R128, not normalised)"]["detail"] == "-24.5 LUFS, LRA 11.7 LU, true peak -2.2 dBTP"
     ld.update(left_count=5, left_programme_material=5, left_long_gaps=0)
-    assert {r["check"]: r for r in _audio_rows({"ld": ld})}["LD clicks/gaps"]["status"] == "PASS"
+    assert {r["check"]: r for r in _audio_rows({"ld": ld})}[
+        "LD clicks/gaps (sudden jumps in the waveform)"]["status"] == "PASS"
+
+
+def test_fstks_one_frame_detector_is_a_note_and_rf_dropouts_decide_the_flag():
+    """S04E04 (CP217): "254758 found, 225341 left" was fstk's frame-to-frame detector (stacked episodes find as
+    many), flagged as dropouts; ld-decode's RF dropouts (2,211 in the picture) had no line at all."""
+    from fstk.quality import sidecar
+
+    video = {"dropouts": {"found": 254758, "concealed": 26227, "residual_count": 225341, "residual": []}}
+    row = next(r for r in report._video_rows(video) if r["area"] == "Dropouts")
+    assert row["status"] == "NOTE" and "one-frame defects" in row["check"] and "film dirt" in row["detail"]
+    one = {"L1": {"label": "L1", "white_snr_db": {"median": 36.3, "p10": 35.3, "p90": 37.3},
+                  "black_psnr_db": {"median": 38.9, "p10": 38.0, "p90": 39.7},
+                  "dropouts": {"count": 3157, "samples": 40862, "in_picture": 2211, "in_picture_samples": 27791,
+                               "fields_with": 3054, "longest_samples": 83}}}
+    snr, rf = sidecar.rows(one, labels=["L1"], corrected=False, stack_gain_db=None)
+    assert "white 36.3 dB (35.3-37.3), black 38.9 dB" in snr["detail"] and "master's signal-to-noise" in snr["detail"]
+    assert rf["status"] == "FLAG" and rf["detail"].startswith("2,211 in the picture (3,157 in all")
+    assert sidecar.rows(one, labels=["L1"], corrected=True, stack_gain_db=None)[1]["status"] == "PASS"
+    two = {**one, "P1": {**one["L1"], "label": "P1", "white_snr_db": {"median": 41.6, "p10": 40.6, "p90": 42.5}}}
+    snr, rf = sidecar.rows(two, labels=["P1", "L1"], corrected=False, stack_gain_db=4.4)
+    assert "stack 4.4 dB cleaner than the best copy alone (about 46.0 dB white)" in snr["detail"]
+    assert rf["status"] == "PASS" and "filled from the other copies" in rf["detail"]
+
+
+def test_cross_colour_is_reported_as_an_excess_and_the_disc_sound_errors_get_a_row():
+    rows = report._video_rows({"cross_colour_ratio": 1.164, "cross_colour_excess": 0.81})
+    assert rows[0]["detail"].startswith("0.81 codes above flat areas (ratio 1.164")
+    sel = {"capture": "L1", "comparison": [{"capture": "L1", "assessment": "POOR", "c2_uncorrectable": 175,
+                                            "muted_samples": 2076, "missing_sections": 1}]}
+    row = report.efm_row(sel)
+    assert row["status"] == "NOTE" and "175 uncorrectable C2 frames, 2,076 samples muted" in row["detail"]
+    assert "the only copy" in row["detail"] and report.efm_row(None) is None

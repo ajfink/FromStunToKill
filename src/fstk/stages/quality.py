@@ -197,7 +197,7 @@ class VideoQuality(Stage):
         frames = int(info["frames"])
         want = set(sample_indices(frames)) | set(sample_indices(frames, GEOMETRY_SAMPLE_COUNT))
         samples_y: dict[int, np.ndarray] = {}
-        metrics = {"grain": [], "chroma": [], "cross": []}
+        metrics = {"grain": [], "chroma": [], "cross": [], "cross_excess": []}
         found = 0
         flagged_frames: list[dict] = []
         fixes: list[conceal.Fix] = []
@@ -210,6 +210,7 @@ class VideoQuality(Stage):
         if saved is not None:
             resume_at = saved["next"]
             samples_y, metrics, found = saved["samples_y"], saved["metrics"], saved["found"]
+            metrics.setdefault("cross_excess", [])           # a scan saved before CP217
             flagged_frames, fixes, residual = saved["flagged"], saved["fixes"], saved["residual"]
             ctx.resume_from(resume_at / max(frames, 1) * 0.8,
                             f"continuing the scan at frame {resume_at}/{frames} (frames before it were scanned by "
@@ -273,8 +274,10 @@ class VideoQuality(Stage):
             if i in want:
                 samples_y[i] = p.y.copy()
             if i % METRIC_STRIDE == 0:
+                cross = measure.cross_colour(p)
                 for key, v in (("grain", measure.grain_power(p.y)), ("chroma", measure.chroma_noise(p)),
-                               ("cross", measure.cross_colour_ratio(p))):
+                               ("cross", None if cross is None else cross["ratio"]),
+                               ("cross_excess", None if cross is None else cross["excess"])):
                     if v is not None:
                         metrics[key].append(v)
             pending.append((i, p.y))
@@ -337,7 +340,9 @@ class VideoQuality(Stage):
                         "levels": {"ld": ld_levels, "clipping": measure.clipping_findings(ld_levels)},
                         "grain": _summ(metrics["grain"], ("std", "fine_over_coarse")),
                         "chroma": _summ(metrics["chroma"], ("cb_std", "cr_std", "dot_crawl_luma", "dot_crawl_chroma")),
-                        "cross_colour_ratio": round(float(median(metrics["cross"])), 3) if metrics["cross"] else None}
+                        "cross_colour_ratio": round(float(median(metrics["cross"])), 3) if metrics["cross"] else None,
+                        "cross_colour_excess": (round(float(median(metrics["cross_excess"])), 3)
+                                                if metrics.get("cross_excess") else None)}
 
         # ---- DVD as a measuring reference (levels, active area): never a pixel source
         dvd_luma, dvd_sar = {}, None

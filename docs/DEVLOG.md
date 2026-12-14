@@ -9,7 +9,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 # Current plan (living — read first, update at every checkpoint)
 
 **HEAD:** CP219 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
-branch `fromstuntokill-app`) is at CP215 (9e4da02); CP216–CP219 are not pushed (push only when the owner says so).
+branch `fromstuntokill-app`) is at CP219 (84cbfe2, pushed 2026-12-14 on the owner's word) plus this plan update; push
+only when the owner says so.
 **Updated:** 2026-12-14 by Claude (session 01MFvbB3).
 
 ## In progress / open
@@ -21,13 +22,12 @@ branch `fromstuntokill-app`) is at CP215 (9e4da02); CP216–CP219 are not pushed
 | O3 | Replace fstk's static-area chroma filter with MVTools chroma Degrain + a DVD-free rule | owner decision | waiting for O2 | Owner decides from O2's numbers and stills. |
 | O4 | S04E03: re-add after the "removed from list" mix-up (CP218) | owner (Legion) | waiting to run | Restart the app; remove any stray S04E04 intake from the Queue tab; Choose episode → S04E03 ("removed") → Begin download. |
 | O5 | Mac: one-time manual step after CP211 | owner (Mac) | open | Start once with `FromStunToKill.command` on the share, or delete `~/Library/Application Support/FromStunToKill/app.new` and `app.old`. |
-| O6 | Push CP216–CP219 to GitHub | owner decision | waiting | `cd /home/claude/fstk-push && git fetch -q <dev repo> main:refs/remotes/w/main && git push origin w/main:refs/heads/fromstuntokill-app` (or from W:). |
 | O7 | Check other S04-era sidecars: two S04 L1 captures read about 2 dB below earlier L captures | unassigned | idea | Score the S04 items' sidecars (`fstk.workspace.copies.score_sidecar`) when they are downloaded. |
 | O8 | Speeding up video-quality option 2 (merge nearby repair spots) | unassigned | open since 2026-11-24 | See project doc OPEN-DECISIONS. |
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
 
 ## Done recently (newest first; details in the CP entries)
-- CP219 chroma test without a DVD · CP218 removed episodes added back, never the shown one started · CP217 capture
+- CP216–CP219 pushed to GitHub (2026-12-14) · CP219 chroma test without a DVD · CP218 removed episodes added back, never the shown one started · CP217 capture
   SNR, RF dropouts and honest figures in the quality report · CP216 Orc dropout correction (single captures, other
   discs; setting for stacks) · CP213–CP215 download/transfer speeds and time estimates · CP212 opening packs
   S03E07/E11/E12 · CP211 local copy refresh, no restart loop · CP210 stack pair counts, A/V reference faults ·

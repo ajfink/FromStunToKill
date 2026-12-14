@@ -1898,6 +1898,7 @@ class Services:
         runner = QueueRunner(self.queue_store(), planner=self.queue_plan, engine_factory=factory,
                              timings=self.timings())
         runner.media_gate = self.media_coming       # a taken-over episode waits for its media to come over
+        runner.bytes_hints = self.bytes_hints
         return runner
 
     @staticmethod
@@ -2411,6 +2412,52 @@ class Services:
 
         return Timings(self.profile.data_root / "timings.json")
 
+    def progress_tracker(self, plan: dict):
+        """A progress view of ``plan`` with this machine's timings and the bytes its downloads will move."""
+        from fstk.workflow.progress import ProgressTracker
+
+        tracker = ProgressTracker(plan, timings=self.timings())
+        with contextlib.suppress(Exception):               # an estimate, never a reason not to show progress
+            tracker.bytes_hint = self.bytes_hints(plan)
+        return tracker
+
+    def bytes_hints(self, plan: dict) -> dict[str, int]:
+        """{step id: bytes} for the plan's downloads: what the Archive item's chosen files still need here."""
+        steps = [s["id"] for s in plan.get("steps") or [] if s.get("stage") == "archive-download"]
+        if not steps:
+            return {}
+        left = self.download_left(plan["episode"])
+        return {} if left is None else {sid: left for sid in steps}
+
+    def download_left(self, episode: str | EpisodeId) -> int | None:
+        """Bytes the episode's download still has to fetch: the catalog's download size less what its capture folder
+        already holds. None when it cannot tell (no catalog entry, a local-source episode)."""
+        ep = EpisodeId.parse(str(episode))
+        sources = self.workspace(ep).store.load().doc["sources"]
+        if not sources.get("archive_item"):
+            return None
+        entry = next((e for e in self.catalog().entries if e.identifier == sources["archive_item"]), None)
+        if entry is None or not entry.selected_bytes:
+            return None
+        folder = self.profile.episode_downloads(ep, sources)
+        have = sum(p.stat().st_size for p in folder.iterdir() if p.is_file()) if folder.is_dir() else 0
+        return max(0, int(entry.selected_bytes) - have)
+
+    def download_estimate(self, episode: str | EpisodeId) -> str:
+        """How long the episode's download would take here: "about 2 h 20 min at this machine's usual 50 MB/s",
+        "no estimate yet" (never downloaded here), "" (nothing to download, or it cannot tell)."""
+        from fstk.core.rate import ARCHIVE, at_usual
+
+        left = self.download_left(episode)
+        return at_usual(left, self.timings().usual_rate(ARCHIVE)) if left else ""
+
+    def usual_rates(self) -> dict[str, float]:
+        """This machine's usual speed per route (bytes/s), measured ones only."""
+        from fstk.core.rate import ROUTES
+
+        t = self.timings()
+        return {r: v for r in ROUTES if (v := t.usual_rate(r))}
+
     # ---------------------------------------------------------------- start-up
     #: lock files the app takes while it works; each names the process that holds it
     LOCK_NAMES = (".job.lock", ".episode-run.lock", ".manifest.lock", "queue-runner.lock")
@@ -2451,7 +2498,7 @@ class Services:
         try:
             machines.publish(tree.devices, device=tree.device, machine=self.profile.machine, os_name=self.profile.os,
                              running=running, queued=queued, medians=medians, awaiting=self.awaiting_here(),
-                             volumes=list(self.profile.volumes))
+                             volumes=list(self.profile.volumes), rates=self.usual_rates())
         except OSError:
             return False
         return True

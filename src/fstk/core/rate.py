@@ -147,3 +147,30 @@ def line(est: RateEstimator, *, left: bool = True) -> str:
         if left and (r := est.shown_remaining()) is not None:
             parts.append(f"{about(r)} left")
     return " · ".join(p for p in parts if p)
+
+
+# ------------------------------------------------------------------ usual speeds (history)
+#: the ways bytes move, each with its own usual speed per machine (owner 2026-12-14, ETA plan part 3)
+ARCHIVE, TO_SHARE, FROM_SHARE, DIRECT = "archive", "to-share", "from-share", "direct"
+ROUTES = {ARCHIVE: "download from the Internet Archive", TO_SHARE: "send into the shared folder",
+          FROM_SHARE: "bring over from the shared folder", DIRECT: "fetch directly over the network"}
+
+
+def worth_keeping(moved: int, seconds: float) -> bool:
+    """A run says something about a machine's usual speed only with a basis (as for a time left)."""
+    return moved >= MIN_BYTES and seconds >= MIN_MOVING_S
+
+
+def time_for(nbytes: int | float | None, rate: float | None) -> float | None:
+    """Seconds to move ``nbytes`` at ``rate`` bytes/s; None without both."""
+    if not nbytes or not rate or rate <= 0:
+        return None
+    return float(nbytes) / rate
+
+
+def at_usual(nbytes: int | float | None, rate: float | None, *, who: str = "this machine's") -> str:
+    """'about 2 h 20 min at this machine's usual 50 MB/s', or 'no estimate yet' without a measured speed."""
+    t = time_for(nbytes, rate)
+    if t is None:
+        return "no estimate yet" if nbytes else ""
+    return f"{about(t)} at {who} usual {speed(rate)}"

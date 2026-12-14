@@ -477,6 +477,8 @@ class QueueRunner:
         #: episode → why its items may not start yet ('' = they may): a taken-over episode whose media are still
         #: coming over from another machine waits for them rather than planning an Archive download of them
         self.media_gate: Callable[[str], str] | None = None
+        #: plan → {step id: bytes it will move}, for the estimate of a download not yet started (owner 2026-12-14)
+        self.bytes_hints: Callable[[dict], dict[str, int]] | None = None
         self._gate_seen: dict[str, tuple[float, str]] = {}
         self.gate_ttl = 10.0
         self.stall_after = STARTUP_STALL_S
@@ -812,6 +814,9 @@ class QueueRunner:
             plan = load_plan(it.plan)
             it.job = plan["job"]
             tracker = ProgressTracker(plan, self.timings) if self.timings is not None else ProgressTracker(plan)
+            if self.bytes_hints is not None:
+                with contextlib.suppress(Exception):             # an estimate, never a reason to stop
+                    tracker.bytes_hint = dict(self.bytes_hints(plan))
             self.trackers[it.id] = tracker
 
             def events(ev: dict, _it=it, _tr=tracker) -> None:

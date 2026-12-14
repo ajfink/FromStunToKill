@@ -118,17 +118,41 @@ def _duration(st: Mapping[str, Any]) -> float | None:
 
 
 class Timings:
-    """Recorded durations per stage (seconds), kept in one small JSON file; the median is the weight."""
+    """Recorded durations per stage (seconds), kept in one small JSON file; the median is the weight. Beside them,
+    the speeds bytes moved at per route (``fstk.core.rate.ROUTES``; bytes/s): a machine's usual speed, for estimates
+    of downloads and transfers not yet started (owner 2026-12-14)."""
 
     def __init__(self, path: Path | None):
         self.path = Path(path) if path else None
         self.data: dict[str, list[float]] = {}
+        self.rates: dict[str, list[float]] = {}
+        self._load()
+
+    def _load(self) -> None:
         if self.path and self.path.is_file():
             try:
                 raw = json.loads(self.path.read_text(encoding="utf-8"))
                 self.data = {k: [float(x) for x in v] for k, v in raw.get("stages", {}).items()}
+                self.rates = {k: [float(x) for x in v] for k, v in (raw.get("rates") or {}).items()}
             except (OSError, ValueError, TypeError, AttributeError):
-                self.data = {}
+                self.data, self.rates = {}, {}
+
+    def usual_rate(self, route: str) -> float | None:
+        """This machine's usual speed for ``route`` (median bytes/s of its recent runs), or None: never measured."""
+        vals = self.rates.get(route)
+        return statistics.median(vals) if vals else None
+
+    def record_rate(self, route: str, moved: int, seconds: float) -> None:
+        """One run's speed: ``moved`` bytes in ``seconds`` of moving (waits and checks not counted)."""
+        from fstk.core.rate import worth_keeping
+
+        if not worth_keeping(moved, seconds):
+            return
+        self._load()                              # another window or the queue may have written since
+        vals = self.rates.setdefault(route, [])
+        vals.append(round(moved / seconds, 1))
+        del vals[:-KEEP_SAMPLES]
+        self._save()
 
     def median(self, stage: str) -> float | None:
         vals = self.data.get(stage)
@@ -143,6 +167,7 @@ class Timings:
     def record(self, stage: str, seconds: float) -> None:
         if seconds < 1.0:
             return                              # reused/instant steps say nothing about how long work takes
+        self._load()                              # keep what another window or the queue wrote since
         vals = self.data.setdefault(stage, [])
         vals.append(round(float(seconds), 1))
         del vals[:-KEEP_SAMPLES]
@@ -154,13 +179,17 @@ class Timings:
         try:
             from fstk.core.fsio import atomic_write_json
 
-            atomic_write_json(self.path, {"schema": "fstk-timings-v1", "stages": self.data})
+            atomic_write_json(self.path, {"schema": "fstk-timings-v1", "stages": self.data, "rates": self.rates})
         except OSError:
             pass                                 # timings are a convenience; never fail a run over them
 
 
 def is_space_block(status: str, detail: str) -> bool:
     return status == "blocked" and "SPACE FAIL" in detail
+
+
+#: stages whose work is moving bytes, and the route of their speed history
+ROUTE_OF_STAGE = {"archive-download": "archive"}
 
 
 @dataclass
@@ -247,6 +276,8 @@ class ProgressTracker:
     timings: Timings = field(default_factory=lambda: Timings(None))
     clock: Callable[[], float] = time.monotonic
     note: str = ""                               # what the run is doing between steps (e.g. resume checks)
+    #: bytes a step not yet started will move (step id → bytes): its estimate is these at the machine's usual speed
+    bytes_hint: dict[str, int] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.steps: dict[str, StepProgress] = {}
@@ -338,6 +369,8 @@ class ProgressTracker:
         elif kind in ("step-passed", "review-satisfied"):
             if kind == "step-passed" and step.started is not None:
                 self.timings.record(step.stage, now - step.started)
+            if kind == "step-passed" and step.rate is not None and ROUTE_OF_STAGE.get(step.stage):
+                self.timings.record_rate(ROUTE_OF_STAGE[step.stage], step.rate.moved, step.rate.moving_s)
             step.status, step.fraction, step.finished = "passed", 1.0, now
             if kind == "step-passed":
                 step.detail = str(event.get("detail") or "")
@@ -404,6 +437,17 @@ class ProgressTracker:
             return None
         return elapsed * (1.0 - step.fraction) / gained
 
+    def usual_time(self, sid: str) -> float | None:
+        """A step that moves bytes and has not started: its bytes at this machine's usual speed for that route."""
+        from fstk.core.rate import time_for
+
+        route = ROUTE_OF_STAGE.get(self.steps[sid].stage)
+        if not route or sid not in self.bytes_hint:
+            return None
+        if self.bytes_hint[sid] <= 0:
+            return 0.0
+        return time_for(self.bytes_hint[sid], self.timings.usual_rate(route))
+
     def step_eta(self, sid: str) -> float | None:
         return self._eta_step(self.steps[sid], self.clock())
 
@@ -462,6 +506,9 @@ class ProgressTracker:
             own = self._eta_step(s, now)
             if own is not None:
                 remaining += own
+                continue
+            if s.status != RUNNING and (by_rate := self.usual_time(s.id)) is not None:
+                remaining += by_rate                   # bytes to move at this machine's usual speed
                 continue
             median = self.timings.median(s.stage)
             if median is None:

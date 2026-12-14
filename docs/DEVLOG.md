@@ -4306,3 +4306,24 @@ Owner: ETA plan part 2 of 3, transfers.
   close warning show it ("sending master.mkv for another machine (… · 52 MB/s · about 40 min left)").
 - `media_clock()` in app.py is the clock (replaced in tests).
 - Tests: `test_ui` +1 (banner and Machines row agree), `test_direct_transfer` (the server's line).
+
+
+## CP215 — Usual speeds: estimates for downloads and transfers not yet started (2026-12-14)
+
+Owner: ETA plan part 3 of 3, history-based estimates.
+
+- `timings.json` keeps, beside the stage durations, each route's recent speeds (`rates`: archive download, send
+  into the shared folder, bring from it, direct over the network; the last 9 runs, the median is the usual speed).
+  A run counts only with a basis (64 MiB and 10 s of moving). Durations and speeds re-read the file before
+  writing, so a second window or the queue does not lose the other's figures.
+- Recorded when a download step passes (`ProgressTracker`) and when a hand-off copy finishes (`move_media`; its
+  route from how the files came: `transfer_route`). A copy read off a disk both machines reach is not recorded.
+- The overall estimate of a run whose download has not started: the bytes it still needs (catalog download size
+  less what the capture folder holds: `Services.download_left`, `bytes_hint`) at the usual speed, instead of the
+  median duration of earlier downloads of other sizes. No usual speed yet: no estimate, as before.
+- Picker: "Download size: 410.0 GiB · about 2 h 25 min at this machine's usual 50 MB/s" (or "no estimate yet").
+- Queue tab: a waiting intake says "download: about … at this machine's usual …" (read at most once a minute).
+- Each machine publishes its usual speeds with its status; the hand-off window has a "Moving the media would take"
+  column: directly (the receiver's direct speed) and through the shared folder (this machine's send plus the
+  receiver's bring), or "not measured yet".
+- Tests: `test_progress` +2, `test_rate` +2, `test_machines` +1, `test_intake_flow` +1.

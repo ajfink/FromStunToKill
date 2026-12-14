@@ -324,7 +324,7 @@ class EpisodePicker(QDialog):
                  f"Kind         : {e.kind}",
                  f"Captures     : {', '.join(e.capture_labels) or '—'}",
                  f"Raw EFM files: {'—' if e.raw_efm_count is None else e.raw_efm_count}",
-                 f"Download size: {(e.selected_bytes or 0) / 1024 ** 3:.1f} GiB",
+                 f"Download size: {(e.selected_bytes or 0) / 1024 ** 3:.1f} GiB{self.download_time(e)}",
                  f"Copies to use: {copies_line}", "",
                  f"On this machine: {st.state} — {st.detail}"]
         if st.downloads_dir:
@@ -412,6 +412,18 @@ class EpisodePicker(QDialog):
         self.accept()
 
     # ------------------------------------------------------------ copies (ADR 0021)
+    def download_time(self, e) -> str:
+        """' · about 2 h 20 min at this machine's usual 50 MB/s', or ' · no estimate yet' (never downloaded here)."""
+        from fstk.core.rate import ARCHIVE, at_usual
+
+        if not e.selected_bytes:
+            return ""
+        try:
+            rate = self.services.timings().usual_rate(ARCHIVE)
+        except Exception:                                  # an estimate, never a reason not to show the entry
+            return ""
+        return f" · {at_usual(e.selected_bytes, rate)}"
+
     def show_copies(self, e, st) -> str:
         """Set the copies box for the selected episode: a new one starts at the app's default; one already
         downloaded starts at its count, and only higher numbers can be picked. Returns the detail line."""

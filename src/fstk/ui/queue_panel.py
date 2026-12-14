@@ -90,6 +90,10 @@ class QueuePanel(QWidget):
         self.recheck_space = recheck_space      # () -> [{episode, kind, ok, text}]: the Refresh icon (None: no icon)
         self._space_short = False
         self.runner, self.store = runner, runner.store
+        #: episode → its download's length here ("about 2 h 20 min at this machine's usual 50 MB/s"; "" = none);
+        #: shown for a waiting intake (owner 2026-12-14). Set by the window; read at most once a minute per episode.
+        self.download_estimate = None
+        self._estimates: dict[str, tuple[float, str]] = {}
         self.current_episode, self.all_episodes = current_episode, episodes
         self.notify, self.sleep = notify, sleep
         self.bridge = QueueBridge()
@@ -226,6 +230,20 @@ class QueuePanel(QWidget):
         except FstkError:
             return None
 
+    def _download_text(self, episode: str) -> str:
+        if self.download_estimate is None:
+            return ""
+        import time
+
+        at, text = self._estimates.get(episode, (-1e9, ""))
+        if time.monotonic() - at > 60:
+            try:
+                text = self.download_estimate(episode) or ""
+            except Exception:                              # an estimate, never a reason not to show the queue
+                text = ""
+            self._estimates[episode] = (time.monotonic(), text)
+        return text
+
     def refresh(self) -> None:
         self.store.sync()                       # changes saved by another window
         keep = self._selected()
@@ -240,6 +258,8 @@ class QueuePanel(QWidget):
             if hold == "held":
                 now = ("waiting for the app to restart into a newer version (it restarts when the work running now "
                        "reaches the end of its step); starts after the restart, or use Start anyway")
+            elif it.kind == "intake" and it.status in (QUEUED, "held") and (est := self._download_text(it.episode)):
+                now = f"{now} · download: {est}" if now else f"download: {est}"
             elif hold == "last-step":
                 now = f"{now} · last step before the app restarts into a newer version (to keep going: Don't restart, at the top)"
             cells = [str(r + 1), it.episode, KIND_SHORT.get(it.kind, it.kind),

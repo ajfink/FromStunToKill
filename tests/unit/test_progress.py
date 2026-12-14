@@ -232,3 +232,47 @@ def test_reading_files_already_here_has_its_own_time_left():
         t.on_event({"kind": "progress", "step": "a", "fraction": 0.5, "bytes_done": read, "bytes_total": 80 * GIB,
                     "phase": "check"})
     assert t.transfer_line("a").startswith("checking files already here: about")
+
+
+def test_usual_speeds_are_kept_per_route_beside_the_timings(tmp_path):
+    """Owner 2026-12-14 (ETA plan part 3): each machine keeps its usual speed per route; a short or tiny run is no
+    basis; a second writer's figures are not lost."""
+    from fstk.core.rate import ARCHIVE, DIRECT, MB
+
+    p = tmp_path / "timings.json"
+    tm, other = Timings(p), Timings(p)
+    tm.record_rate(ARCHIVE, 600 * 50 * MB, 600)
+    tm.record_rate(ARCHIVE, 600 * 70 * MB, 600)
+    tm.record_rate(ARCHIVE, 10 * MB, 600)                  # too little moved
+    tm.record_rate(ARCHIVE, 1000 * MB, 5)                  # too short
+    other.record("encode-final", 300)                       # written by another window since it was read
+    other.record_rate(DIRECT, 600 * 110 * MB, 600)
+    again = Timings(p)
+    assert again.usual_rate(ARCHIVE) == 60 * MB and again.usual_rate(DIRECT) == 110 * MB
+    assert again.median("encode-final") == 300 and again.usual_rate("to-share") is None
+
+
+def test_a_download_not_yet_started_is_estimated_from_its_bytes_at_the_usual_speed(tmp_path):
+    """Instead of the median of earlier downloads (which differ in size), the bytes left at this machine's usual
+    speed; a finished download adds its own speed to the history."""
+    from fstk.core.rate import ARCHIVE, MB
+
+    clk = Clock()
+    tm = Timings(tmp_path / "t.json")
+    tm.record("archive-download", 99999)                    # a duration median that must not be used
+    tm.record_rate(ARCHIVE, 600 * 50 * MB, 600)
+    p = {"steps": [{"id": "dl", "stage": "archive-download"}]}
+    t = ProgressTracker(p, timings=tm, clock=clk)
+    t.bytes_hint = {"dl": 360_000 * MB}
+    assert t.snapshot().overall_eta == pytest.approx(7200)
+    t.bytes_hint = {"dl": 0}                                 # everything already here
+    assert t.snapshot().overall_eta == 0
+    t.on_event({"kind": "step-start", "step": "dl"})
+    done = 0
+    for _ in range(120):
+        clk.t += 1
+        done += 80 * MB
+        t.on_event({"kind": "progress", "step": "dl", "fraction": None, "bytes_done": done,
+                    "bytes_total": 20_000 * MB, "phase": "move"})
+    t.on_event({"kind": "step-passed", "step": "dl"})
+    assert Timings(tmp_path / "t.json").rates[ARCHIVE] == [50 * MB, 80 * MB]

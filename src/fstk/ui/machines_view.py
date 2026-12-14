@@ -220,24 +220,29 @@ def summary_line(statuses: list[MachineStatus]) -> str:
 class HandoffDialog(QDialog):
     """Pick the machine to hand an episode to, seeing what each is doing and how long the work would take there."""
 
-    def __init__(self, episode: str, kind: str, rows: list, parent=None, *, media_gib: float | None = None):
+    def __init__(self, episode: str, kind: str, rows: list, parent=None, *, media_gib: float | None = None,
+                 rates: dict[str, float] | None = None):
         super().__init__(parent)
         self.setWindowTitle(f"Hand off {episode}")
-        self.resize(900, 360)
+        self.resize(1150, 360)
         self.chosen = ""
         lay = QVBoxLayout(self)
         lay.addWidget(QLabel(f"Who should run the rest of <b>{episode}</b> ({kind})? The times come from each "
                              "machine's own past runs; a step a machine has never run is named, not guessed."))
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Machine", "Now", "Free", f"The rest of the {kind} would take"])
+        from fstk.workspace.machines import media_move_text
+
+        self.tree.setHeaderLabels(["Machine", "Now", "Free", f"The rest of the {kind} would take",
+                                   "Moving the media would take"])
         self.tree.setRootIsDecorated(False)
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.tree.header().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.tree.header().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         for ms, est in rows:
             free = "now" if ms.state == "idle" else until(ms) or ms.state
+            move = "" if ms.mine else media_move_text((media_gib or 0) * 2**30, rates or {}, ms.rates)
             item = QTreeWidgetItem([short_name(ms.machine) + (" (this one)" if ms.mine else ""),
-                                    ms.state + (f": {doing(ms)}" if ms.running else ""), free, est.text()])
+                                    ms.state + (f": {doing(ms)}" if ms.running else ""), free, est.text(), move])
             item.setData(0, Qt.ItemDataRole.UserRole, "" if ms.mine else ms.device)
             item.setForeground(1, QColor(TONES.get(ms.state, "#616161")))
             if ms.mine:

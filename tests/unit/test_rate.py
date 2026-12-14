@@ -107,3 +107,20 @@ def test_display_rounding():
     assert about(None) == "" and about(30) == "under a minute" and about(6 * 60 + 10) == "about 6 min"
     assert about(2 * 3600 + 9 * 60) == "about 2 h 10 min" and about(3600 + 30) == "about 1 h"
     assert speed(46.4 * MB) == "46 MB/s" and speed(2.44 * MB) == "2.4 MB/s"
+
+
+def test_a_usual_speed_gives_a_time_or_says_there_is_none():
+    from fstk.core.rate import GIB, MB, at_usual
+
+    assert at_usual(410 * GIB, 50 * MB) == "about 2 h 25 min at this machine's usual 50 MB/s"
+    assert at_usual(410 * GIB, None) == "no estimate yet"
+    assert at_usual(0, 50 * MB) == ""
+
+
+def test_a_finished_hand_off_copy_names_its_route():
+    from fstk.ui.app import transfer_route
+
+    assert transfer_route("send", {}) == "to-share"
+    assert transfer_route("bring", {"media": [{"how": "directly from PC over the network"}]}) == "direct"
+    assert transfer_route("bring", {"media": [{"how": "through the shared folder, checked"}]}) == "from-share"
+    assert transfer_route("bring", {"media": [{"how": "directly from W:\\x"}]}) == ""

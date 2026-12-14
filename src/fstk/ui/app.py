@@ -127,6 +127,16 @@ def launch_new_copy() -> int:
     return child.pid
 
 
+def transfer_route(how: str, result: dict) -> str:
+    """The route a finished hand-off copy took (``fstk.core.rate.ROUTES``), or "" (read off a disk both reach)."""
+    from fstk.core.rate import DIRECT, FROM_SHARE, TO_SHARE
+
+    if how == "send":
+        return TO_SHARE
+    ways = " ".join(str(r.get("how") or "") for r in result.get("media") or [])
+    return DIRECT if "over the network" in ways else FROM_SHARE if "through the shared folder" in ways else ""
+
+
 def media_clock() -> float:
     """The clock a hand-off's transfer rate is measured with (replaced in tests)."""
     import time
@@ -472,6 +482,7 @@ class MainWindow(QMainWindow):
                                       notify=self.notify, sleep=self.services.sleep_computer,
                                       forecast=self.services.space_forecast,
                                       recheck_space=lambda: self.services.recheck_queue_space(self.queue_runner))
+        self.queue_panel.download_estimate = self.services.download_estimate
         self.queue_panel.bridge.changed.connect(self._queue_changed)
         self.queue_panel.bridge.finished.connect(self._queue_finished)
         self.queue_panel.bridge.idle.connect(self._queue_idle)
@@ -2230,6 +2241,11 @@ class MainWindow(QMainWindow):
         def finished(result) -> None:
             self._media_jobs.pop(episode, None)
             p = self._media_progress.pop(episode, None) or {}
+            if not isinstance(result, Exception) and not cancel.is_set():
+                with contextlib.suppress(Exception):           # this machine's usual speed for the route
+                    way = transfer_route(how, result)
+                    if way:
+                        self.services.timings().record_rate(way, rate.moved, rate.moving_s)
             LOG.info("%s %s: ended after %.1f of %.1f GiB: %s", how, episode, int(p.get("done") or 0) / 2**30,
                      int(p.get("total") or 0) / 2**30,
                      result if isinstance(result, Exception) else "cancelled" if cancel.is_set() else "finished")
@@ -2339,7 +2355,10 @@ class MainWindow(QMainWindow):
         media = 0.0
         with contextlib.suppress(FstkError, OSError):
             media = self.services.media_gib(self.episode)
-        dlg = HandoffDialog(self.episode, kind, rows, parent=self, media_gib=media)
+        rates = {}
+        with contextlib.suppress(Exception):
+            rates = self.services.usual_rates()
+        dlg = HandoffDialog(self.episode, kind, rows, parent=self, media_gib=media, rates=rates)
         if dlg.exec() and dlg.chosen:
             self.handoff_to(dlg.chosen, dlg.note.text(), dlg.send_media.isChecked(), dlg.media_way.currentData())
 
@@ -3888,7 +3907,7 @@ class MainWindow(QMainWindow):
             return
         self.watch.stop()
         self.progress_panel.allow_restart = False
-        self.tracker = ProgressTracker(plan, timings=self.services.timings())
+        self.tracker = self.services.progress_tracker(plan)
         with contextlib.suppress(OSError, ValueError, KeyError):   # first run of this job: nothing to resume
             self.tracker.load_state(self.services.job_state(plan["episode"], plan["job"]))
         self.progress_panel.set_tracker(self.tracker)
@@ -3923,7 +3942,7 @@ class MainWindow(QMainWindow):
                 self.progress_panel.detail.setText(note)
                 self.progress_panel.detail.setVisible(True)
                 return
-            view = ProgressTracker(plan, timings=self.services.timings())
+            view = self.services.progress_tracker(plan)
             with contextlib.suppress(OSError, ValueError, KeyError):
                 view.load_state(self.services.job_state(episode, runs[0][0]))
             view.note = note                               # kept by every refresh of the panel
@@ -3959,7 +3978,7 @@ class MainWindow(QMainWindow):
             if plan is None:
                 self.progress_panel.set_tracker(None)
                 return
-            view = ProgressTracker(plan, timings=self.services.timings())   # its steps, before it starts
+            view = self.services.progress_tracker(plan)   # its steps, before it starts
             view.note = "waiting in the queue" if waiting.status != "running" else "starting in the queue"
             self.tracker = view
             self.progress_panel.set_tracker(view)
@@ -4012,7 +4031,7 @@ class MainWindow(QMainWindow):
         self.progress_panel.allow_restart = not live and job == current
         plan = self.services.job_plan(episode, job)
         if plan:
-            view = ProgressTracker(plan, timings=self.services.timings())
+            view = self.services.progress_tracker(plan)
             view.load_state(state, live=live)
             if in_queue:
                 view.note = f"running in the queue ({queued.kind})"

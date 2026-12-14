@@ -225,3 +225,27 @@ def test_a_download_reports_its_bytes_so_the_time_left_comes_from_its_rate(profi
         assert last["bytes_done"] == last["bytes_total"]
     finally:
         server.close()
+
+
+def test_the_download_left_is_the_catalog_size_less_what_is_already_here(profile):
+    """Owner 2026-12-14 (ETA plan part 3): a download not yet started is estimated from the bytes it still needs;
+    the progress view of its plan carries them for the download step."""
+    from fstk.core.rate import ARCHIVE, MB
+    from fstk.ui.services import Services
+
+    index = CatalogIndex.load()
+    entry = index.find("DS9", 2, 18)
+    create_from_catalog(profile, entry, actor="op", catalog_summary=index.summary())
+    svc = Services(profile)
+    assert svc.download_left(EP) == entry.selected_bytes
+    store = svc.workspace(EP).store
+    folder = profile.episode_downloads(EP, store.load().doc["sources"])
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "x.tbc").write_bytes(b"\0" * 1000)
+    assert svc.download_left(EP) == entry.selected_bytes - 1000
+    plan = intake_plan(EP, download=True, job="est", include_stack_reference=False)
+    tracker = svc.progress_tracker(plan)
+    assert set(tracker.bytes_hint.values()) == {entry.selected_bytes - 1000}
+    assert svc.download_estimate(EP) == "no estimate yet"
+    svc.timings().record_rate(ARCHIVE, 600 * 50 * MB, 600)
+    assert svc.download_estimate(EP).endswith("at this machine's usual 50 MB/s")

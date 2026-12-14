@@ -247,3 +247,18 @@ def test_a_machine_rings_another_and_only_that_one_hears_it(tmp_path):
     assert legion.doorbells()[flex.device] == 0
     flex.decline(EpisodeId.parse("DS9:S02E25"), source=legion.device, handoff={"utc": "x"}, actor="op")
     assert legion.doorbells()[flex.device]                          # a "no thanks" rings the sender back
+
+
+def test_the_hand_off_window_says_how_long_the_media_would_take_by_each_route(tmp_path):
+    """Owner 2026-12-14: from each machine's usual speeds; a route never measured is named, not guessed."""
+    from fstk.core.rate import DIRECT, FROM_SHARE, MB, TO_SHARE
+
+    here, there = {TO_SHARE: 100 * MB}, {DIRECT: 100 * MB, FROM_SHARE: 100 * MB}
+    n = 360_000 * MB
+    assert mc.media_move_text(n, here, there) == "directly about 1 h · through the shared folder about 2 h"
+    assert mc.media_move_text(n, {}, there) == "directly about 1 h · through the shared folder not measured yet"
+    assert mc.media_move_text(0, here, there) == ""
+    doc = mc.publish(tmp_path, device="pc-1", machine="PC", os_name="windows", running=[], queued=[], medians={},
+                     rates={DIRECT: 123.4 * MB})
+    assert doc["rates"] == {DIRECT: 123400000.0}
+    assert mc.read_all(tmp_path, me="pc-1")[0].rates == {DIRECT: 123400000.0}

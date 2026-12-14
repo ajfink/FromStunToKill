@@ -110,19 +110,25 @@ class StageContext:
             return LdDecode.from_profile(self.profile, log_dir=self.log_dir)
         raise WorkflowError(f"unknown tool adapter {name!r}")
 
-    def report(self, fraction: float | None = None, message: str = "", *, start: float | None = None) -> None:
+    def report(self, fraction: float | None = None, message: str = "", *, start: float | None = None,
+               bytes_done: int | None = None, bytes_total: int | None = None, phase: str | None = None) -> None:
         """``start``: the share of the work already done when this run began (a resumed download). The time left
-        is then worked out from what this run has done since, not from what was already on disk."""
+        is then worked out from what this run has done since, not from what was already on disk.
+
+        ``bytes_done``/``bytes_total``/``phase`` (``fstk.core.rate``: move, check or wait): a step that moves bytes
+        says how many, so the time left comes from its transfer rate (owner 2026-12-14)."""
         from fstk.tools.process import PAUSE
 
         PAUSE.wait_while_paused(self.cancel)
         if start is None:
             start = self.start_fraction
+        extra = {k: v for k, v in (("bytes_done", bytes_done), ("bytes_total", bytes_total), ("phase", phase))
+                 if v is not None}
         if self.progress:
-            if start is None:
+            if start is None and not extra:
                 self.progress(message, fraction)
             else:
-                self.progress(message, fraction, start=start)
+                self.progress(message, fraction, start=start, **extra)
 
     def check_cancel(self) -> None:
         from fstk.tools.process import PAUSE

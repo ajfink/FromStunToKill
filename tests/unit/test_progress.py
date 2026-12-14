@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from fstk.workflow.progress import DEFAULT_SECONDS, ProgressTracker, Timings, format_duration
 
 
@@ -190,3 +192,43 @@ def test_upcoming_steps_read_pending_and_only_a_real_block_reads_blocked():
     shown = {sid: STATUS_WORDS[st.shown_status] for sid, st in t.steps.items()}
     assert shown == {"a": "needs you", "b": "pending", "c": "blocked", "d": "pending"}
     assert STATUS_WORDS["pending"] == "pending" and STATUS_WORDS["queued"] == "waiting"
+
+
+def test_a_download_reports_bytes_speed_and_time_left_from_its_rate():
+    """Owner 2026-12-14 (plan 2026-12-12): a 410 GB download showed nothing for minutes and read "0%"."""
+    from fstk.core.rate import GIB, MB
+    from fstk.workflow.progress import percent
+
+    clk = Clock()
+    t = ProgressTracker(plan(), clock=clk)
+    total = 410 * GIB
+    t.on_event({"kind": "step-start", "step": "a"})
+    done = 0
+    for _ in range(40):
+        clk.t += 1
+        done += 50 * MB
+        t.on_event({"kind": "progress", "step": "a", "fraction": done / total, "message": "x-L1.tbc 2/80 GiB",
+                    "bytes_done": done, "bytes_total": total, "phase": "move"})
+    assert "of 410.0 GiB · 50 MB/s" in t.transfer_line("a")
+    assert t.step_eta("a") == pytest.approx((total - done) / (50 * MB), rel=0.02)   # 0.5% gained: no 3% rule
+    assert percent(done / total) == "0.5%" and percent(0.37) == "37%"
+    for _ in range(31):                                        # no bytes for half a minute
+        clk.t += 1
+        t.on_event({"kind": "progress", "step": "a", "fraction": done / total, "bytes_done": done,
+                    "bytes_total": total, "phase": "move"})
+    assert t.step_eta("a") is None and "stalled" in t.transfer_line("a")
+
+
+def test_reading_files_already_here_has_its_own_time_left():
+    from fstk.core.rate import GIB, MB
+
+    clk = Clock()
+    t = ProgressTracker(plan(), clock=clk)
+    t.on_event({"kind": "step-start", "step": "a"})
+    read = 0
+    for _ in range(30):
+        clk.t += 1
+        read += 400 * MB
+        t.on_event({"kind": "progress", "step": "a", "fraction": 0.5, "bytes_done": read, "bytes_total": 80 * GIB,
+                    "phase": "check"})
+    assert t.transfer_line("a").startswith("checking files already here: about")

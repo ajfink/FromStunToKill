@@ -39,6 +39,7 @@ from fstk.workflow.progress import (
     StepProgress,
     format_duration,
     is_space_block,
+    percent,
 )
 
 STATUS_TEXT = STATUS_WORDS                       # kept for older imports
@@ -564,13 +565,15 @@ class ProgressPanel(QWidget):
             bar.setRange(0, SCALE)
             frac = step.credit() if running else 0.0
             bar.setValue(round(frac * SCALE))
-            bar.setFormat(f"{frac:.0%}")
+            bar.setFormat(percent(frac))
         now = self.tracker.paused_at if self.tracker and self.tracker.paused_at else self.tracker.clock()
         took = step.elapsed(now)
         label = "" if took is None else format_duration(took)
         eta = self.tracker.step_eta(step.id) if self.tracker else None
         if running and eta is not None and not snap.paused:
             label += f"  (≈{format_duration(eta)} left)"
+        elif running and not snap.paused and step.rate is not None and step.rate.stalled_for() is not None:
+            label += "  (stalled)"
         when = QTableWidgetItem(label)
         when.setToolTip(("Time taken so far" if running else "How long it took")
                         + (" and a rough guess at the time left, from earlier runs" if "left" in label else ""))
@@ -583,6 +586,9 @@ class ProgressPanel(QWidget):
             self.save_buttons[step.id].setVisible(self.developer and step.status == "passed"
                                                   and self.pack_target is not None)
         msg = self.message_of(step)
+        moving = self.tracker.transfer_line(step.id) if self.tracker and running else ""
+        if moving:                                          # bytes and speed first, then the file (owner 2026-12-14)
+            msg = f"{moving} — {msg}" if msg else moving
         item = QTableWidgetItem(msg)
         item.setToolTip(msg or self.table.item(row, 0).toolTip())
         self.table.setItem(row, 5, item)

@@ -4271,3 +4271,23 @@ Owner: commit the packs the app saved on W:.
   but replace the recorded disc name and DVD length with the file name; the packaged ones stay. The re-saves are kept
   on W: under FSTK Shared\opening-pack-resaves. VOY S01E02 stays out (owner, earlier).
 - Opening-pack tests: 22 passed.
+
+
+## CP213 — Downloads show bytes, speed and time left (2026-12-14)
+
+Owner: build the ETA plan of 2026-12-12 with its recommendations (MB/s; transfers in the banner and Machines table;
+a ~60 s window blended with the whole run). Part 1 of 3: the estimator and downloads.
+
+- New `core/rate.py` `RateEstimator`: bytes with a phase (move / check / wait); only moving time and bytes moved in
+  this run count (a resume does not count what was on disk); the rate blends the last 60 s with the whole run; a
+  time left needs 10 s and 64 MB moved; "stalled" after 30 s without bytes; the shown figure changes at most every
+  5 s and only by more than a tenth (or a minute). `about()`, `speed()`, `line()` for display.
+- `StageContext.report(..., bytes_done, bytes_total, phase)`; the engine passes them in progress events.
+- archive-download reports bytes for the download and the sidecars (against the plan's total until the copies are
+  chosen) and, while reading files already on disk, the file's read progress as phase "check".
+- `ProgressTracker`: a step reporting bytes gets a `RateEstimator` (its time left, also in the run's overall
+  estimate) and, while checking, a separate one for reading; `transfer_line()`.
+- Progress tab: "152.3 of 410.0 GiB · 46 MB/s — <file>" in What it is doing, "(stalled)" in Time, and the
+  percentage with one decimal below 1% (`progress.percent`).
+- Tests: test_rate (8), test_progress +2, test_intake_flow +1 (bytes on a real download path). Full suite 1280
+  passed, 1 skipped; the known lossless-segments flake under -n 2 passes alone.

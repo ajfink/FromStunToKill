@@ -218,9 +218,19 @@ class ArchiveDownload(Stage):
             item = [RemoteFile(**f) for f in d["item"]]
             sides = _sidecars(item)
             dest.mkdir(parents=True, exist_ok=True)
+            side_total = max(1, d["total"])                 # the plan's size until the copies are chosen
+            side_done: dict[str, int] = {}
+
+            def side_progress(name: str, have: int, size: int, i=0) -> None:
+                side_done[name] = have
+                got = sum(side_done.values())
+                ctx.report(got / side_total, f"Sidecar {i}/{len(sides)}: {name}", start=0.0, bytes_done=got,
+                           bytes_total=side_total, phase="move")
+
             for i, f in enumerate(sides, start=1):
-                ctx.report(0.0, f"Sidecar {i}/{len(sides)}: {f.name}")
-                client.fetch(d["identifier"], f, dest, cancel=ctx.cancel)
+                ctx.report(sum(side_done.values()) / side_total, f"Sidecar {i}/{len(sides)}: {f.name}", start=0.0)
+                client.fetch(d["identifier"], f, dest, cancel=ctx.cancel,
+                             progress=lambda name, have, size, i=i: side_progress(name, have, size, i))
             groups = copy_groups(item)
             chosen, ranking = rank_copies(ctx, dest, groups, d["copies"])
             want = set(chosen)
@@ -239,11 +249,13 @@ class ArchiveDownload(Stage):
 
         def progress(name: str, have: int, size: int) -> None:
             done[name] = have
-            ctx.report(sum(done.values()) / total, f"{name} {have / GIB:.2f}/{size / GIB:.2f} GiB", start=start)
+            got = sum(done.values())
+            ctx.report(got / total, f"{name} {have / GIB:.2f}/{size / GIB:.2f} GiB", start=start,
+                       bytes_done=got, bytes_total=total, phase="move")
 
         def checking(name: str, have: int, size: int) -> None:
             ctx.report(start, f"Checking {name} already on disk ({have / GIB:.2f}/{size / GIB:.2f} GiB read)",
-                       start=start)
+                       start=start, bytes_done=have, bytes_total=size, phase="check")
 
         manifest = client.download_item(sel, Path(d["dest"]), source_url=f"https://archive.org/details/{d['identifier']}",
                                         progress=progress, checking=checking, cancel=ctx.cancel)

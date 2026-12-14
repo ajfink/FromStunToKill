@@ -200,3 +200,28 @@ def test_a_local_folder_with_more_copies_than_the_count_uses_the_best(profile, t
     assert state["steps"]["inventory"]["status"] == "passed", state
     assert store.load().capture_labels == ["P1", "P2"]
     assert (folder / "VOY-S01E01-Caretaker-L1.tbc").is_file()              # the folder is never touched
+
+
+def test_a_download_reports_its_bytes_so_the_time_left_comes_from_its_rate(profile):
+    """Owner 2026-12-14: progress events of a real download path carry bytes done and total (and the sidecars'
+    phase too), which the progress tracker turns into speed and time left."""
+    from fstk.tools.archive_http import ArchiveClient
+
+    index = CatalogIndex.load()
+    store = create_from_catalog(profile, index.find("DS9", 2, 18), actor="op", catalog_summary=index.summary())
+    with store.transaction(by="op", reason="test") as m:
+        m.set("mode.copies", 2, by="op")
+    files = _copies_item()
+    server = Server(files=files)
+    try:
+        events = []
+        client = ArchiveClient(base_url=server.url, retry_delay=0.01)
+        Engine(profile, intake_plan(EP, download=True, job="bytes", include_stack_reference=False), actor="op",
+               events=events.append, tool_overrides={"archive": client}).run()
+        moves = [e for e in events if e["kind"] == "progress" and e.get("phase") == "move"]
+        assert moves and all(e["bytes_total"] > 0 and 0 <= e["bytes_done"] <= e["bytes_total"] for e in moves)
+        assert any(e["message"].startswith("Sidecar") for e in moves)
+        last = [e for e in moves if not e["message"].startswith("Sidecar")][-1]
+        assert last["bytes_done"] == last["bytes_total"]
+    finally:
+        server.close()

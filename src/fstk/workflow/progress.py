@@ -75,6 +75,12 @@ def format_duration(seconds: float | None) -> str:
     return f"{sec}s"
 
 
+def percent(frac: float) -> str:
+    """'37%', and below 1% one decimal ('0.4%'), so a long download moves from the start (S01E03 2026-12-11: 0.2%
+    of 410 GB read "0%" for a long time)."""
+    return f"{frac:.1%}" if 0 < frac < 0.01 else f"{frac:.0%}"
+
+
 def worst_first(items, status_of) -> list:
     """Problems ordered most serious first (failed, blocked, interrupted, out of date), plan order within each."""
     probs = [x for x in items if status_of(x) in SEVERITY]
@@ -172,6 +178,8 @@ class StepProgress:
     detail: str = ""
     took: float | None = None                    # duration recorded in the saved state (a run that has ended)
     ran: bool = False                            # it started at some point (a cancelled step that never ran is "not started")
+    rate: Any = None                             # fstk.core.rate.RateEstimator: a step that moves bytes
+    check_rate: Any = None                       # reading files already here (its own speed, not the download's)
 
     @property
     def shown_status(self) -> str:
@@ -312,6 +320,7 @@ class ProgressTracker:
         if kind == "step-start":
             step.status, step.started, step.finished, step.fraction = RUNNING, now, None, None
             step.start_fraction = 0.0
+            step.rate = step.check_rate = None
             step.message, step.detail, step.took, step.ran = "", "", None, True
         elif kind == "progress":
             frac = event.get("fraction")
@@ -321,6 +330,8 @@ class ProgressTracker:
             if event.get("start_fraction") is not None:
                 step.start_fraction = min(max(float(event["start_fraction"]), 0.0), 1.0)
             step.message = event.get("message", "") or step.message
+            if event.get("bytes_done") is not None:
+                self._bytes(step, event)
         elif kind in ("step-kept", "step-revived"):       # not redone: an upstream re-run gave the same result / its input is back
             step.status, step.fraction = "passed", 1.0
             step.detail = str(event.get("detail", ""))
@@ -348,9 +359,44 @@ class ProgressTracker:
             step.finished = now
             step.detail = "; ".join(event.get("issues") or []) or str(event.get("reason", ""))
 
+    def _bytes(self, step: StepProgress, event: Mapping[str, Any]) -> None:
+        from fstk.core.rate import CHECK, MOVE, RateEstimator
+
+        phase = str(event.get("phase") or MOVE)
+        done, total = int(event["bytes_done"]), event.get("bytes_total")
+        total = None if total is None else int(total)
+        if phase == CHECK:
+            if step.check_rate is None:
+                step.check_rate = RateEstimator(self.clock)
+            step.check_rate.update(done, total, MOVE)             # its own reading speed
+            if step.rate is not None:
+                step.rate.update(step.rate.done or 0, None, CHECK)
+            return
+        if step.rate is None:
+            step.rate = RateEstimator(self.clock)
+        step.rate.update(done, total, phase)
+        step.check_rate = None
+
+    def transfer_line(self, sid: str) -> str:
+        """'152.3 of 410.0 GiB · 46 MB/s' (or 'stalled 45 s'; reading files already here: their time left) for a
+        running step that moves bytes; '' otherwise. The time left itself goes in the time column."""
+        from fstk.core.rate import about, line
+
+        step = self.steps[sid]
+        if step.status != RUNNING:
+            return ""
+        if step.check_rate is not None:
+            left = step.check_rate.shown_remaining()
+            return "checking files already here" + (f": {about(left)}" if left is not None else "")
+        return line(step.rate, left=False) if step.rate is not None else ""
+
     # ------------------------------------------------------------- outputs
     def _eta_step(self, step: StepProgress, now: float) -> float | None:
-        if step.status != RUNNING or step.fraction is None:
+        if step.status != RUNNING:
+            return None
+        if step.rate is not None and step.check_rate is None:
+            return step.rate.shown_remaining()                # bytes and their rate: no fraction rule needed
+        if step.fraction is None:
             return None
         elapsed = step.elapsed(now) or 0.0
         gained = step.fraction - step.start_fraction          # what this run has done itself

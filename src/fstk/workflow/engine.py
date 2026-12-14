@@ -927,8 +927,8 @@ class Engine:
         st = self.state["steps"][sid]
         log_dir = self.ws.log_dir(self.job) / sid
         ctx = StageContext(self.profile, self.episode, self.ws.store, self.actor, cancel=self.cancel,
-                           progress=lambda msg, frac, start=None: self._emit(
-                               "progress", step=sid, message=msg, fraction=frac, start_fraction=start),
+                           progress=lambda msg, frac, start=None, **extra: self._emit(
+                               "progress", step=sid, message=msg, fraction=frac, start_fraction=start, **extra),
                            log_dir=log_dir, tool_overrides=self.tool_overrides, previous=st.get("prior_attempt"))
         try:
             stage.assert_gates(ctx)

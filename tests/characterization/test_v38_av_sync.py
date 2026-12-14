@@ -211,3 +211,28 @@ def test_absolute_av_on_a_short_programme_uses_points_that_fit():
     result = absolute_av(ld_audio=ld, dvd_audio=dvd, delta_s=delta, offset=model, blacks_out=[(395.0, 396.0)])
     assert result["pass"], result
     assert result["points"][-1] + AV_WIN <= duration and result["constant_ms"] == pytest.approx(30, abs=12)
+
+
+def test_a_picture_match_that_moves_while_the_sound_does_not_is_left_out_not_judged():
+    """S01E05 2026-12-14: the QC rows as measured. Windows at 108 s (-47 ms) and 2637 s (+127 ms) are where the
+    alignment's picture match moved but the DVD's sound lag equalled its neighbour's; the file's own sync is
+    consistent."""
+    from fstk.qc.sync import _reference_faults
+
+    raw = [(108.241, 1.1123, 1.0655, -46.8), (500.0, 1.0733, 1.0673, -6.0), (900.0, 0.9338, 0.9343, 0.5),
+           (1400.0, 0.9766, 0.9697, -6.9), (1902.033, 0.8105, 0.8048, -5.7), (2400.0, 0.2319, 0.2365, 4.6),
+           (2420.051, 0.2084, 0.2369, 28.5), (2600.0, 0.2391, 0.2386, -0.5), (2637.268, 0.1108, 0.2382, 127.4)]
+    rows = [{"out_time_s": t, "master_s": t + 49.4, "window_duration_s": 30.0, "expected_lag_s": e,
+             "measured_lag_s": k, "av_ms": av, "corr": 0.9} for t, e, k, av in raw]
+    kept, left = _reference_faults(rows)
+    assert sorted(u["out_time_s"] for u in left) == [108.241, 2637.268]     # 2420 s (+29 ms) is within tolerance
+    assert all("not a sync fault" in u["why"] for u in left) and len(kept) == 7
+    from fstk.qc.sync import linear_fit
+
+    fit = linear_fit([r["out_time_s"] for r in kept], [r["av_ms"] for r in kept], y_in_ms=True)
+    assert fit.rms <= 40 and abs(fit.constant) <= 100                         # the rest passes the gate
+    # a real fault in the file moves the sound lag too: nothing is left out
+    moved = [dict(r, expected_lag_s=r["measured_lag_s"], av_ms=0.0) for r in rows]
+    moved[8]["measured_lag_s"] += 0.12
+    moved[8]["av_ms"] = 120.0
+    assert len(_reference_faults(moved)[1]) == 0

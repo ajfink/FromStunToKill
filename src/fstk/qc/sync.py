@@ -41,6 +41,9 @@ MIN_SUB_S = 8.0
 MIN_SPAN_S = 30.0
 DEFAULT_POINTS = (100.0, 500.0, 900.0, 1400.0, 1900.0, 2400.0, 2600.0)
 AV_GATE_CONST_MS, AV_GATE_SLOPE_PPM, AV_GATE_RMS_MS = 100.0, 30.0, 40.0
+#: a window whose sound lag matches a good neighbour's within this, while the DVD picture match moves by more than
+#: REF_JUMP_MS between them, shows a fault in the reference, not in the file (CP210)
+REF_STEADY_MS, REF_JUMP_MS = 15.0, 20.0
 
 
 def envelope(x: np.ndarray, sr: int, hop: float, *, minimum: int = 100) -> np.ndarray:
@@ -386,6 +389,45 @@ def av_points(duration_s: float, sampled: tuple[float, float], delta_s: float,
     return kept
 
 
+def _reference_faults(rows: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Windows where the DVD picture match moves but the DVD's sound does not: left out, not judged.
+
+    The measured lag compares this file's sound with the DVD's sound only (the LD audio is the source's, checked by
+    hash); the expected lag comes from the DVD picture alignment. A real sync fault in the file moves every window;
+    a real DVD edit moves the DVD's picture and sound together. A window whose sound lag equals a well-placed
+    neighbour's while its expected lag jumps can only be the alignment (pictures matched wrongly) or the DVD's own
+    picture/sound slip. S01E05 2026-12-14 (alignment held for review, approved): windows at 108 and 2637 s measured
+    -47 and +127 ms; each had the same sound lag as its neighbour (within 2 ms) while the picture match had moved
+    1.4 and 3.9 frames."""
+    if len(rows) < 3:
+        return rows, []
+    order = sorted(range(len(rows)), key=lambda i: rows[i]["out_time_s"])
+    med = float(np.median([r["av_ms"] for r in rows]))
+    good = {i for i in order if abs(rows[i]["av_ms"] - med) <= AV_GATE_RMS_MS}
+    faults = set()
+    for pos, i in enumerate(order):
+        if i in good:
+            continue
+        for j in (order[pos - 1] if pos > 0 else None, order[pos + 1] if pos + 1 < len(order) else None):
+            if j is None or j not in good:
+                continue
+            steady = abs(rows[i]["measured_lag_s"] - rows[j]["measured_lag_s"]) * 1000 <= REF_STEADY_MS
+            moved = abs(rows[i]["expected_lag_s"] - rows[j]["expected_lag_s"]) * 1000 > REF_JUMP_MS
+            if steady and moved:
+                faults.add(i)
+                rows[i]["reference_fault"] = (
+                    f"the DVD's sound lag here equals the one at {rows[j]['out_time_s']:.0f} s "
+                    f"({(rows[i]['measured_lag_s'] - rows[j]['measured_lag_s']) * 1000:+.1f} ms), but the DVD picture "
+                    f"match moved {(rows[i]['expected_lag_s'] - rows[j]['expected_lag_s']) * 1000:+.0f} ms: the "
+                    "alignment matched the wrong pictures here (or the DVD's own picture and sound slip); not a sync "
+                    "fault in this file")
+                break
+    kept = [r for k, r in enumerate(rows) if k not in faults]
+    left = [{"out_time_s": r["out_time_s"], "master_s": r["master_s"], "window_duration_s": r["window_duration_s"],
+             "av_ms": r["av_ms"], "why": r["reference_fault"]} for k, r in enumerate(rows) if k in faults]
+    return kept, left
+
+
 def absolute_av(*, ld_audio: np.ndarray, dvd_audio: np.ndarray, delta_s: float, offset: OffsetModel,
                 blacks_out: list[tuple[float, float]], points=None) -> dict:
     """Measure A/V at each point (split around blacks); fit constant/slope/rms (ms).
@@ -424,6 +466,8 @@ def absolute_av(*, ld_audio: np.ndarray, dvd_audio: np.ndarray, delta_s: float, 
             av = k - delta_s - off / FPS
             rows.append({"out_time_s": s, "master_s": master, "offset_frames": off, "expected_lag_s": k0,
                          "measured_lag_s": k, "corr": float(sc[i]), "av_ms": av * 1000, "window_duration_s": slen})
+    rows, reference_faults = _reference_faults(rows)
+    unchecked += reference_faults
     if uncovered:
         raise ArtifactError("no ≥8 s content sub-window remains for A/V point(s) "
                             + ", ".join(f"{p:.1f}s" for p in uncovered))

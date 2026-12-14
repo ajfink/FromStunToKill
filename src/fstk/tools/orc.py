@@ -118,8 +118,50 @@ def loaded_label(line: str, labels: list[str]) -> str | None:
     return max(words, key=len) if words else None
 
 
+#: a capture may also end before the programme does: blocks this close to the end may miss it (frames)
+TAIL_ALLOWANCE = 1500
+
+
+def alignment_pads(alignment_map) -> dict[int, int]:
+    """``"1+1, 2+0, 3+514"`` -> {1: 1, 2: 0, 3: 514}: frames each Orc input starts after the programme."""
+    pads = {}
+    for part in str(alignment_map or "").split(","):
+        idx, _, off = part.strip().partition("+")
+        if idx.strip().isdigit() and off.strip().lstrip("-").isdigit():
+            pads[int(idx)] = int(off)
+    return pads
+
+
+def block_pair_issues(reports: list[dict], n: int, frames: int, pads: dict[int, int]) -> list[str]:
+    """Each StackerStage block compares every pair of the inputs that have picture in it. An input may be missing
+    (sigma null) only where it has no picture: before its alignment offset, or near the end (S01E06 2026-12-14: P1
+    starts 514 frames in, so frames 1-500 had 4 inputs and 6 pairs; fstk wanted 10 and failed a good render)."""
+    issues = []
+    for rep in reports:
+        pairs = rep.get("pairs")
+        if not isinstance(pairs, (int, float)):
+            continue
+        inputs = rep.get("inputs") or []
+        absent = [int(i.get("input", 0)) for i in inputs if isinstance(i, dict) and "sigma" in i and i["sigma"] is None]
+        present = len(inputs) - len(absent) if inputs else n
+        span = rep.get("frames") or [None, None]
+        lo, hi = (int(span[0]), int(span[1])) if all(isinstance(x, (int, float)) for x in span) else (None, None)
+        where = f"frames {lo}-{hi}" if lo is not None else "a block"
+        if int(pairs) != present * (present - 1) // 2:
+            issues.append(f"Orc compared {int(pairs)} pair(s) in {where}, but {present} capture(s) have picture "
+                          f"there ({present * (present - 1) // 2} pairs)")
+        for i in absent:
+            lead_in = lo is not None and lo - 1 < pads.get(i, 0)
+            tail = hi is not None and hi > frames - TAIL_ALLOWANCE
+            if not (lead_in or tail):
+                issues.append(f"capture {i} has no picture in {where}, inside its stretch of the programme")
+        if present < 2:
+            issues.append(f"fewer than two captures have picture in {where}")
+    return issues
+
+
 def validate_render_evidence(text: str, labels: list[str], expected_frames: int,
-                             actual_frames: int, groups) -> dict:
+                             actual_frames: int, groups, *, alignment_map=None) -> dict:
     loaded_lines = [line for line in text.splitlines() if LOADED_RE.search(line)]
     loaded_counts = dict.fromkeys(labels, 0)
     for line in loaded_lines:
@@ -171,6 +213,16 @@ def validate_render_evidence(text: str, labels: list[str], expected_frames: int,
     pair_check = "not-reported"
     if single:
         pair_check = "single capture: no pairs"
+    elif any(isinstance(r.get("pairs"), (int, float)) for r in reports):
+        block_issues = block_pair_issues(reports, len(labels), expected_frames, alignment_pads(alignment_map))
+        if block_issues:
+            pair_check = "fail: " + "; ".join(block_issues[:3])
+            issues += block_issues
+        elif any(count != wanted_pairs for count in pair_counts):
+            pair_check = (f"pass: {wanted_pairs} all-pairs where every capture has picture; fewer where a capture "
+                          "starts late or ends early")
+        else:
+            pair_check = f"pass: {wanted_pairs} all-pairs"
     elif pair_counts:
         if any(count != wanted_pairs for count in pair_counts):
             pair_check = f"fail: reported={pair_counts}, expected={wanted_pairs}"

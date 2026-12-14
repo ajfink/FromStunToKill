@@ -250,11 +250,24 @@ class QcReport(Stage):
             def clock(t: float) -> str:
                 return f"{int(t) // 60}:{int(t) % 60:02d}"
 
-            spans = sorted({(round(u["stretch_master_s"][0], 1), round(u["stretch_master_s"][1], 1))
-                            for u in left_out})
-            detail += (f"; {len(left_out)} window(s) not checked: the DVD alignment line is wrong at "
-                       + ", ".join(f"LD {clock(a)}–{clock(z)}" for a, z in spans)
-                       + " (it drifts faster than two discs can differ), so it is no reference for sync there")
+            lines = [u for u in left_out if "stretch_master_s" in u]
+            refs = [u for u in left_out if "stretch_master_s" not in u]
+            if lines:
+                spans = sorted({(round(u["stretch_master_s"][0], 1), round(u["stretch_master_s"][1], 1))
+                                for u in lines})
+                detail += (f"; {len(lines)} window(s) not checked: the DVD alignment line is wrong at "
+                           + ", ".join(f"LD {clock(a)}–{clock(z)}" for a, z in spans)
+                           + " (it drifts faster than two discs can differ), so it is no reference for sync there")
+            if refs:
+                detail += (f"; {len(refs)} window(s) not judged: at "
+                           + ", ".join(f"{clock(u['out_time_s'])} ({u['av_ms']:+.0f} ms)" for u in refs)
+                           + " the DVD's sound lag matches the next window's but its picture match moved, so the "
+                             "alignment, not this file, is off there; look at them in the A/V check")
+                for u in refs:
+                    review.append({"id": f"absolute-av-{len(review) + 1:03d}", "gate": name,
+                                   "start_s": u["out_time_s"], "end_s": u["out_time_s"] + u["window_duration_s"],
+                                   "reason": "A/V window left out: the DVD alignment, not the file, moved here",
+                                   "metrics": {"av_ms": u["av_ms"]}})
         if not result["pass"]:
             for r in result["rows"]:
                 review.append({"id": f"absolute-av-{len(review) + 1:03d}", "gate": name, "start_s": r["out_time_s"],

@@ -466,6 +466,7 @@ class StackRender(Stage):
                               "report": str(report), "frames": frames, "recorded_frames": recorded,
                               "pad_positions": list(pads.master_positions),
                               "groups": m.get("stack.pressing_groups"), "reuse": reuse,
+                              "alignment_map": m.get("stack.alignment_map"),
                               "paths": {label: str(p) for label, p in paths.items()},
                               "set_aside": str(set_aside) if set_aside else ""})
 
@@ -566,7 +567,8 @@ class StackRender(Stage):
                                     "ffmpeg_format mkv-ffv1 the log above says so")
             ctx.report(0.9, "decoding the master to count its frames")
             actual = self._decoded_frames(ff, ctx, master, int(d["frames"]))
-            evidence = validate_render_evidence(text, labels, int(d["frames"]), actual, d["groups"])
+            evidence = validate_render_evidence(text, labels, int(d["frames"]), actual, d["groups"],
+                                                alignment_map=d.get("alignment_map"))
             codec = ff.probe(master).only("video").raw.get("codec_name")
             evidence["master_codec"] = codec
             if codec not in LOSSLESS_MASTER_CODECS:

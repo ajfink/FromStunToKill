@@ -4211,3 +4211,29 @@ menu; the banner could name a downstream blocked step instead of the choice it w
   Full suite: 1225 passed, 33 failed, 4 skipped (one Windows-incompatible shell-stub test deselected); failures were
   in other areas, including platform/external-tool assumptions and two opening-pack consistency checks against the
   existing uncommitted pack/index edits. Those opening-pack files were not changed or staged.
+
+
+## CP210 — Two false failures: stack pair counts with a late capture; A/V windows where the DVD match is wrong (2026-12-14)
+
+Owner: Legion bundles (CP209): S01E06 stack-render failed, S01E05 QC failed.
+
+- S01E06 stack-render: "Orc pair count(s) [6, 10, 10] differ from 5-capture all-pairs expectation 10". P1's alignment
+  is +514 frames, so in Orc's first block (frames 1-500) it has no picture (sigma null) and Orc compared the 4 other
+  captures (6 pairs). `tools/orc.py`: each block must compare every pair of the captures that have picture in it;
+  a capture may be absent only before its alignment offset (`stack.alignment_map`, now passed to the check) or in
+  the last 1,500 frames. A capture missing inside its stretch still fails. tests/unit/test_orc_block_pairs.py (4).
+- S01E05 QC "absolute A/V": constant -40.5 ms, rms 40.1 ms, slope +30.9 ppm over 9 windows; 6 within +-7 ms. The
+  DVD alignment was NEEDS-REVIEW (19 acts, lines of +9,837 / -23,092 ppm, 11 of 14 spot checks to look at) and was
+  approved. At 108 s and 2637 s the picture match moved 1.4 and 3.9 frames while the DVD's sound lag equalled the
+  neighbouring window's within 2 ms. The gate's measured lag compares this file's sound with the DVD's sound (the
+  LD audio is the source's, by hash); only the expected lag comes from the picture alignment, so this pattern is a
+  reference fault. `qc/sync._reference_faults` leaves such windows out (sound lag within 15 ms of a good neighbour,
+  expected moved > 20 ms), reports them as review moments, and judges the rest; the gate is WARN, not PASS, when
+  any are left out. With S01E05's rows: 7 judged, rms within 40 ms. A real fault moves the sound lag and is still
+  judged. Checked (and not the cause): which act line a window at a jump uses; the alignment's local scatter.
+- Not an issue: 13 Dec 05:04 "the new copy would not start: No module named 'fstk'": the app's folder briefly held an
+  unfinished version (unknown build); the app waited and restarted onto CP209 later, as designed.
+- Tests: +4 (orc block pairs), +1 (A/V reference faults). Full suite 1266 passed, 1 skipped, 1 known UI timing flake
+  under -n 2 (test_pause_button_drives_the_engine passes alone, before and after).
+
+S01E05: run QC again. S01E06: run stack-render again.

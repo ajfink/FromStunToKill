@@ -41,7 +41,7 @@ PAIR_NOTE = ("Special extended episode: {title} is one story in two parts (S01E0
              "choice for both, run one after the other, Part II lined up on the DVD where Part I ends.")
 _CAPTURE_SUFFIX = re.compile(r"-(?:L|M|P)\d+$", re.IGNORECASE)
 
-LOCAL_STATES = ("workspace", "downloaded", "partial", "remote", "lookup-only")
+LOCAL_STATES = ("workspace", "removed", "downloaded", "partial", "remote", "lookup-only")
 
 
 @dataclass(frozen=True)
@@ -279,6 +279,12 @@ def local_status(entry: CatalogEntry, profile) -> LocalStatus:
     ep = entry.episode_id
     manifest = profile.episode_state_dir(ep) / "manifest" / "manifest.json"
     if manifest.is_file():
+        if (profile.episode_state_dir(ep) / "removed-from-list.json").is_file():
+            # removed from the app's list, its project kept: not a workspace the app can open, so adding it goes
+            # through create_from_catalog, which brings it back (Legion 2026-12-14: S04E03 showed "workspace", the
+            # picker "opened" it, the app could not select it and began the intake of the episode shown, S04E04)
+            return LocalStatus("removed", "removed from the list; its project is kept and adding the episode "
+                                          "brings it back")
         return LocalStatus("workspace", f"episode workspace exists ({manifest.parent})")
     if not profile.sources.get("downloads_root"):
         return LocalStatus("remote", "sources.downloads_root is not configured")

@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (
 from fstk.catalog.index import PAIR_NOTE
 from fstk.core.errors import FstkError
 
-STATE_COLOURS = {"workspace": "#1565c0", "downloaded": "#2e7d32", "partial": "#ef6c00",
+STATE_COLOURS = {"workspace": "#1565c0", "removed": "#6d4c41", "downloaded": "#2e7d32", "partial": "#ef6c00",
                  "remote": "#616161", "lookup-only": "#9e9e9e"}
 SERIES_NAMES = {"DS9": "Deep Space Nine", "VOY": "Voyager", "TNG": "The Next Generation"}
 ROLE_ENTRY = Qt.ItemDataRole.UserRole
@@ -203,7 +203,7 @@ class EpisodePicker(QDialog):
         self.presence = self.services.all_presence()
         for e in entries:
             status = self.services.local_status(e)
-            if self.only_local.isChecked() and status.state not in ("workspace", "downloaded", "partial"):
+            if self.only_local.isChecked() and status.state not in ("workspace", "removed", "downloaded", "partial"):
                 continue
             if e.series not in tops:
                 top = QTreeWidgetItem([e.series, SERIES_NAMES[e.series]])
@@ -229,7 +229,7 @@ class EpisodePicker(QDialog):
             shown += 1
         for g in groups.values():                     # a season row says what is inside before it is opened
             kids = [g.child(i).data(0, ROLE_ENTRY) for i in range(g.childCount())]
-            here = sum(1 for k in kids if k and k[1].state in ("workspace", "downloaded", "partial"))
+            here = sum(1 for k in kids if k and k[1].state in ("workspace", "removed", "downloaded", "partial"))
             g.setText(1, f"{len(kids)} episodes" + (f" · {here} on this computer" if here else ""))
         expand = bool(self.search.text().strip()) or self.only_local.isChecked() or shown < 40
         for top in tops.values():

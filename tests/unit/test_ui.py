@@ -1944,3 +1944,35 @@ def test_a_transfer_shows_its_speed_and_time_left_in_the_banner_and_the_machines
     assert abs(left - (total - 100 * GIB - 60 * 85 * MB) / (85 * MB)) < 120
     gate.set()
     qtbot.waitUntil(lambda: not w._media_jobs, timeout=5000)
+
+
+@pytest.mark.gui
+def test_the_picker_never_begins_the_episode_that_happens_to_be_shown(services, qtbot, monkeypatch):
+    """Legion 2026-12-14: the picker chose S04E03, the list could not show it, and "Begin download" ran the intake of
+    the episode shown (S04E04). Now nothing starts and the person is told."""
+    from PySide6.QtWidgets import QMessageBox
+
+    import fstk.ui.picker as picker_mod
+    from fstk.core.identity import EpisodeId
+    from fstk.ui.app import MainWindow
+
+    w = MainWindow(services, actor="op")
+    qtbot.addWidget(w)
+    w.show_episode("S01E20")
+    w.select_episode("DS9:S01E20")
+    shown = w.episode
+
+    class Picker:
+        def __init__(self, *a, **k):
+            ep = EpisodeId.parse("DS9:S04E03")
+            self.chosen, self.begin, self.begin_list = ep, True, [ep]
+
+        def exec(self):
+            return True
+
+    monkeypatch.setattr(picker_mod, "EpisodePicker", Picker)
+    ran, warned = [], []
+    monkeypatch.setattr(w, "run_intake", lambda: ran.append(w.episode))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warned.append(a[2]))
+    w.open_picker()
+    assert ran == [] and warned and "S04E03" in warned[0] and w.episode == shown

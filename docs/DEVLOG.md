@@ -4378,3 +4378,20 @@ Owner: add capture SNR to the quality report; make the dropout, cross-colour and
   picture, longest 84 samples (matches FINDING-SINGLE-CAPTURE-S04E04).
 - Tests: `test_capture_sidecar` (2), `test_quality_report` +2 (one updated for the click wording),
   `test_quality_measure` +1, `test_episode_report_stage` +1. Full suite 1298 passed, 1 skipped.
+
+
+## CP218 — Adding an episode removed from the list no longer starts the episode shown (2026-12-14)
+
+Owner (Legion): "When I try to add S04E03, it tries to download S04E04 again." S04E03 had been removed from the list
+on 12 Dec after its download failed (`removed-from-list.json`; project kept). The catalog's `local_status` still
+called it a "workspace", so the picker "opened" it without bringing it back; the main list (which leaves removed
+projects out) could not select it, and "Begin download" ran `run_intake` on the episode shown, S04E04.
+
+- `catalog.index.local_status`: a removed project is state "removed" ("adding the episode brings it back"). The
+  picker treats it like any entry to add: `create_from_catalog` brings the kept project back (existing behaviour).
+  Picker colour and the "on this computer" filters know the state.
+- `MainWindow.open_picker`: if the list cannot show the episode the picker chose, nothing is started and the person
+  is told (never the episode that happened to be shown).
+- Tests: `test_catalog_index` +1, `test_ui` +1. Full suite 1300 passed, 1 skipped (the lossless-segments flake
+  passed alone).
+

@@ -92,3 +92,20 @@ def test_local_status(index, tmp_path):
         Manifest.new(EpisodeId.parse("DS9:S02E18")), by="t", reason="t")
     assert local_status(e, prof).state == "workspace"
     assert local_status(index.find("TNG", 4, 21), prof).state == "lookup-only"
+
+
+def test_an_episode_removed_from_the_list_is_not_offered_as_a_workspace_and_adding_it_brings_it_back(index,
+                                                                                                    tmp_path):
+    """Legion 2026-12-14: S04E03 had been removed from the list (project kept). The picker showed it as a workspace,
+    "Begin download" opened it, the app could not select it and began the intake of the episode shown (S04E04)."""
+    from fstk.workspace.episodes import create_from_catalog, hide, is_hidden
+
+    prof = Profile.from_dict({"schema": SCHEMA, "machine": "T", "os": "linux", "data_root": str(tmp_path / "d"),
+                              "media_root": str(tmp_path / "m"), "sources": {"downloads_root": str(tmp_path / "dl")}})
+    e = index.find("DS9", 2, 18)
+    create_from_catalog(prof, e, actor="t")
+    hide(prof, e.episode_id, actor="ui")
+    st = local_status(e, prof)
+    assert st.state == "removed" and "brings it back" in st.detail
+    create_from_catalog(prof, e, actor="t")                      # what the picker does for a "removed" entry
+    assert not is_hidden(prof, e.episode_id) and local_status(e, prof).state == "workspace"

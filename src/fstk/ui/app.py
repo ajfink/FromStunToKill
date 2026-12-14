@@ -2439,6 +2439,16 @@ class MainWindow(QMainWindow):
         dlg = EpisodePicker(self.services, actor=self.actor, parent=self)
         if dlg.exec() and dlg.chosen is not None:
             self.select_episode(dlg.chosen.canonical)
+            if self.episode != dlg.chosen.canonical:
+                # never go on with the episode that happened to be shown (Legion 2026-12-14: S04E03 could not be
+                # selected and "Begin download" started S04E04's intake)
+                LOG.warning("picker chose %s but the list could not show it (showing %s)", dlg.chosen.canonical,
+                            self.episode)
+                QMessageBox.warning(self, "Episode not shown",
+                                    f"{dlg.chosen.canonical} could not be shown in the episode list, so nothing was "
+                                    "started. Add it again from Choose episode…; if this repeats, send a debug "
+                                    "bundle.")
+                return
             if getattr(dlg, "adopted_report", None) is not None:     # taken over: queue its remaining work
                 self._after_takeover(dlg.chosen.canonical, dlg.adopted_report)
             elif getattr(dlg, "bring_after", False):

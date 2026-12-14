@@ -72,11 +72,28 @@ docs/  REFACTOR-PLAN.md, DEVLOG.md, adr/, v38-inventory.md
 
 ## Logging
 
-`docs/DEVLOG.md` is the running development log, newest session first. The newest session's
-**"Plan and progress"** table is the current work queue: start there, and update it at every checkpoint. Each session entry has:
-date, agent/person, goal, what was done (files/modules), test status (counts), decisions made
-(with reasons), known gaps/risks, and **next steps** precise enough for a cold start.
-Small decisions go in the DEVLOG; anything structural also gets an ADR.
+`docs/DEVLOG.md` has two parts:
+
+1. **"Current plan" at the top** — the one living work queue for everyone (the owner, Claude sessions, other
+   agents). Start there. It says what the repo's HEAD is, what is in progress and who has it, what the owner has
+   still to do or decide, and the next steps of each open item, precise enough for a cold start.
+2. **Checkpoint entries** `## CPnnn — title (date)`, appended **at the end** in commit order (the app's version is
+   the newest such heading, and a test checks the format). Each says what changed (files/modules), why, test
+   counts, decisions (with reasons), known gaps/risks and what is owed (runs on real machines, owner checks).
+
+Rules for keeping several agents in step (owner, 2026-12-14: "log plans and expected steps for other agents"):
+
+- **Before starting:** bring your copy up to date with `W:\FromStunToKill` `main` and read the Current plan. Take an
+  open item by putting your name and the date in its "Who" column in your first commit; don't start an item someone
+  else has taken unless the owner moves it.
+- **Checkpoint numbers:** the next number is the highest `## CPnnn` on W: `main` at the moment you commit, plus one.
+  Fetch W: just before committing; if another agent took your number meanwhile, renumber yours (never rewrite theirs).
+- **At every checkpoint:** update the Current plan in the same commit: move finished items to "Done recently", add
+  what the work left open, and write the owner's next steps (what to run, what to look at, what to decide).
+- **Before you stop:** the Current plan must say what is half done and how to continue it.
+- Small decisions go in the DEVLOG; anything structural also gets an ADR.
+- The claude.ai project doc `claude/CURRENT-PLAN.md` mirrors the Current plan for sessions without the repo; the
+  DEVLOG is the authority when they differ.
 
 ## Syncing a dev container to the owner's machine
 

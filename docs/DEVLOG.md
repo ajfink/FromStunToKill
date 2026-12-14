@@ -1,6 +1,43 @@
 # Development log
 
-Newest session first. Format and rules: see `AGENTS.md` → "Logging". PC-A and PC-B are the owner's two Windows PCs.
+Format and rules: see `AGENTS.md` → "Logging". The **Current plan** below is the living work queue for every agent;
+checkpoint entries (`## CPnnn`) are appended at the end in commit order. The session notes between them are
+history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex); the Mac is the third machine.
+
+---
+
+# Current plan (living — read first, update at every checkpoint)
+
+**HEAD:** CP219 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
+branch `fromstuntokill-app`) is at CP215 (9e4da02); CP216–CP219 are not pushed (push only when the owner says so).
+**Updated:** 2026-12-14 by Claude (session 01MFvbB3).
+
+## In progress / open
+
+| # | Item | Who | State | Next steps |
+|---|---|---|---|---|
+| O1 | Re-render S04E04 and S04E15 with Orc's Dropout Correction (CP216) | owner (Legion) | waiting to run | Restart the app; start a new delivery for each. stack-render renders the master again (old one kept as `…-stack-master.without-dropout-correction.mkv`), then every later step runs; the cadence review and the programme start may need confirming again. Check `reports/stack-render.json` → `dropout_correction.applied: true` and the quality report's "RF dropouts" row PASS. **First real Orc run of the `dropout_correct` node**: if Orc refuses the project, the render stops with its message; send the debug bundle. |
+| O2 | Chroma cleanup test on single captures (FINDING-SINGLE-CAPTURE-S04E04 lesson 3; FINDING-CHROMA-CLEANUP-TEST) | Claude, after O1 | tool built (CP219), smoke-tested | After O1: `tools/chroma_test/cut_clips.py <S04E04 master> <C:\…\work\chroma-nodvd\s04e04>` on the Legion (24 stretches), stage to the cloud workspace, `pip install vapoursynth vapoursynth-bifrost vapoursynth-mvtools vapoursynth-bestsource`, `measure.py … <tfm log> 0 <out> --sheet …`, `--summary`. **Uninstall VapourSynth afterwards** (incl. the leftover `site-packages/vapoursynth` folder): with it installed, the preflight tests see a broken vspipe and fail. Same for S04E15 if its master is on disk, plus one stacked DVD episode with visible rainbows. Then propose the DVD-free rule's thresholds to the owner. |
+| O3 | Replace fstk's static-area chroma filter with MVTools chroma Degrain + a DVD-free rule | owner decision | waiting for O2 | Owner decides from O2's numbers and stills. |
+| O4 | S04E03: re-add after the "removed from list" mix-up (CP218) | owner (Legion) | waiting to run | Restart the app; remove any stray S04E04 intake from the Queue tab; Choose episode → S04E03 ("removed") → Begin download. |
+| O5 | Mac: one-time manual step after CP211 | owner (Mac) | open | Start once with `FromStunToKill.command` on the share, or delete `~/Library/Application Support/FromStunToKill/app.new` and `app.old`. |
+| O6 | Push CP216–CP219 to GitHub | owner decision | waiting | `cd /home/claude/fstk-push && git fetch -q <dev repo> main:refs/remotes/w/main && git push origin w/main:refs/heads/fromstuntokill-app` (or from W:). |
+| O7 | Check other S04-era sidecars: two S04 L1 captures read about 2 dB below earlier L captures | unassigned | idea | Score the S04 items' sidecars (`fstk.workspace.copies.score_sidecar`) when they are downloaded. |
+| O8 | Speeding up video-quality option 2 (merge nearby repair spots) | unassigned | open since 2026-11-24 | See project doc OPEN-DECISIONS. |
+| O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
+
+## Done recently (newest first; details in the CP entries)
+- CP219 chroma test without a DVD · CP218 removed episodes added back, never the shown one started · CP217 capture
+  SNR, RF dropouts and honest figures in the quality report · CP216 Orc dropout correction (single captures, other
+  discs; setting for stacks) · CP213–CP215 download/transfer speeds and time estimates · CP212 opening packs
+  S03E07/E11/E12 · CP211 local copy refresh, no restart loop · CP210 stack pair counts, A/V reference faults ·
+  CP209 (ajfink) Programme Start in Reviews · CP207 (ajfink) Archive reconnect on low speed.
+
+## Owner's standing rules for agents (short; AGENTS.md has the rest)
+- Never rewrite history; v38 is read-only; push to GitHub only when told.
+- Delete only what the owner asked for. Be mindful not to break existing functionality.
+- ruff + the full pytest before handing off; known flaky under `-n 2`: `test_lossless_segments_survive_an_interrupted_scan`,
+  `test_qc_stage` single black frame, `test_ui::test_pause_button_drives_the_engine` (they pass alone).
 
 ---
 
@@ -23,7 +60,7 @@ Newest session first. Format and rules: see `AGENTS.md` → "Logging". PC-A and 
 - Space ledger lives beside the machine profile; catalog refreshes when older than 30 days;
   v38 frozen now (`docs/v38-reference.md`); `Z:\FromStunToKill` is a git repo.
 
-### Plan and progress (living; update at every checkpoint — other agents start here)
+### Plan and progress (Session 3, historical — the current plan is at the top of this file)
 Owner's order: alignment → DVD audio rate/origin → retime → PAD; only human review = A/V check.
 
 | # | Item | Status |
@@ -4394,4 +4431,33 @@ projects out) could not select it, and "Begin download" ran `run_intake` on the 
   is told (never the episode that happened to be shown).
 - Tests: `test_catalog_index` +1, `test_ui` +1. Full suite 1300 passed, 1 skipped (the lossless-segments flake
   passed alone).
+
+
+## CP219 — Chroma cleanup test without a DVD (2026-12-14)
+
+Owner: "build the no-DVD mode for the chroma test" (FINDING-SINGLE-CAPTURE-S04E04, lesson 3: single captures are
+where a colour cleanup should matter most, and S04E04/S04E15 have no DVD).
+
+- `tools/chroma_test/cut_clips.py`: `cut_clips.py <master> <out>` cuts stretches spread over the master without its
+  first and last 1,500 frames; ffmpeg's scdet/signalstats on the stretch itself move it on (by its own length, up
+  to 8 times) when it holds a scene cut (score > 10) or is mostly black (luma < 24 in over half its frames). The
+  DVD form is unchanged; one out folder is either with a DVD or without (refused otherwise). Resumable.
+- `tools/chroma_test/measure.py`: clips without a DVD get the measures that need none (fine colour detail in
+  detailed and flat areas, still-area flicker, colour/luma edge agreement in motion, cross_colour ratio and the new
+  excess); the still sheet leaves out the DVD column. `--summary <out>...`: per candidate the mean of each measure and
+  its change from the master, and the master's detail/flat ratio; writes summary.json/.md. VapourSynth is needed only
+  for measuring.
+- Checked on real data: 3 stretches of S04E04's present master cut on the Legion in 10 s (one moved off a cut),
+  measured here in 22 s. MVTools: fine colour in flat areas -39%, still-area flicker -62%, edge agreement +8%;
+  Bifrost changes nothing; master detail/flat 1.12 (colour noise, not rainbow). S01E03's m03000 measured again in
+  DVD mode gives its earlier figures (DVD colour error 3.487 against 3.489).
+- Tests: `test_chroma_test_tool` (3: cuts and black avoided on a synthetic master with real ffmpeg, the cutter's
+  no-DVD run and resume, the summary).
+- The real run waits for S04E04's re-render with dropout correction (CP216), and S04E15's if its master is still
+  there.
+- Also (owner, mid-turn: "Make sure we're logging plans and expected steps for other agents to stay in sync"): a
+  living **Current plan** at the top of this file (HEAD, open items with who/state/next steps, owner's to-dos,
+  done recently), replacing session 3's stale "Plan and progress" table as the work queue; AGENTS.md "Logging"
+  rewritten: read the plan first, claim an item, take the next CP number from W: just before committing, update
+  the plan in every checkpoint commit. Mirrored in the project doc `claude/CURRENT-PLAN.md`.
 

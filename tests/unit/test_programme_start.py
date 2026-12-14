@@ -88,14 +88,24 @@ def test_thumbnails_one_per_second_then_it_waits_for_the_choice(tmp_path):
     prof, ws = _setup(tmp_path)
     ff = ThumbFF()
     st = _run(prof, [{**START, "params": {}}, TRIM], ff, "d1")
-    assert st["start"]["status"] == "blocked" and "choose where the programme starts" in st["start"]["issues"][0]
+    assert st["start"]["status"] == "awaiting-review"
+    assert "choose where the programme starts" in st["start"]["result_note"]
     assert st["trim"]["status"] != "passed"
     assert ff.asked == [second_frame(s) for s in range(120)] and ff.asked[:3] == [0, 30, 60]
     folder = prof.root("evidence", FILM) / THUMB_DIR
     index = json.loads((folder / INDEX).read_text())
     assert len(index["thumbs"]) == 120 and index["thumbs"][50] == {"second": 50, "master_frame": 1499,
-                                                                   "file": "s050.jpg"}
+                                                                    "file": "s050.jpg"}
     assert (folder / "s119.jpg").stat().st_size > 0
+    from fstk.ui.services import Services
+
+    pending = Services(prof).pending_reviews(FILM)
+    assert len(pending) == 1 and pending[0].review == "programme-start"
+    assert str(folder / INDEX) in pending[0].evidence
+    from fstk.workflow.queue import REVIEW, outcome
+
+    assert outcome(Services(prof).job_state(FILM, "d1"), cancelled=False)[0] == REVIEW
+    assert outcome(Services(prof).job_state(FILM, "d1"), cancelled=False)[1] == "start"
 
 
 def test_a_chosen_second_starts_the_output_exactly_there(tmp_path):
@@ -197,9 +207,9 @@ def test_star_trek_without_a_dvd_or_a_fade_up_asks_where_the_programme_starts(tm
     prof, ws = _setup(tmp_path, TREK)
     ff = NoFadeFF()
     st = _run(prof, [{**START, "params": {}}, TRIM], ff, "t2", TREK)
-    issue = st["start"]["issues"][0]
-    assert st["start"]["status"] == "blocked" and "no fade-up from black" in issue
-    assert "choose where the programme starts" in issue and len(ff.asked) == 120
+    assert st["start"]["status"] == "awaiting-review"
+    assert "no fade-up from black" in st["start"]["result_note"]
+    assert "choose where the programme starts" in st["start"]["result_note"] and len(ff.asked) == 120
     assert st["trim"]["status"] != "passed"
     # video-trim alone (an older plan without the step) says where to choose, rather than only that it failed
     st = _run(prof, [TRIM | {"after": []}], NoFadeFF(), "t3", TREK)
@@ -208,6 +218,39 @@ def test_star_trek_without_a_dvd_or_a_fade_up_asks_where_the_programme_starts(tm
     assert st["trim"]["status"] == "passed", st["trim"].get("issues")
     head = ws.store.load().get("video.head_trim")
     assert master_of(head) >= 1499 > master_of(head - 1)
+
+
+@pytest.mark.gui
+def test_programme_start_waits_in_reviews_and_uses_its_choice_window(tmp_path, monkeypatch, qtbot):
+    """A missing automatic start is a choice review in the Reviews tab, not a generic approve/reject review."""
+    from PySide6.QtWidgets import QApplication
+
+    from fstk.media import opening_pack
+    from fstk.ui.app import MainWindow
+    from fstk.ui.services import Services
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(opening_pack, "PACK_ROOT", tmp_path / "no-packs")
+    prof, _ws = _setup(tmp_path, TREK)
+    _run(prof, [{**START, "params": {}}, TRIM], NoFadeFF(), "t-review-choice", TREK)
+
+    services = Services(prof)
+    w = MainWindow(services, actor="op")
+    qtbot.addWidget(w)
+    w.episodes.setCurrentRow(0)
+    w.show_episode(str(TREK))
+
+    assert w.tabs.tabText(w.tabs.indexOf(w.review_page)) == "Reviews (1)"
+    assert w.reviews.item(0).text().startswith("Programme start — waiting for you")
+    w.reviews.setCurrentRow(0)
+    assert w.approve.text() == "Choose start…"
+    assert w.reject.isHidden() and w.open_evidence.isHidden()
+    assert "first two minutes" in w.review_detail.toPlainText()
+
+    opened = []
+    monkeypatch.setattr(w, "open_programme_start", lambda: opened.append(str(w.episode)))
+    w.decide("APPROVED")                      # the tab's action opens the chooser, not ApprovalBook
+    assert opened == [str(TREK)]
 
 
 def test_nobody_is_shown_an_empty_window_the_step_runs_instead(tmp_path, monkeypatch):

@@ -98,6 +98,8 @@ class ProgrammeStart(Stage):
                    "fade-up rule find no start.")
     requires = (ArtifactExists("stack_master"), ValueSet("stack.frames"))
     writes = ("video.programme_start",)
+    review = "programme-start"
+    review_when = "no-DVD start is not found automatically"
     resource = "compute"
 
     def plan(self, ctx, params):
@@ -110,6 +112,7 @@ class ProgrammeStart(Stage):
         master = ctx.artifact_path("stack_master", m)
         recorded = m.get("video.programme_start")
         choice_file = reports / CHOICE_FILE
+        thumb_index = thumbs / INDEX
         when = str(params.get("chosen_utc") or "")
         if start is not None and recorded and choice_file.is_file() and \
                 str(recorded.get("chosen_utc") or "") > when:
@@ -122,9 +125,11 @@ class ProgrammeStart(Stage):
             summary = (f"record the programme start: "
                        f"{describe({'start': start, 'master_frame': choice_frame(start, rates.master)})}")
         return StepPlan(self.id, params, inputs=[master], outputs=[choice_file] if start is not None or recorded else [],
+                        optional_outputs=[thumb_index] if start is None else [],
                         input_scope={str(master): "head-tail"}, summary=summary,
                         data={"start": start, "chosen_utc": when, "master": str(master), "choice_file": str(choice_file),
-                              "thumbs": str(thumbs), "frames": int(m.require("stack.frames")),
+                              "thumbs": str(thumbs), "thumb_index": str(thumb_index),
+                              "frames": int(m.require("stack.frames")),
                               "master_rate": rates.master_text,
                               "automatic_first": not needs_choice(ctx.episode, m)})
 
@@ -139,6 +144,7 @@ class ProgrammeStart(Stage):
                     # chosen without the pictures (Include everything from the banner): make them, so the choice
                     # can be changed from Episode › Programme start…
                     self.thumbnails(ctx, d)
+                out.needs_review = False
                 return out
             why = ""
             if d.get("automatic_first"):
@@ -153,10 +159,16 @@ class ProgrammeStart(Stage):
                     out = StepOutput()
                     out.notes += [f"programme start found by the Star Trek rule at master frame {start}", *notes,
                                   "to choose another start: Episode › Programme start…"]
+                    out.needs_review = False
                     return out
-            self.thumbnails(ctx, d)
-            raise GateError(f"{why}choose where the programme starts: pick one of the 120 thumbnails of the first two "
-                            "minutes, or Include everything (Episode › Programme start…)")
+            summary = (f"{why}choose where the programme starts: pick one of the 120 thumbnails of the first two "
+                       "minutes, or Include everything (Episode › Programme start…)")
+            self.thumbnails(ctx, d, review_summary=summary)
+            out = StepOutput(report=Path(d["thumb_index"]))
+            out.notes.append(summary)
+            # A missing start is an interactive choice, not a failed gate. Keep it as a pending review so it
+            # appears in Reviews and the downstream delivery waits for the selected thumbnail.
+            return out
         start = d["start"]
         frame = choice_frame(start, _master(d))
         if frame >= d["frames"]:
@@ -167,13 +179,14 @@ class ProgrammeStart(Stage):
                   "chosen_utc": d.get("chosen_utc") or now, "utc": now}
         atomic_write_json(d["choice_file"], choice)
         out = StepOutput(report=Path(d["choice_file"]))
+        out.needs_review = False            # the selected start is the decision, not a binary approval
         out.measure("video.programme_start",
                     {k: choice[k] for k in ("start", "master_frame", "seconds", "by", "chosen_utc")},
                     note=f"chosen by {ctx.actor}: {describe(choice)}")
         out.notes.append(f"programme start: {describe(choice)}")
         return out
 
-    def thumbnails(self, ctx, d) -> dict:
+    def thumbnails(self, ctx, d, *, review_summary: str | None = None) -> dict:
         """One thumbnail per second of the master's first two minutes, and their index."""
         from PIL import Image
 
@@ -198,6 +211,8 @@ class ProgrammeStart(Stage):
         index = {"schema": "fstk-programme-start-thumbs-v1", "episode": str(ctx.episode), "created_utc": utc_now_iso(),
                  "master": Path(d["master"]).name, "frames": d["frames"], "width": THUMB_W, "height": THUMB_H,
                  "thumbs": rows}
+        if review_summary:
+            index["review_summary"] = review_summary
         atomic_write_json(folder / INDEX, index)
         ctx.report(1.0, f"{len(rows)} thumbnails ready: choose where the programme starts")
         return index

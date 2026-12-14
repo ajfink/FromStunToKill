@@ -4190,3 +4190,24 @@ Owner: two Mac bundles (CP207): S03E09 delivered with the field-order fixes; S03
 - Tests: test_copies_app +1, test_preflight +1. Full suite 1258 passed, 1 skipped.
 
 Mac: after taking CP208, the next restart (or a start through the launcher) runs from the local copy.
+
+
+## CP209 - Programme Start is a choice in Reviews (2026-12-13)
+
+No-DVD delivery for DS9:S04E04 made the 120 Programme Start thumbnails, then marked the step blocked because no
+automatic fade-up was found. Reviews did not list it, so the existing chooser was only reachable through the episode
+menu; the banner could name a downstream blocked step instead of the choice it was waiting for.
+
+- `stages/programme_start.py`: when no automatic start exists, save the thumbnail index as optional evidence and
+  finish as an `awaiting-review` choice. The review summary explains the missing fade-up and available choices.
+  Automatic starts and recorded choices still pass without binary approval.
+- `ui/app.py`: Reviews names the item Programme start and offers `Choose start...`, opening the existing thumbnail
+  chooser. Choosing a thumbnail or `Include everything` continues through the existing plan-writing and
+  queue-supersede flow; it does not record APPROVED/REJECTED.
+- `workflow/progress.py`: a blocked downstream branch is not headlined as a failure when all its unfinished
+  dependencies trace to a waiting review. A separate failing branch remains visible.
+- Tests: Programme Start evidence/listing and queue outcome; the Reviews action and choice-only controls; downstream
+  blocker headlines, including a merge with an independent blocked branch. Focused UI/stage tests: 118 passed.
+  Full suite: 1225 passed, 33 failed, 4 skipped (one Windows-incompatible shell-stub test deselected); failures were
+  in other areas, including platform/external-tool assumptions and two opening-pack consistency checks against the
+  existing uncommitted pack/index edits. Those opening-pack files were not changed or staged.

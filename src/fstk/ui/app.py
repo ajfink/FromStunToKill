@@ -1081,7 +1081,7 @@ class MainWindow(QMainWindow):
         self.show_review(self.reviews.currentRow())
 
     REVIEW_NAMES: ClassVar[dict[str, str]] = {"dvd-alignment": "DVD alignment", "cadence-review": "Film cadence",
-                    "retime-audio": "Retimed 5.1 audio",
+                    "programme-start": "Programme start", "retime-audio": "Retimed 5.1 audio",
                     "delivery": "Delivery A/V check"}
 
     @Slot(int)
@@ -1091,6 +1091,7 @@ class MainWindow(QMainWindow):
         has = 0 <= row < len(getattr(self, "_pending", []))
         for b in (self.open_evidence, self.approve, self.reject):
             b.setEnabled(has)
+            b.setVisible(True)
         self.approve.setText("Approve…")
         anything = bool(getattr(self, "_pending", []))
         self.review_controls.setVisible(anything)       # nothing waiting: one sentence, not empty controls
@@ -1107,6 +1108,23 @@ class MainWindow(QMainWindow):
         name = self.REVIEW_NAMES.get(p.review, p.review)
         view, report = load_review_view(p.evidence)
         summary = self._review_summary(p.evidence)
+        if p.review == "programme-start":
+            # This review asks for a choice, not a binary approval. The existing thumbnail chooser records the
+            # selected start and supersedes this waiting delivery through run_from_window.
+            self.review_headline.setText(headline_html("CHOOSE", "Where does the programme start?", "info"))
+            self.review_detail.setPlainText(
+                (f"{summary}\n\n" if summary else "")
+                + "Pick one of the thumbnails from the first two minutes, or choose Include everything. "
+                "The delivery will continue with that start.\n\n"
+                + f"Review: {name} ({p.review})\nStage: {p.stage}\nJob/step: {p.job}/{p.step}")
+            self.review_how.setText("Select Choose start… to open the pictures and record your choice.")
+            self.review_timeline.setVisible(False)
+            self.review_spots.set_spots(None, [])
+            self.open_evidence.setVisible(False)
+            self.approve.setText("Choose start…")
+            self.reject.setVisible(False)
+            self._show_picture(None)
+            return
         self.review_detail.setPlainText(
             (f"{summary}\n\n" if summary else "")
             + (("Why it was held: " + "; ".join(view["reasons"]) + "\n\n") if view.get("reasons") else "")
@@ -1194,6 +1212,10 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Review list updated",
                                     f"{self.REVIEW_NAMES.get(p.review, p.review)} is no longer waiting (it was "
                                     "decided already, or its run moved on). The list now shows what is waiting.")
+            return
+        if p.review == "programme-start":
+            # A start is a choice, not an APPROVED/REJECTED evidence decision.
+            self.open_programme_start()
             return
         if p.review == "delivery":   # delivery decisions go through the QC review window
             self.open_delivery_review()

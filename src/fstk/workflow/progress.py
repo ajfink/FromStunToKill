@@ -242,6 +242,7 @@ class ProgressTracker:
 
     def __post_init__(self) -> None:
         self.steps: dict[str, StepProgress] = {}
+        self.dependencies = {str(s["id"]): tuple(s.get("after") or ()) for s in self.plan["steps"]}
         review_stages = _review_stages()
         for s in self.plan["steps"]:
             stage = s["stage"]
@@ -360,6 +361,17 @@ class ProgressTracker:
     def step_eta(self, sid: str) -> float | None:
         return self._eta_step(self.steps[sid], self.clock())
 
+    def _blocked_by_waiting_review(self, sid: str, waiting: set[str]) -> bool:
+        """A blocked step is waiting on a review only if every unfinished dependency traces to that review."""
+        if sid in waiting:
+            return True
+        step = self.steps.get(sid)
+        if step is None or step.status != "blocked":
+            return False
+        blockers = [dep for dep in self.dependencies.get(sid, ())
+                    if dep in self.steps and not self.steps[dep].done]
+        return bool(blockers) and all(self._blocked_by_waiting_review(dep, waiting) for dep in blockers)
+
     def snapshot(self) -> Snapshot:
         now = self.paused_at if self.paused_at is not None else self.clock()
         steps = list(self.steps.values())
@@ -367,7 +379,11 @@ class ProgressTracker:
         overall = sum(s.weight * s.credit() for s in steps) / total_w
         current = [s for s in steps if s.status == RUNNING]
         waiting = [s for s in steps if s.status == WAITING]
-        failed = worst_first(steps, lambda s: s.status)
+        waiting_ids = {s.id for s in waiting}
+        failed = worst_first([s for s in steps
+                              if not (s.status == "blocked" and
+                                      self._blocked_by_waiting_review(s.id, waiting_ids))],
+                             lambda s: s.status)
         done = sum(1 for s in steps if s.done)
         if done == len(steps):
             state = "finished"

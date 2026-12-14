@@ -31,6 +31,69 @@ def test_the_headline_names_the_step_that_failed_not_one_merely_out_of_date():
     assert "retime failed" in describe_job_state(STATE)
 
 
+def test_a_choice_review_is_not_reported_as_a_downstream_block():
+    """A Programme Start choice is a waiting review; dependent video/audio steps are not the real blocker."""
+    plan = {"job": "choice", "episode": "DS9:S04E04", "steps": [
+        {"id": "stack", "stage": "stack-render", "after": []},
+        {"id": "programme-start", "stage": "programme-start", "after": ["stack"]},
+        {"id": "trim", "stage": "video-trim", "after": ["programme-start"]},
+        {"id": "ld-audio", "stage": "dvd-free-audio", "after": ["trim"]},
+        {"id": "audio-quality", "stage": "audio-quality", "after": ["ld-audio"]},
+    ]}
+    state = {"steps": {
+        "stack": {"status": "passed"},
+        "programme-start": {"status": "awaiting-review"},
+        "trim": {"status": "blocked"},
+        "ld-audio": {"status": "blocked"},
+        "audio-quality": {"status": "blocked"},
+    }}
+    tracker = ProgressTracker(plan)
+    tracker.load_state(state)
+    snap = tracker.snapshot()
+    assert snap.state == "waiting"
+    assert snap.headline() == "Waiting for you: programme-start"
+    assert snap.failed == []
+
+
+def test_an_independent_block_still_outranks_a_waiting_review():
+    """A separate disk-space failure is real; only blocked descendants of the review are suppressed."""
+    plan = {"job": "choice", "episode": "DS9:S04E04", "steps": [
+        {"id": "programme-start", "stage": "programme-start", "after": []},
+        {"id": "trim", "stage": "video-trim", "after": ["programme-start"]},
+        {"id": "dvd-probe", "stage": "dvd-probe", "after": []},
+    ]}
+    state = {"steps": {
+        "programme-start": {"status": "awaiting-review"},
+        "trim": {"status": "blocked"},
+        "dvd-probe": {"status": "blocked"},
+    }}
+    tracker = ProgressTracker(plan)
+    tracker.load_state(state)
+    snap = tracker.snapshot()
+    assert snap.state == "failed"
+    assert [step.id for step in snap.failed] == ["dvd-probe"]
+
+
+def test_a_merge_is_still_a_failure_when_one_branch_is_independently_blocked():
+    plan = {"job": "choice", "episode": "DS9:S04E04", "steps": [
+        {"id": "programme-start", "stage": "programme-start", "after": []},
+        {"id": "trim", "stage": "video-trim", "after": ["programme-start"]},
+        {"id": "dvd-probe", "stage": "dvd-probe", "after": []},
+        {"id": "merge", "stage": "audio-quality", "after": ["trim", "dvd-probe"]},
+    ]}
+    state = {"steps": {
+        "programme-start": {"status": "awaiting-review"},
+        "trim": {"status": "blocked"},
+        "dvd-probe": {"status": "blocked"},
+        "merge": {"status": "blocked"},
+    }}
+    tracker = ProgressTracker(plan)
+    tracker.load_state(state)
+    snap = tracker.snapshot()
+    assert snap.state == "failed"
+    assert [step.id for step in snap.failed] == ["dvd-probe", "merge"]
+
+
 def test_saved_durations_and_steps_that_never_began():
     t = ProgressTracker(PLAN)
     t.load_state(STATE)

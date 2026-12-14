@@ -299,6 +299,8 @@ def test_the_server_says_which_files_it_is_sending_while_it_sends_them(serving, 
 
     mt.bring_media(EP, progress=progress)
     assert any(s["name"] == "master.mkv" and s["what"] == "sending" and s["peer"] == "127.0.0.1" for s in seen)
+    sending = [s for s in seen if s["name"] == "master.mkv"]
+    assert all("rate" not in s and " GiB" in s["line"] for s in sending)    # how far (and fast) the peer pulls
     assert server.sending() == []                                # nothing left once done
 
 

@@ -90,14 +90,30 @@ class MediaServer:
         self._tokens = itertools.count(1)
 
     def sending(self) -> list[dict]:
-        """Files a peer is fetching from this machine right now: {"name", "peer", "done", "total", "what"}."""
+        """Files a peer is fetching from this machine right now: {"name", "peer", "done", "total", "what", "line"}.
+        ``line``: how far, how fast and how long left ("152.3 of 410.0 GiB · 46 MB/s · about 1 h 30 min left"), the
+        rate the peer pulls at, measured here (owner 2026-12-14)."""
+        from fstk.core.rate import line
+
         with self._lock:
-            return [dict(v) for v in self._sending.values()]
+            entries = list(self._sending.values())
+        out = []
+        for v in entries:
+            row = {k: val for k, val in v.items() if k != "rate"}
+            rate = v.get("rate")
+            row["line"] = line(rate) if rate is not None else ""
+            out.append(row)
+        return out
 
     def _begin(self, path: Path, peer: str, what: str, total: int, start: int = 0) -> int:
         with self._lock:
             token = next(self._tokens)
-            self._sending[token] = {"name": path.name, "peer": peer, "done": start, "total": total, "what": what}
+            from fstk.core.rate import CHECK, MOVE, RateEstimator
+
+            rate = RateEstimator()
+            rate.update(start, total, CHECK if what == "checking" else MOVE)
+            self._sending[token] = {"name": path.name, "peer": peer, "done": start, "total": total, "what": what,
+                                    "rate": rate}
             return token
 
     def _end(self, token: int) -> None:
@@ -236,6 +252,7 @@ class MediaServer:
                             self.wfile.write(block)
                             sent += len(block)
                             entry["done"] = start + sent
+                            entry["rate"].update(start + sent, size)
                             if digest is not None:
                                 digest.update(block)
                 except (BrokenPipeError, ConnectionResetError, OSError):

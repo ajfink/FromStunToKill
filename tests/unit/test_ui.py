@@ -1903,3 +1903,44 @@ def test_no_restart_loop_when_the_local_copy_could_not_take_the_new_version(serv
     assert restarts == [] and "could not be updated" in w.banner.text() and "File exists" in w.banner.text()
     (tmp_path / "machine" / localcopy.COPY_ERROR).unlink()                 # a later refresh worked
     assert w.check_code_updated() is True
+
+
+@pytest.mark.gui
+def test_a_transfer_shows_its_speed_and_time_left_in_the_banner_and_the_machines_table(services, qtbot,
+                                                                                         monkeypatch, tmp_path):
+    """Owner 2026-12-14: "Bringing over …: 120.4 of 412.3 GiB" had no speed and no time; the Machines table had its
+    own estimate. Both now show the same figures."""
+    import threading
+    from datetime import UTC, datetime
+
+    from fstk.core.rate import GIB, MB
+    from fstk.ui import app as app_mod
+
+    w = _takeover_window(services, qtbot, monkeypatch, tmp_path)
+    monkeypatch.setattr(w, "publish_machine_status", lambda: None)
+    clock = {"t": 0.0}
+    monkeypatch.setattr(app_mod, "media_clock", lambda: clock["t"])
+    gate, said = threading.Event(), []
+    total = 400 * GIB
+
+    def bring(ep, progress=None, cancel=None):
+        done = 100 * GIB                                         # resumed part-way
+        progress(done, total, "DS9-S02E12-L1.tbc")
+        for _ in range(60):
+            clock["t"] += 1
+            done += 85 * MB
+            progress(done, total, "DS9-S02E12-L1.tbc")
+        gate.wait(5)
+        return {"media": [{"artifact": "stack_master", "status": "present"}]}
+
+    monkeypatch.setattr(services, "bring_media", bring)
+    monkeypatch.setattr(w, "set_banner", lambda text, *a, **k: said.append(text))
+    w.move_media("bring", "DS9:S01E20")
+    qtbot.waitUntil(lambda: any("85 MB/s" in s for s in said), timeout=5000)
+    assert any("left (DS9-S02E12-L1.tbc)" in s for s in said if "85 MB/s" in s)
+    running, _ = w.machine_jobs()
+    assert "85 MB/s" in running[0].step
+    left = (datetime.fromisoformat(running[0].eta_utc) - datetime.now(UTC)).total_seconds()
+    assert abs(left - (total - 100 * GIB - 60 * 85 * MB) / (85 * MB)) < 120
+    gate.set()
+    qtbot.waitUntil(lambda: not w._media_jobs, timeout=5000)

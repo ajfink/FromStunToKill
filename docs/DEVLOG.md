@@ -4291,3 +4291,18 @@ a ~60 s window blended with the whole run). Part 1 of 3: the estimator and downl
   percentage with one decimal below 1% (`progress.percent`).
 - Tests: test_rate (8), test_progress +2, test_intake_flow +1 (bytes on a real download path). Full suite 1280
   passed, 1 skipped; the known lossless-segments flake under -n 2 passes alone.
+
+
+## CP214 — Hand-off transfers show speed and time left (2026-12-14)
+
+Owner: ETA plan part 2 of 3, transfers.
+
+- `move_media` (send to / bring from the shared folder) feeds a `RateEstimator`; "checking every byte" passes are
+  phase `check` (they do not count towards the speed). Banner: "Bringing over S01E03's media: 152.3 of 410.0 GiB ·
+  46 MB/s · about 1 h 30 min left (file)". The estimate counts from this run, so a resumed copy is not flattered.
+- The Machines table's "receiving"/"sending" row shows the same speed, and its "until" is the banner's time left
+  (the old elapsed-over-copied figure is gone), so the two never disagree.
+- Direct hand-off: the sending machine's server measures the rate the peer pulls at; "Restart when idle" and the
+  close warning show it ("sending master.mkv for another machine (… · 52 MB/s · about 40 min left)").
+- `media_clock()` in app.py is the clock (replaced in tests).
+- Tests: `test_ui` +1 (banner and Machines row agree), `test_direct_transfer` (the server's line).

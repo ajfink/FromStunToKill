@@ -127,6 +127,13 @@ def launch_new_copy() -> int:
     return child.pid
 
 
+def media_clock() -> float:
+    """The clock a hand-off's transfer rate is measured with (replaced in tests)."""
+    import time
+
+    return time.monotonic()
+
+
 def restart_command() -> list[str]:
     """How a restart starts the app again: the same way this copy started, except that it goes through the launcher
     when the app runs from a local copy (the launcher refreshes it from the app folder first) or the local-copy
@@ -1368,11 +1375,17 @@ class MainWindow(QMainWindow):
             way = "bringing over" if p.get("how") == "bring" else "sending"
             total = int(p.get("total") or 0)
             size = f" ({int(p.get('done') or 0) / 2**30:,.1f} of {total / 2**30:,.1f} GiB)" if total else ""
+            if total and p.get("rate") is not None:
+                from fstk.core.rate import line
+
+                size = f" ({line(p['rate'])})"
             lines.append(f"{way} {episode}'s media{size}")
         with contextlib.suppress(Exception):
             for s in self.services.media_server_sending():
                 total = int(s.get("total") or 0)
                 size = f" ({int(s.get('done') or 0) / 2**30:,.1f} of {total / 2**30:,.1f} GiB)" if total else ""
+                if total and s.get("line"):
+                    size = f" ({s['line']})"
                 verb = "checking" if s.get("what") == "checking" else "sending"
                 lines.append(f"{verb} {s.get('name')} for another machine ({s.get('peer')}){size}")
         return lines
@@ -2189,18 +2202,22 @@ class MainWindow(QMainWindow):
         state = {"last": 0.0}
         if getattr(self, "_media_progress", None) is None:
             self._media_progress = {}
-        moved = self._media_progress[episode] = {"how": how, "done": 0, "total": 0, "t0": None, "done0": 0}
+        from fstk.core.rate import CHECK, MOVE, RateEstimator
+
+        rate = RateEstimator(clock=lambda: media_clock())     # speed and time left (owner 2026-12-14)
+        moved = self._media_progress[episode] = {"how": how, "done": 0, "total": 0, "rate": rate}
 
         def progress(done: int, total: int, name: str) -> None:
-            import time
+            from fstk.core.rate import line
 
-            now = time.monotonic()
-            if moved["t0"] is None:                  # rate from here on (a resumed copy starts part-way)
-                moved["t0"], moved["done0"] = now, done
+            now = media_clock()
+            checking = name.endswith("(checking every byte)")
+            rate.update(done, total, CHECK if checking else MOVE)
             moved.update(done=done, total=total, now=now)
             if now - state["last"] >= 2 or done >= total:
                 state["last"] = now
-                bridge.step.emit(f"{verb} {episode}'s media: {done / 2**30:,.1f} of {total / 2**30:,.1f} GiB ({name})")
+                said = line(rate) if not checking else f"{done / 2**30:,.1f} of {total / 2**30:,.1f} GiB"
+                bridge.step.emit(f"{verb} {episode}'s media: {said} ({name})")
 
         def work() -> None:
             try:
@@ -3092,7 +3109,6 @@ class MainWindow(QMainWindow):
     def _media_transfer_jobs(self) -> tuple[list, list]:
         """A hand-off's media being copied, for the machine status: (transfers, runs that join the queue once
         their media are here). Shown as "receiving" / "sending" on every machine (owner 2026-12-01)."""
-        import time
         from datetime import UTC, datetime, timedelta
 
         from fstk.workspace.machines import RECEIVING, SENDING, Job
@@ -3100,16 +3116,18 @@ class MainWindow(QMainWindow):
         moving, after = [], []
         waiting = getattr(self, "_queue_after_bring", None) or set()
         for episode, p in list((getattr(self, "_media_progress", None) or {}).items()):
+            from fstk.core.rate import line
+
             done, total = int(p.get("done") or 0), int(p.get("total") or 0)
-            step = f"{done / 2**30:,.1f} of {total / 2**30:,.1f} GiB" if total else "starting"
+            rate = p.get("rate")
+            step = (line(rate, left=False) if rate is not None else
+                    f"{done / 2**30:,.1f} of {total / 2**30:,.1f} GiB") if total else "starting"
             if p.get("how") == "bring" and episode in waiting:
                 step += "; then joins the queue"
             eta = ""
-            t0 = p.get("t0")
-            if t0 is not None and total > done:
-                elapsed, copied = time.monotonic() - t0, done - int(p.get("done0") or 0)
-                if elapsed >= 10 and copied > 0:
-                    eta = (datetime.now(UTC) + timedelta(seconds=(total - done) * elapsed / copied)).isoformat()
+            left = rate.shown_remaining() if rate is not None else None      # the same figure as the banner
+            if left is not None and total > done:
+                eta = (datetime.now(UTC) + timedelta(seconds=left)).isoformat()
             moving.append(Job(episode, RECEIVING if p.get("how") == "bring" else SENDING, step, eta, "window"))
         for episode in sorted(waiting):
             kind = "remaining work"

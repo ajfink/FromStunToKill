@@ -4258,3 +4258,16 @@ Owner: Mac bundle (CP208), "anything to learn?".
 - Tests: test_install +2, test_ui +1, test_copies_app (restart_command); full suite 1270 passed, 1 skipped. The Mac still runs CP208's launcher: once,
   remove `~/Library/Application Support/FromStunToKill/app.new` (and app.old if present) or start the app from the
   share's FromStunToKill.command; after that CP211's own launcher does the refreshes.
+
+
+## CP212 — DVD opening packs from recent runs (2026-12-14)
+
+Owner: commit the packs the app saved on W:.
+
+- Added DS9 S03E07 (Civil Defense, opening at DVD frame 65), S03E11 (Past Tense, Part I, 35), S03E12 (Past Tense,
+  Part II, 31), with their index entries. Saved by the app, so the pack records the DVD file, not the disc name
+  (index `disc` null).
+- Not taken: the app's re-saves of S01E03 and S01E06. They agree with the packaged packs (opening frames 64 and 33)
+  but replace the recorded disc name and DVD length with the file name; the packaged ones stay. The re-saves are kept
+  on W: under FSTK Shared\opening-pack-resaves. VOY S01E02 stays out (owner, earlier).
+- Opening-pack tests: 22 passed.

@@ -331,12 +331,36 @@
     "runner_up_ncc": 0.17
    },
    {
+    "code": "S03E07",
+    "title": "Civil Defense",
+    "disc": null,
+    "opening_dvd_frame": 65,
+    "seconds": 12.012,
+    "runner_up_ncc": 0.146
+   },
+   {
     "code": "S03E08",
     "title": "Meridian",
     "disc": null,
     "opening_dvd_frame": 66,
     "seconds": 12.012,
     "runner_up_ncc": 0.094
+   },
+   {
+    "code": "S03E11",
+    "title": "Past Tense, Part I",
+    "disc": null,
+    "opening_dvd_frame": 35,
+    "seconds": 12.012,
+    "runner_up_ncc": 0.383
+   },
+   {
+    "code": "S03E12",
+    "title": "Past Tense, Part II",
+    "disc": null,
+    "opening_dvd_frame": 31,
+    "seconds": 12.012,
+    "runner_up_ncc": 0.206
    }
   ],
   "VOY": [

@@ -108,6 +108,15 @@ def chroma_noise(p: Planes) -> dict[str, float] | None:
             "dot_crawl_luma": checker_energy(p.y), "dot_crawl_chroma": max(checker_energy(u), checker_energy(v))}
 
 
+def still_flicker(prev: Planes, cur: Planes) -> float | None:
+    """Mean colour change (|ΔCb| + |ΔCr|, codes) between two consecutive frames where luma is still: colour noise
+    and cross-colour flicker, which the chroma cleanup should take away (ADR 0025; the chroma test's measure)."""
+    still = cv2.blur(np.abs(cur.y - prev.y).astype(np.float32), (5, 5)) < 1.5
+    dc = np.abs(cur.u - prev.u) + np.abs(cur.v - prev.v)
+    stc = cv2.resize(still.astype(np.uint8), (dc.shape[1], dc.shape[0]), interpolation=cv2.INTER_NEAREST) > 0
+    return float(dc[stc].mean()) if int(stc.sum()) > 500 else None
+
+
 def checker_energy(a: np.ndarray, block: int = 16) -> float:
     """RMS over blocks of the Nyquist-checkerboard component (the signature of composite dot crawl)."""
     h, w = (a.shape[0] // block) * block, (a.shape[1] // block) * block

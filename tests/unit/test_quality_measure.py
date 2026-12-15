@@ -110,3 +110,17 @@ def test_cross_colour_excess_does_not_move_with_colour_noise():
     quiet, noisy = cross_colour(planes(1.0)), cross_colour(planes(2.0))
     assert noisy["ratio"] < quiet["ratio"]
     assert abs(noisy["excess"] - quiet["excess"]) < 0.25 * quiet["excess"]
+
+
+def test_still_flicker_counts_colour_change_only_where_luma_is_still():
+    from fstk.quality.measure import still_flicker
+
+    y = np.full((96, 128), 100.0, np.float32)
+    r = np.random.default_rng(2)
+    a = Planes(y, (128 + r.normal(0, 1, (96, 64))).astype(np.float32), np.full((96, 64), 128, np.float32))
+    b = Planes(y, (128 + r.normal(0, 1, (96, 64))).astype(np.float32), np.full((96, 64), 128, np.float32))
+    noisy = still_flicker(a, b)
+    assert noisy is not None and 0.9 < noisy < 1.4                 # |N(0,1) - N(0,1)| has mean 2/sqrt(pi) ≈ 1.13
+    assert still_flicker(a, a) == 0.0
+    moving = Planes(y + np.random.default_rng(3).normal(0, 20, y.shape).astype(np.float32), b.u, b.v)
+    assert still_flicker(a, moving) is None                         # nothing still to measure on

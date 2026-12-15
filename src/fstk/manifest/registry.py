@@ -246,7 +246,9 @@ FIELDS: tuple[FieldDef, ...] = (
     _F("quality.dropouts_found", "measurement", "int", "Dropouts detected after stacking", "count", minimum=0),
     _F("quality.verdict", "measurement", "str", "Per-episode quality report verdict (CLEAN / REVIEW / FAIL)"),
     _F("quality.dropouts_fixed", "measurement", "int", "Dropouts concealed from LD neighbours", "count", minimum=0),
-    _F("quality.chroma_denoise", "measurement", "str", "Chroma-only denoise applied (off | strength/limit)"),
+    _F("quality.chroma_denoise", "measurement", "str",
+       "Chroma cleanup in the finishing script: \"off\", \"mvtools-degrain2 thsadc N\" (ADR 0025, CP223) or, "
+       "before CP223, the static-area filter's \"strength/limit\""),
     _F("quality.audio_events_found", "measurement", "int", "Clicks and digital gaps found in the LD stereo", "count", minimum=0),
     _F("quality.audio_repaired", "measurement", "int", "Short clicks/gaps filled by linear prediction", "count", minimum=0),
     _F("quality.ld_lufs", "measurement", "number", "LD stereo integrated loudness", "LUFS"),

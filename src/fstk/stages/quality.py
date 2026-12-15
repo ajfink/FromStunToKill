@@ -22,14 +22,16 @@ import numpy as np
 from fstk.core.errors import ArtifactError, GateError
 from fstk.core.fsio import atomic_write_bytes, atomic_write_json, read_json
 from fstk.core.timeutil import utc_now_iso, utc_stamp
-from fstk.media.finish import finish_script
+from fstk.media.finish import CHROMA_CLEANUP, finish_script
 from fstk.quality import conceal, geometry, measure
 
 from .base import ArtifactExists, SpaceNeed, Stage, StepOutput, StepPlan, ValueSet, register
 
 SCHEMA = "fstk-video-quality-v1"
-CHROMA_NOISE_TRIGGER = 2.5      # median Cb/Cr residual std (8-bit codes, luma-flat areas) above which denoise runs
-CHROMA_DENOISE = {"strength": 0.5, "limit": 2.0}
+#: Chroma cleanup modes (ADR 0025): "auto" and "on" both clean every episode (the chroma test found it helped on
+#: every stretch of five episodes, stacked and single, so there is no threshold to decide on); "off" leaves chroma.
+CHROMA_MODES = ("auto", "on", "off")
+CHROMA_LITTLE_EFFECT = 0.10     # the report says so when the cleanup takes less than 10 % of the colour noise away
 FRAME_DEFECT_CAP = 0.02         # a frame with > 2 % flagged pixels is a flash/scene event, not a dropout
 MAX_DEFECT_HEIGHT = 14
 SAMPLE_COUNT = 36
@@ -137,10 +139,11 @@ class ScanCheckpoint:
 @register
 class VideoQuality(Stage):
     id = "video-quality"
-    title = "Picture quality: measure, conceal dropouts, crop/aspect lock, optional chroma denoise"
+    title = "Picture quality: measure, conceal dropouts, crop/aspect lock, chroma cleanup"
     description = ("One sequential pass over the chain: levels, grain, chroma noise, dropouts, active "
-                   "area. Builds the finishing script (LD-only dropout concealment, locked crop, chroma-only denoise "
-                   "when measured necessary). Never alters luma grain; the DVD is only a measuring reference.")
+                   "area. Builds the finishing script (LD-only dropout concealment, locked crop, MVTools chroma "
+                   "cleanup, ADR 0025) and measures colour noise and flicker before and after. Never alters luma "
+                   "grain; the DVD is only a measuring reference.")
     requires = (ValueSet("video.frames"), ArtifactExists("encode_script"))
     writes = ("quality.crop", "quality.sar", "quality.dar", "quality.dropouts_found", "quality.dropouts_fixed",
               "quality.chroma_denoise")
@@ -185,7 +188,7 @@ class VideoQuality(Stage):
                               "frames": m.require("video.frames"), "chroma": m.get("mode.chroma_output") or "422",
                               "dvd": bool(m.get("mode.dvd_reference_available") is True and m.get("video.dvd_alignment")
                                           and m.artifact("dvd")),
-                              "chroma_mode": str(params.get("chroma_denoise", "auto")),
+                              "chroma_mode": _chroma_mode(params),
                               "lossless_on": lossless, "letterbox": m.get("mode.letterbox_crop") is True,
                               "conceal": bool(params.get("conceal", True))})
 
@@ -388,23 +391,21 @@ class VideoQuality(Stage):
         # ---- hybrid cadence plan (advisory: lists video-origin stretches that 5->4 decimation would judder)
         report["hybrid"] = self._hybrid(ctx, m, Path(d["report"]))
 
-        # ---- chroma denoise decision (metric decides)
+        # ---- chroma cleanup (ADR 0025): on unless switched off; what it did is measured in the proof below
         chroma_med = max(report["chroma"].get("cb_std", 0), report["chroma"].get("cr_std", 0))
         mode = d["chroma_mode"]
-        denoise = None
-        if mode == "on" or (mode == "auto" and chroma_med > CHROMA_NOISE_TRIGGER):
-            denoise = dict(CHROMA_DENOISE)
-        report["chroma_decision"] = {"mode": mode, "measured_chroma_std": round(chroma_med, 3),
-                                     "trigger": CHROMA_NOISE_TRIGGER, "applied": denoise}
+        denoise = None if mode == "off" else dict(CHROMA_CLEANUP)
+        report["chroma_decision"] = {"mode": mode, "measured_chroma_std": round(chroma_med, 3), "applied": denoise}
 
         # ---- build the finishing script and prove it
         fix_tuples = [(f.frame, f.src, f.dx, f.dy, f.x, f.y, f.w, f.h) for f in fixes]
         text = finish_script(source_text, expected_frames=int(info["frames"]),
-                             crop=lock["crop"], chroma_denoise=denoise, dropout_fixes=fix_tuples)
+                             crop=lock["crop"], chroma_cleanup=denoise, dropout_fixes=fix_tuples)
         script_out = Path(d["script"])
         atomic_write_bytes(script_out, text.encode("utf-8"))
         proof = self._prove(ctx, vs, base, script_out, info, fixes, lock, bool(denoise))
         report["proof"] = proof
+        report["chroma_decision"]["effect"] = proof.get("chroma_effect")
         if lossless_report is not None:
             report["lossless_intermediate"] = lossless_report
         report["dropouts"] = {"found": found, "concealed": len(fixes), "residual": spread(residual, 500),
@@ -422,7 +423,8 @@ class VideoQuality(Stage):
         out.measure("quality.dar", lock["dar"])
         out.measure("quality.dropouts_found", int(found))
         out.measure("quality.dropouts_fixed", len(fixes))
-        out.measure("quality.chroma_denoise", "off" if not denoise else f"{denoise['strength']}/{denoise['limit']}")
+        out.measure("quality.chroma_denoise", "off" if not denoise else
+                    f"{denoise['method']} thsadc {denoise['thsadc']}")
         out.artifacts["finish_script"] = {"root": "scripts", "name": script_out.name}
         out.artifacts["quality_fixes"] = {"root": "reports", "name": Path(d["fixes"]).name}
         out.artifacts["quality_video_report"] = {"root": "reports", "name": Path(d["report"]).name}
@@ -533,9 +535,19 @@ class VideoQuality(Stage):
         checked, luma_diff_px, retention = 0, 0, []
         fix_frames = sorted({f.frame for f in fixes})
         quiet = [n for n in (info["frames"] // 3, info["frames"] // 2, 2 * info["frames"] // 3) if n not in fix_frames]
+        quiet = [n for n in quiet if n >= 1]
+        effect = {"before": [], "after": []}            # colour noise and still-area flicker, chain vs finished
         for n in fix_frames[:6] + quiet:
-            a = next(iter(vs.iter_planes(base, n, n)))
-            b = next(iter(vs.iter_planes(finish, n, n)))
+            if n in quiet:
+                pa = list(vs.iter_planes(base, n - 1, n))
+                pb = list(vs.iter_planes(finish, n - 1, n))
+                a, b = pa[-1], pb[-1]
+                crop_c = _crop_planes(pa, c, info)
+                for key, (prev, cur) in (("before", crop_c), ("after", (pb[0], pb[1]))):
+                    effect[key].append((measure.chroma_noise(cur), measure.still_flicker(prev, cur)))
+            else:
+                a = next(iter(vs.iter_planes(base, n, n)))
+                b = next(iter(vs.iter_planes(finish, n, n)))
             ya = a.y[c["top"]:info["height"] - c["bottom"], c["left"]:info["width"] - c["right"]].copy()
             mask = np.zeros_like(ya, bool)
             for f in (x for x in fixes if x.frame == n):
@@ -550,10 +562,55 @@ class VideoQuality(Stage):
             issues.append(f"luma changed outside concealed rectangles ({luma_diff_px} px in {checked} frames): "
                           "the finishing script must never touch grain")
         return {"issues": issues, "frames_checked": checked, "luma_changed_outside_fixes_px": luma_diff_px,
-                "luma_grain_retention_ratio": [round(r, 4) for r in retention], "chroma_denoise_applied": denoised}
+                "luma_grain_retention_ratio": [round(r, 4) for r in retention], "chroma_denoise_applied": denoised,
+                "chroma_effect": _chroma_effect(effect)}
 
     def verify(self, ctx, plan, output):
         return list(output.data["issues"])
+
+
+def _chroma_mode(params) -> str:
+    mode = str(params.get("chroma_denoise", "auto"))
+    if mode not in CHROMA_MODES:
+        raise GateError(f"chroma cleanup mode {mode!r}: expected one of {CHROMA_MODES}")
+    return mode
+
+
+def _crop_planes(planes: list, c: dict, info: dict) -> tuple:
+    """The chain's frames cut to the finished raster, so before and after are measured on the same picture."""
+    from fstk.quality.frames import Planes
+
+    h, w = info["height"], info["width"]
+    out = []
+    for p in planes:
+        sy, sx = h // p.u.shape[0], w // p.u.shape[1]
+        out.append(Planes(p.y[c["top"]:h - c["bottom"], c["left"]:w - c["right"]],
+                          p.u[c["top"] // sy:(h - c["bottom"]) // sy, c["left"] // sx:(w - c["right"]) // sx],
+                          p.v[c["top"] // sy:(h - c["bottom"]) // sy, c["left"] // sx:(w - c["right"]) // sx]))
+    return tuple(out)
+
+
+def _chroma_effect(effect: dict) -> dict | None:
+    """Colour noise (larger of Cb/Cr std in luma-flat areas) and still-area flicker, chain vs finished, on the same
+    frames; and whether the cleanup took little away (``CHROMA_LITTLE_EFFECT``)."""
+    def mean(key, pick):
+        vals = [pick(x) for x in effect[key] if pick(x) is not None]
+        return round(float(np.mean(vals)), 3) if vals else None
+
+    noise = lambda x: max(x[0]["cb_std"], x[0]["cr_std"]) if x[0] else None    # noqa: E731
+    flick = lambda x: x[1]                                                       # noqa: E731
+    out = {"noise_before": mean("before", noise), "noise_after": mean("after", noise),
+           "flicker_before": mean("before", flick), "flicker_after": mean("after", flick),
+           "frames": len(effect["before"])}
+    if not out["frames"]:
+        return None
+    nb, na = out["noise_before"], out["noise_after"]
+    out["noise_change_pct"] = round(100 * (na - nb) / nb, 1) if nb and na is not None else None
+    fb, fa = out["flicker_before"], out["flicker_after"]
+    out["flicker_change_pct"] = round(100 * (fa - fb) / fb, 1) if fb and fa is not None else None
+    out["little_effect"] = bool(out["noise_change_pct"] is not None
+                                and out["noise_change_pct"] > -100 * CHROMA_LITTLE_EFFECT)
+    return out
 
 
 def _boxes(mask: np.ndarray):

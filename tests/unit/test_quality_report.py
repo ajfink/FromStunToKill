@@ -98,3 +98,18 @@ def test_cross_colour_is_reported_as_an_excess_and_the_disc_sound_errors_get_a_r
     row = report.efm_row(sel)
     assert row["status"] == "NOTE" and "175 uncorrectable C2 frames, 2,076 samples muted" in row["detail"]
     assert "the only copy" in row["detail"] and report.efm_row(None) is None
+
+
+def test_the_chroma_cleanup_row_gives_its_effect_before_and_after():
+    """ADR 0025: what the cleanup took away, on the same frames; a note when it took little."""
+    cd = {"mode": "auto", "measured_chroma_std": 1.8, "applied": {"method": "mvtools-degrain2"},
+          "effect": {"noise_before": 1.8, "noise_after": 1.1, "noise_change_pct": -38.9, "flicker_before": 1.7,
+                     "flicker_after": 0.7, "flicker_change_pct": -58.8, "frames": 3, "little_effect": False}}
+    row = report._chroma_row(cd)
+    assert row["status"] == "PASS" and "colour noise 1.8 → 1.1 (-38.9%)" in row["detail"]
+    little = report._chroma_row({**cd, "effect": {**cd["effect"], "noise_after": 1.75, "noise_change_pct": -2.8,
+                                                  "little_effect": True}})
+    assert little["status"] == "NOTE" and "took little away" in little["detail"]
+    assert report._chroma_row({"mode": "off", "measured_chroma_std": 1.8, "applied": None})["detail"].startswith("off")
+    old = report._chroma_row({"measured_chroma_std": 1.2, "trigger": 2.5, "applied": None})   # before CP223
+    assert old["check"] == "chroma noise" and "trigger 2.5" in old["detail"]

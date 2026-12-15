@@ -1,9 +1,13 @@
-"""Finishing script: the chain (encode script + operator fixes) plus crop, optional chroma-only denoise and
-dropout concealment.
+"""Finishing script: the chain (encode script + operator fixes) plus crop, the chroma cleanup and dropout
+concealment.
 
 Stacked on that chain's text (``# fstk-finish-base-sha256`` guards staleness). Order is fixed and
 deliberate: chain → dropout concealment (needs the real neighbours) →
-chroma denoise (luma, i.e. grain, is never touched) → crop.
+chroma cleanup (luma, i.e. grain, is never touched) → crop.
+
+The chroma cleanup (CP223, ADR 0025, owner 2026-12-15) is MVTools' motion-compensated Degrain2 on Cb/Cr of the
+finished film frames, luma passed through. It replaces the static-area temporal filter of CP62, which did about a
+third as much (chroma test on five episodes, project doc FINDING-CHROMA-CLEANUP-TEST).
 """
 from __future__ import annotations
 
@@ -17,9 +21,13 @@ def finish_matches_base(finish_text: str, base_text: str) -> bool:
     return f"# fstk-finish-base-sha256: {base_sha(base_text)}" in finish_text
 
 
+#: MVTools settings of the chroma cleanup, as measured in the chroma test (tools/chroma_test, CP206-CP223)
+CHROMA_CLEANUP = {"method": "mvtools-degrain2", "blksize": 16, "overlap": 8, "thsad": 400, "thsadc": 300}
+
+
 def finish_script(base_text: str, *, expected_frames: int, crop: dict | None = None,
-                  chroma_denoise: dict | None = None, dropout_fixes: list[tuple] | None = None) -> str:
-    """``dropout_fixes``: (frame, src, dx, dy, x, y, w, h). ``chroma_denoise``: {"strength": 0..1, "limit": codes}.
+                  chroma_cleanup: dict | None = None, dropout_fixes: list[tuple] | None = None) -> str:
+    """``dropout_fixes``: (frame, src, dx, dy, x, y, w, h). ``chroma_cleanup``: ``CHROMA_CLEANUP`` (or None: off).
 
     ``crop``: {"left","top","right","bottom"} (all even). Every option off → the script equals the base.
     """
@@ -65,22 +73,24 @@ def finish_script(base_text: str, *, expected_frames: int, crop: dict | None = N
                 "for _p in _pieces[1:]:",
                 "    out = out + _p",
                 f"assert out.num_frames == {expected_frames}, ('dropout concealment changed the frame count', out.num_frames)"]
-    if chroma_denoise:
-        s, lim = float(chroma_denoise["strength"]), float(chroma_denoise["limit"])
-        if not 0 < s <= 1 or lim <= 0:
-            raise ArtifactError("chroma_denoise needs 0 < strength <= 1 and limit > 0 (8-bit codes)")
-        out += ["# --- chroma-only temporal denoise in static areas (luma / grain untouched) ---",
-                "_bits = out.format.bits_per_sample",
-                "_k = 1 << (_bits - 8)",
-                "_prev, _next = out[0] + out[:-1], out[1:] + out[-1]",
-                "_ly = [core.std.ShufflePlanes(c, 0, vs.GRAY) for c in (out, _prev, _next)]",
-                "_act = core.std.Expr(_ly, 'x y - abs x z - abs max')",
-                "_cw, _ch = out.width >> out.format.subsampling_w, out.height >> out.format.subsampling_h",
-                "_actc = core.resize.Bilinear(_act, width=_cw, height=_ch)",
-                "_mask = core.std.ShufflePlanes([out, _actc, _actc], [0, 0, 0], vs.YUV)",
-                f"_lim, _T = {lim} * _k, 6 * _k",
-                f"_expr = f'a {{_T}} < x y + z + 3 / x - {{_lim}} min -{{_lim}} max {s} * x + x ?'",
-                "out = core.std.Expr([out, _prev, _next, _mask], ['x', _expr, _expr])"]
+    if chroma_cleanup:
+        c = dict(chroma_cleanup)
+        if c.get("method") != "mvtools-degrain2":
+            raise ArtifactError(f"unknown chroma cleanup {c.get('method')!r}")
+        blk, ovl, thsad, thsadc = (int(c[k]) for k in ("blksize", "overlap", "thsad", "thsadc"))
+        if blk not in (8, 16, 32) or not 0 <= ovl < blk or ovl % 2 or thsad <= 0 or thsadc <= 0:
+            raise ArtifactError(f"chroma cleanup settings out of range: {c}")
+        out += ["# --- chroma cleanup: MVTools motion-compensated Degrain2 on Cb/Cr (luma / grain untouched) ---",
+                "# ADR 0025. Motion is analysed on luma between consecutive film frames, two each way; only the",
+                "# chroma planes are averaged along it, and luma is taken back from the frames as they were.",
+                "_sup = core.mv.Super(out, pel=2, sharp=2)",
+                f"_vec = {{(_b, _d): core.mv.Analyse(_sup, isb=_b, delta=_d, blksize={blk}, overlap={ovl}, "
+                "truemotion=True) for _b in (True, False) for _d in (1, 2)}",
+                "_clean = core.mv.Degrain2(out, _sup, _vec[(True, 1)], _vec[(False, 1)], _vec[(True, 2)], "
+                f"_vec[(False, 2)], thsad={thsad}, thsadc={thsadc}, plane=3)",
+                "out = core.std.ShufflePlanes([out, _clean, _clean], [0, 1, 2], vs.YUV)",
+                f"assert out.num_frames == {expected_frames}, ('chroma cleanup changed the frame count', "
+                "out.num_frames)"]
     if crop and any(crop.values()):
         c = crop
         if any(int(v) % 2 for v in c.values()):

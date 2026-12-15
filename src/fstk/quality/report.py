@@ -15,6 +15,29 @@ def _row(area: str, check: str, status: str, detail: str) -> dict[str, str]:
     return {"area": area, "check": check, "status": status, "detail": detail}
 
 
+def _chroma_row(cd: dict) -> dict:
+    """The chroma cleanup: what it took away, measured on the same frames before and after (ADR 0025)."""
+    applied, eff = cd.get("applied"), cd.get("effect") or {}
+    if "trigger" in cd:                                   # a report from before CP223: the static-area filter
+        return _row("Chroma", "chroma noise", "NOTE" if applied else "PASS",
+                    f"measured {cd.get('measured_chroma_std')} (trigger {cd.get('trigger')}); "
+                    + ("denoise applied to chroma only, luma untouched" if applied else "no denoise"))
+    if not applied:
+        return _row("Chroma", "chroma cleanup", "NOTE", f"off (mode {cd.get('mode')}); colour noise "
+                                                       f"{cd.get('measured_chroma_std')}")
+    if not eff:
+        return _row("Chroma", "chroma cleanup", "NOTE", "MVTools Degrain2 on chroma, luma untouched; its effect "
+                                                       "was not measured")
+    detail = (f"MVTools Degrain2 on chroma, luma untouched: colour noise {eff.get('noise_before')} → "
+              f"{eff.get('noise_after')} ({eff.get('noise_change_pct'):+}%), still-area colour flicker "
+              f"{eff.get('flicker_before')} → {eff.get('flicker_after')}"
+              + (f" ({eff.get('flicker_change_pct'):+}%)" if eff.get("flicker_change_pct") is not None else "")
+              + f", on {eff.get('frames')} frames")
+    if eff.get("little_effect"):
+        detail += "; it took little away on this episode"
+    return _row("Chroma", "chroma cleanup", "NOTE" if eff.get("little_effect") else "PASS", detail)
+
+
 def _video_rows(v: dict) -> list[dict]:
     rows: list[dict] = []
     lv = v.get("levels", {})
@@ -32,9 +55,7 @@ def _video_rows(v: dict) -> list[dict]:
                          + (f"; {'; '.join(g['warnings'])}" if g.get("warnings") else "")))
     cd = v.get("chroma_decision", {})
     if cd:
-        rows.append(_row("Chroma", "chroma noise", "NOTE" if cd.get("applied") else "PASS",
-                         f"measured {cd.get('measured_chroma_std')} (trigger {cd.get('trigger')}); "
-                         + ("denoise applied to chroma only, luma untouched" if cd.get("applied") else "no denoise")))
+        rows.append(_chroma_row(cd))
     if v.get("cross_colour_excess") is not None:
         rows.append(_row("Chroma", "cross-colour (colour activity at luma detail, above the colour noise)", "NOTE",
                          f"{v['cross_colour_excess']} codes above flat areas (ratio {v.get('cross_colour_ratio')}, "

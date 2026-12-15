@@ -96,7 +96,7 @@ def test_conceals_the_planted_dropout_locks_crop_and_leaves_grain_alone(env):
     assert m.get("quality.crop") == {"left": 4, "top": 2, "right": 4, "bottom": 2}
     assert m.get("quality.dar") == "4:3" or m.get("quality.dar")
     assert m.get("quality.dropouts_found") == 1 and m.get("quality.dropouts_fixed") == 1
-    assert m.get("quality.chroma_denoise") == "off"            # chroma is clean: the metric says leave it
+    assert m.get("quality.chroma_denoise") == "mvtools-degrain2 thsadc 300"   # ADR 0025: on unless switched off
     rep = (prof.root("reports", EP) / m.artifact("quality_video_report")["name"])
     import json
     r = json.loads(rep.read_text())
@@ -105,25 +105,28 @@ def test_conceals_the_planted_dropout_locks_crop_and_leaves_grain_alone(env):
     assert r["dropouts"]["residual_count"] == 0
     script = (prof.root("scripts", EP) / m.artifact("finish_script")["name"]).read_text()
     assert "DROPOUT_FIXES = [(30," in script and "Crop(out, left=4" in script and "Expr" not in script
+    assert "core.mv.Degrain2(" in script and "ShufflePlanes([out, _clean, _clean]" in script
+    assert script.index("DROPOUT_FIXES") < script.index("mv.Degrain2") < script.index("Crop(out")
+    eff = r["chroma_decision"]["effect"]
+    assert eff["frames"] == 2 and eff["noise_before"] is not None   # the third quiet frame (30) holds the fix and eff["noise_after"] is not None
 
 
-def test_noisy_chroma_turns_the_chroma_only_denoise_on(env, monkeypatch):
+def test_the_chroma_cleanup_can_be_switched_off_and_a_bad_mode_is_refused(env):
+    """ADR 0025: auto and on clean every episode (no threshold); off leaves the chroma as it is."""
     prof, ws = env
-    import tests.integration.test_quality_stage as me
-    orig = me.frame
-
-    def noisy(i):
-        p = orig(i)
-        rng = np.random.default_rng(i)
-        return Planes(p.y, (p.u + rng.normal(0, 5, p.u.shape)).astype(np.float32),
-                      (p.v + rng.normal(0, 5, p.v.shape)).astype(np.float32))
-    monkeypatch.setattr(me, "frame", noisy)
-    st = run(prof)["steps"]["q"]
+    st = run(prof, {"chroma_denoise": "off"})["steps"]["q"]
     assert st["status"] == "passed", st.get("issues")
     m = ws.store.load()
-    assert m.get("quality.chroma_denoise") == "0.5/2.0"
+    assert m.get("quality.chroma_denoise") == "off"
     script = (prof.root("scripts", EP) / m.artifact("finish_script")["name"]).read_text()
-    assert "chroma-only temporal denoise" in script
+    assert "mv.Degrain2" not in script
+    from fstk.core.errors import GateError
+    from fstk.stages.quality import _chroma_mode
+
+    assert [_chroma_mode({"chroma_denoise": x}) for x in ("auto", "on", "off")] == ["auto", "on", "off"]
+    assert _chroma_mode({}) == "auto"
+    with pytest.raises(GateError, match="chroma cleanup mode 'sometimes'"):
+        _chroma_mode({"chroma_denoise": "sometimes"})
 
 
 def test_an_interrupted_scan_continues_where_it_stopped_with_the_same_result(env, tmp_path, monkeypatch):

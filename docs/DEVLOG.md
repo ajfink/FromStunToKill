@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP222 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
-branch `fromstuntokill-app`) is at 611f475 (CP219 + plan update, pushed 2026-12-14 on the owner's word); CP220–CP222 are not pushed.
+**HEAD:** CP223 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
+branch `fromstuntokill-app`) is at 611f475 (CP219 + plan update, pushed 2026-12-14 on the owner's word); CP220–CP223 are not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-14 by Claude (session 01MFvbB3).
 
@@ -19,15 +19,15 @@ Push only when the owner says so.
 |---|---|---|---|---|
 | O1 | Re-render S04E04 and S04E15 with Orc's Dropout Correction (CP216) | owner (Legion) | S04E04 re-rendered (Legion 2026-12-14: Orc ran the `dropout_correct` node; 82,093 frames; old master kept); its QC failed on a QC bug fixed in CP220. S04E15 not yet | Restart the app (CP220), then run S04E04's delivery again: only QC and the episode report run. Check the report's "RF dropouts" row PASS. Then deliver S04E15 the same way. |
 | O2 | Chroma cleanup test | Claude | **done** on five episodes (CP221–CP222): S01E01/E02/E03 (stacks, DVD), S04E03/E04 (single, no DVD). No episode has measurable rainbow | Nothing owed. If an episode with obvious rainbows (stripes, grilles, small text) turns up, run the tool on it (README). |
-| O3 | Replace the static-area chroma filter with MVTools chroma Degrain | owner decision | proposal final (project doc FINDING-CHROMA-CLEANUP-TEST): on by default for every episode, no threshold, no edge guard; 118 stretches, noise −39% and flicker −54…−63% on every episode; DVD error ±0.1%; the one ~1% case is scrolling credits, invisible | Owner decides; then build (finish.py chroma step, quality report before/after, ADR). |
+| O3 | MVTools chroma cleanup replaces the static-area filter (ADR 0025) | Claude | **built** (CP223) | Owner: next deliveries run it automatically (video-quality); check the episode report's "chroma cleanup" row (colour noise and flicker before → after). Episodes already finished keep their scripts until video-quality runs again. First real run of the `mv.Degrain2` lines is owed. |
 | O4 | S04E03 after the "removed from list" mix-up (CP218) | owner (Legion) | intake done (Legion 2026-12-14 18:01; 1 capture) | Deliver it: dropout correction runs on it automatically (one capture). |
 | O5 | Mac: one-time manual step after CP211 | owner (Mac) | open | Start once with `FromStunToKill.command` on the share, or delete `~/Library/Application Support/FromStunToKill/app.new` and `app.old`. |
 | O7 | Check other S04-era sidecars: two S04 L1 captures read about 2 dB below earlier L captures | unassigned | idea | Score the S04 items' sidecars (`fstk.workspace.copies.score_sidecar`) when they are downloaded. |
 | O8 | Speeding up video-quality option 2 (merge nearby repair spots) | unassigned | open since 2026-11-24 | See project doc OPEN-DECISIONS. |
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
-| O10 | New opening pack on W: not committed: `src/fstk/data/dvd_openings/DS9/S01E02.npz` and an `index.json` change (saved by the app 2026-12-14/15; `VOY/S01E02.npz` stays untracked as before) | owner decides | uncommitted on W: | Owner says whether to commit it as an opening pack (as CP212 did; check the app's save kept the disc name and DVD length). |
 
 ## Done recently (newest first; details in the CP entries)
+- CP223 MVTools chroma cleanup on every episode (ADR 0025); the S01E02 opening pack removed from W: (owner: not wanted)
 - CP222 chroma test on S01E01/E02 (Emissary, one DVD) and S04E03
 - CP221 chroma cleanup test run on S04E04 without a DVD
 - CP220 QC checks the video against its encode, not an earlier deliverable's hash
@@ -4519,4 +4519,32 @@ capture) in the Legion's working folder.
   no measurable rainbow (master detail/flat 1.11–1.30, at or below each DVD's). S01E02's DVD error +0.08% overall,
   most of it from the scrolling end credits (one stretch +1%, invisible on the still sheet); S01E01 and S01E03 lower.
 - The proposal (O3) is final; results and the S01E02 still sheet on `W:\FSTK Shared\derainbow-test\`.
+
+
+## CP223 — MVTools chroma cleanup replaces the static-area filter, on for every episode (2026-12-15)
+
+Owner: "Proceed" with FINDING-CHROMA-CLEANUP-TEST's proposal; and the app-saved S01E02 opening pack on W: "No
+need, and delete it" (done: `DS9/S01E02.npz` deleted and `index.json` restored on W:; `VOY/S01E02.npz` stays
+untracked as before).
+
+- Placement measured first (`tools/chroma_test/placement.py`): the test had cleaned the master's fields before
+  IVTC, but TFM and TDecimate decide with chroma, and TFM's `clip2` is ignored by the VapourSynth TIVTC build. The
+  tool rebuilds the film frames from cleaned fields with TFM's recorded matches (`TFMMatch`/`TFMField`, checked
+  bit-for-bit against TFM) and TDecimate's drops, and compares Degrain2 on the finished film frames. 72 stretches
+  (S01E01, S01E02 with DVD, S04E03 without): after IVTC took more noise away on every stretch (S01E01 −44% vs
+  −39%, S01E02 −45% vs −39%, S04E03 −44% vs −39%; flicker −58…−66% vs −55…−63%), DVD error unchanged (±0.0064
+  codes). Results `W:\FSTK Shared\derainbow-test\*-placement.json`.
+- `media/finish.py`: `CHROMA_CLEANUP` (MVTools Degrain2, blksize 16, overlap 8, truemotion, thsad 400, thsadc 300,
+  two frames each way) on Cb/Cr of the finished frames, luma from the frames as they were; after dropout
+  concealment, before the crop. `chroma_denoise=` → `chroma_cleanup=`. Nothing upstream changes.
+- `stages/quality.py`: no trigger; `auto`/`on` clean, `off` leaves chroma (anything else is refused). The proof
+  measures colour noise (Cb/Cr std in luma-flat areas) and still-area flicker (`measure.still_flicker`) on the same
+  quiet frames of the chain (cut to the finished raster) and the finished script: `chroma_decision.effect`, with
+  `little_effect` under 10 %. `quality.chroma_denoise` = `mvtools-degrain2 thsadc 300` / `off`.
+- Episode report: "chroma cleanup" row with noise and flicker before → after (NOTE when it took little); reports
+  from before CP223 keep their old line.
+- ADR 0025. Tests: `test_quality_stage` (2 changed), `test_quality_report` +1, `test_quality_measure` +1.
+  Full suite 1307 passed, 1 skipped (the pause-button flake passed alone).
+- Owed: the first real run (Degrain2 lines in a finishing script on Windows/Mac VapourSynth; MVTools is already
+  needed by QTGMC).
 

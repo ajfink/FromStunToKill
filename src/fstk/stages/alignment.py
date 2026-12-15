@@ -178,7 +178,8 @@ class DvdAlignment(Stage):
         if stream.frame_rate != GRID:
             raise GateError(f"{role} video grid is {rate}; direct alignment needs 30000/1001")
         ctx.report(base, f"decoding {role} descriptors (sequential; no seek)")
-        arr = ff.gray_thumbnails(source, al.W, al.H, cancel=ctx.cancel)
+        arr = ff.gray_thumbnails(source, al.W, al.H, cancel=ctx.cancel,
+                                 progress=thumbnail_progress(ctx, ff, source, base, span, f"decoding {role} descriptors"))
         if len(arr) < 1000:
             raise ArtifactError(f"{role} descriptor output is unexpectedly short: {len(arr)} frames")
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -328,3 +329,23 @@ class DvdAlignment(Stage):
         if rep.get("decision") != output.data.get("decision"):
             issues.append("report decision differs from the stage result")
         return issues
+
+
+def thumbnail_progress(ctx, ff, source: Path, base: float, span: float, label: str, *, frames: int | None = None,
+                       rate: float | None = None):
+    """Progress for a sequential thumbnail decode: "<label> frame N/M" (the frame rate is added where it is
+    reported). ``frames``: how many will be read; else the file's length at ``rate`` frames/s (default the
+    30000/1001 grid). None when neither is known (the step still runs, without a count)."""
+    from fstk.tools.progress_lines import LineProgress
+
+    if frames is None:
+        try:
+            info = ff.probe(source)
+            seconds = info.duration_s or info.only("video").duration_s
+        except Exception:                      # progress is a courtesy: a probe that fails never fails the step
+            seconds = None
+        frames = round(seconds * float(rate or GRID)) if seconds else None
+    if not frames:
+        return None
+    return LineProgress(ctx.report, total_frames=int(frames), base=base, span=span, label=label)
+

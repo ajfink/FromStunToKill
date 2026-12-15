@@ -24,7 +24,7 @@ class FakeFF:
     def __init__(self, desc):
         self.desc, self.decodes = desc, 0
 
-    def gray_thumbnails(self, path, w, h, *, cancel=None, max_frames=None):
+    def gray_thumbnails(self, path, w, h, *, cancel=None, max_frames=None, **_):
         self.decodes += 1
         return self.desc[:max_frames].copy()
 

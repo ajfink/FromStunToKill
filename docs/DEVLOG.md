@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP226 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
-branch `fromstuntokill-app`) is at 611f475 (CP219 + plan update, pushed 2026-12-14 on the owner's word); CP220–CP226 are not pushed.
+**HEAD:** CP227 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
+branch `fromstuntokill-app`) is at 611f475 (CP219 + plan update, pushed 2026-12-14 on the owner's word); CP220–CP227 are not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-14 by Claude (session 01MFvbB3).
 
@@ -28,6 +28,7 @@ Push only when the owner says so.
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP227 frames per second on every progress message that counts frames
 - CP226 optional lossy 5.1 compatibility track made from the DVD 5.1 (off by default; AC-3 640 kb/s)
 - CP225 the two parts of a linked pair share one crop and aspect, so they join without re-encoding
 - CP224 Reviews and Progress agree on an episode's run (a new run replaces one waiting for review); the local-copy setting says it is only for a network-share app folder
@@ -4608,4 +4609,25 @@ Owner: "add an option for a non-FLAC 5.1 compatibility audio track".
 - Settings › Audio: "Compatibility 5.1 (made from the DVD 5.1)" box with its tick box, codec and bitrate; greyed
   while the DVD 5.1 track is not included.
 - Tests: `test_output_settings` +1, `test_remux_stage` +1. Full suite 1316 passed, 1 skipped.
+
+
+## CP227 — frames per second on every step that counts frames (2026-12-15)
+
+Owner: "For all steps that measure frames, can we get a FPS measure? Currently some have it, some don't." Only
+vspipe and FFmpeg's status line gave a speed (encode, TFM); Orc's frame maps and stacker, FFmpeg ``-progress``
+decodes (stack-render's count, encode's verify, QC's decode), video-quality's scan, the film-plate test and
+ld-decode gave a count only, and the descriptor and thumbnail decodes gave nothing.
+
+- `core/framerate.py` `FrameRateMeter`, used by `StageContext.report` for every step: a message that counts frames
+  ("frame N/M", "frame N of M", "frame N of about M") and gives no speed gets " · N fps", measured over the last
+  15 s once 2 s have passed (one decimal under 100 fps). The words before the count, with their numbers masked,
+  and the total name the pass: a new pass, total or a count going backwards starts afresh. Tool-reported speeds
+  are kept as they are.
+- `FFmpeg.gray_thumbnails(progress=…)`: FFmpeg's ``-progress`` lines on stderr beside the pictures (the pictures
+  are unchanged; checked on a 3,000-frame FFV1). Counts now shown for dvd-alignment's master and DVD descriptor
+  decodes, video-trim/programme-start's head and whole-side reads, and the episode-split side read
+  (`alignment.thumbnail_progress`).
+- Not counted: dvd-probe's frame count (ffprobe ``-count_frames`` reports nothing while it runs; changing the
+  counter would change a measured value).
+- Tests: `tests/unit/test_framerate.py` (4). Full suite 1320 passed, 1 skipped.
 

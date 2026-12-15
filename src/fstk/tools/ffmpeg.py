@@ -328,19 +328,22 @@ class FFmpeg:
         return seconds
 
     def gray_thumbnails(self, path: str | Path, width: int = 48, height: int = 36, *, cancel=None,
-                        max_frames: int | None = None):
+                        max_frames: int | None = None, progress=None):
         """Decode frames of v:0 sequentially to ``width``×``height`` grey (area scaling).
 
         Returns a uint8 array (frames, width*height). Frames are indexed exactly; nothing seeks.
-        ``max_frames`` stops after the first N frames (still sequential from frame 0).
+        ``max_frames`` stops after the first N frames (still sequential from frame 0). ``progress``: a line callback
+        (``LineProgress``) fed FFmpeg's ``-progress`` lines (``frame=N``), written to stderr beside the pictures.
         """
         import numpy as np
 
         limit = ["-frames:v", str(int(max_frames))] if max_frames else []
-        res = process.run([self.ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:v:0",
-                           *limit, "-vf", f"scale={width}:{height}:flags=area,format=gray", "-f", "rawvideo",
-                           "-pix_fmt", "gray", "-"], capture_stdout=True, log_path=self._log("thumbnails"),
-                          cancel=cancel)
+        report = ["-progress", "pipe:2", "-stats_period", "2"] if progress else []
+        res = process.run([self.ffmpeg, "-hide_banner", "-nostdin", "-v", "error", *report, "-i", str(path),
+                           "-map", "0:v:0", *limit, "-vf", f"scale={width}:{height}:flags=area,format=gray",
+                           "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_stdout=True,
+                          log_path=self._log("thumbnails"), cancel=cancel,
+                          on_line=(lambda stream, line: progress(stream, line)) if progress else None)
         data = res.stdout or b""
         size = width * height
         if res.returncode != 0 or len(data) % size:

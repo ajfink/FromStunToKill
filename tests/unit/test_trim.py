@@ -153,7 +153,7 @@ def test_no_dvd_programme_start_uses_the_v38_prior():
 
 
 class FakeFF:
-    def gray_thumbnails(self, path, w, h, *, cancel=None, max_frames=None):
+    def gray_thumbnails(self, path, w, h, *, cancel=None, max_frames=None, **_):
         desc = np.zeros((max_frames, w * h), np.uint8)
         tex = ~flat_master()[:max_frames]
         desc[tex] = np.random.default_rng(2).integers(0, 255, (int(tex.sum()), w * h))
@@ -204,7 +204,7 @@ class PackFF:
         self.desc[300:1200] = rng.integers(0, 255, (900, 1728))
         self.desc[1400:8700] = rng.integers(0, 255, (7300, 1728))
 
-    def gray_thumbnails(self, path, w, h, *, cancel=None, max_frames=None):
+    def gray_thumbnails(self, path, w, h, *, cancel=None, max_frames=None, **_):
         return self.desc[:max_frames].copy()
 
 

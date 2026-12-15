@@ -56,6 +56,8 @@ class StageContext:
     #: The step's previous run as the engine recorded it (status, inputs, plan_summary, started/finished), when it
     #: failed, was cancelled or interrupted: lets a stage recognise and re-verify work that run already finished.
     previous: dict | None = None
+    #: frames per second for progress messages that count frames and give no speed of their own
+    frame_rate: Any = None
 
     def resume_from(self, fraction: float, message: str = "") -> None:
         """This run continues earlier work: ``fraction`` of the step is already done. Reports it at once (the bar
@@ -125,6 +127,12 @@ class StageContext:
         extra = {k: v for k, v in (("bytes_done", bytes_done), ("bytes_total", bytes_total), ("phase", phase))
                  if v is not None}
         if self.progress:
+            if message:
+                if self.frame_rate is None:
+                    from fstk.core.framerate import FrameRateMeter
+
+                    self.frame_rate = FrameRateMeter()
+                message = self.frame_rate.annotate(message)
             if start is None and not extra:
                 self.progress(message, fraction)
             else:

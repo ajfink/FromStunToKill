@@ -62,7 +62,13 @@ def automatic_start(ctx, master: Path) -> tuple[int, np.ndarray, list[str]]:
     pack = packs.find_pack(ctx.episode.series, ctx.episode.code)
     seconds = PACK_SEARCH_S + 30 if pack else 120
     ctx.report(0.02, f"reading the first {seconds / 60:.1f} minutes of the master (no DVD)")
-    head = ctx.tool("ffmpeg").gray_thumbnails(master, al.W, al.H, cancel=ctx.cancel, max_frames=int(seconds * al.FPS))
+    from .alignment import thumbnail_progress
+
+    ff = ctx.tool("ffmpeg")
+    want = int(seconds * al.FPS)
+    head = ff.gray_thumbnails(master, al.W, al.H, cancel=ctx.cancel, max_frames=want,
+                              progress=thumbnail_progress(ctx, ff, master, 0.02, 0.03, "reading the master",
+                                                          frames=want))
     flat = al.flat_rows(head, al.DEFAULTS["flat_std"])
     pack_note: list[str] = []
     if pack is not None:
@@ -248,8 +254,14 @@ class VideoTrim(Stage):
             whole = bool(end and end.get("end") == "auto")
             ctx.report(0.02, "reading the whole side for black or blank at its end" if whole else
                        "reading the first two minutes of the master (no DVD)")
-            head = ctx.tool("ffmpeg").gray_thumbnails(Path(d["master"]), al.W, al.H, cancel=ctx.cancel,
-                                                      max_frames=None if whole else int(120 * r.master_fps))
+            from .alignment import thumbnail_progress
+
+            ff = ctx.tool("ffmpeg")
+            want = None if whole else int(120 * r.master_fps)
+            head = ff.gray_thumbnails(Path(d["master"]), al.W, al.H, cancel=ctx.cancel, max_frames=want,
+                                      progress=thumbnail_progress(ctx, ff, Path(d["master"]), 0.02, 0.03,
+                                                                  "reading the master", frames=want,
+                                                                  rate=r.master_fps))
             flat = al.flat_rows(head, al.DEFAULTS["flat_std"])
             notes = [f"programme start chosen by {chosen.get('by') or 'the person'}: {describe(chosen)}"]
             start = int(chosen["master_frame"])

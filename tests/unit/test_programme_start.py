@@ -182,7 +182,7 @@ TREK = EpisodeId.parse("DS9:S04E15")
 class NoFadeFF(ThumbFF):
     """A master with no fade-up from black in its first two minutes (DS9 S04E15 without a DVD): picture throughout."""
 
-    def gray_thumbnails(self, path, w, h, *, cancel=None, max_frames=None):
+    def gray_thumbnails(self, path, w, h, *, cancel=None, max_frames=None, **_):
         return np.random.default_rng(3).integers(0, 255, (max_frames, w * h)).astype(np.uint8)
 
 

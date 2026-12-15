@@ -211,7 +211,12 @@ class EpisodeSplits(Stage):
         lo = int(args["pad"]) + int(int(args["trim_start"]) / per)
         hi = lo + int(int(args["expected_frames"]) / per)
         ctx.report(0.05, "looking for the black between episodes (reading the whole side)")
-        grey = ctx.tool("ffmpeg").gray_thumbnails(Path(d["master"]), al.W, al.H, cancel=ctx.cancel)
+        from .alignment import thumbnail_progress
+
+        ff = ctx.tool("ffmpeg")
+        grey = ff.gray_thumbnails(Path(d["master"]), al.W, al.H, cancel=ctx.cancel,
+                                  progress=thumbnail_progress(ctx, ff, Path(d["master"]), 0.05, 0.4,
+                                                              "reading the whole side", frames=frames))
         flat = al.flat_rows(grey, al.DEFAULTS["flat_std"])
         suggested = suggest(flat, d["count"], lo=lo, hi=min(hi, len(flat)), rate=float(rate), near=d.get("near"))
         wins = [window(s, frames, rate) for s in suggested]

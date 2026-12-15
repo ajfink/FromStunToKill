@@ -191,8 +191,8 @@ PRIMED_CODECS = {"aac", "mp3", "opus", "vorbis"}
 
 def join_audio_plan(layout: list[dict]) -> list[dict]:
     """Per delivered audio track (``deliverable.audio_layout``): copied from the join, or encoded again from the
-    joined lossless track of the role it was made from (the compatibility track is made from the LD audio)."""
-    sources = {"compat": "ld"}
+    joined lossless track of the role it was made from (the compatibility track is made from the LD audio, the 5.1 compatibility track from the DVD 5.1)."""
+    sources = {"compat": "ld", "compat51": "51"}
     roles = [t.get("role") for t in layout]
     out = []
     for t in layout:

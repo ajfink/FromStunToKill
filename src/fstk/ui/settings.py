@@ -273,15 +273,18 @@ class AudioPage(QWidget):
         lay.addWidget(self.body)
         b = QVBoxLayout(self.body)
         b.addWidget(_note("Delivered in this order: LD stereo (default track) · DVD 5.1 (only when the episode has "
-                          "a DVD) · stereo compatibility copy. Sample rate and bit depth stay as restored; "
-                          "no gain or dynamic-range compression is applied."))
+                          "a DVD) · stereo compatibility copy · 5.1 compatibility copy (with the DVD 5.1 only). "
+                          "Sample rate and bit depth stay as restored; no gain or dynamic-range compression is "
+                          "applied."))
         self.rows: dict[str, tuple[QComboBox, QComboBox]] = {}
         self.include_51 = QCheckBox("Include the DVD 5.1 track when the episode has a DVD")
         self.compat = QCheckBox("Add a stereo compatibility track (for players without FLAC)")
+        self.compat51 = QCheckBox("Add a 5.1 compatibility track (for players and receivers without FLAC)")
         for key, title, channels, lossy_only, toggle in (
                 ("stereo", "LD stereo (from the LaserDisc digital audio)", 2, False, None),
                 ("fiveone", "DVD 5.1 (retimed to the LaserDisc picture)", 6, False, self.include_51),
-                ("compat", "Compatibility stereo", 2, True, self.compat)):
+                ("compat", "Compatibility stereo", 2, True, self.compat),
+                ("compat51", "Compatibility 5.1 (made from the DVD 5.1)", 6, True, self.compat51)):
             box = QGroupBox(title)
             form = QFormLayout(box)
             if toggle is not None:
@@ -309,9 +312,13 @@ class AudioPage(QWidget):
                             "settings.",
             "include_51": "Add the DVD's 5.1 mix, retimed to the LaserDisc picture, as a second track. Only used "
                           "when the episode has a DVD.",
-            "compat": "Add a lossy stereo copy last, for players and devices that cannot play FLAC.",
+            "compat": "Add a lossy stereo copy of the LD sound, for players and devices that cannot play FLAC.",
+            "compat51": "Add a lossy copy of the DVD 5.1 last, for players and receivers that cannot play FLAC 5.1 "
+                        "(AC-3 640 kb/s plays almost everywhere). Needs the DVD 5.1 track; only on episodes with a "
+                        "DVD.",
         })
-        names = {"stereo": "LD stereo", "fiveone": "DVD 5.1", "compat": "compatibility"}
+        names = {"stereo": "LD stereo", "fiveone": "DVD 5.1", "compat": "compatibility",
+                 "compat51": "5.1 compatibility"}
         for key, (codec, rate) in self.rows.items():
             codec.setToolTip(f"The codec for the {names[key]} track. FLAC is lossless; AAC, Opus and AC-3 are lossy.")
             rate.setToolTip(f"The bitrate for the {names[key]} track in kb/s. A lossless codec has no bitrate.")
@@ -320,7 +327,15 @@ class AudioPage(QWidget):
             rate.currentIndexChanged.connect(self._refresh)
         self.include_51.toggled.connect(self._refresh)
         self.compat.toggled.connect(self._refresh)
+        self.compat51.toggled.connect(self._refresh)
+        self.include_51.toggled.connect(self._fiveone_toggled)
         self._loading = False
+
+    def _fiveone_toggled(self, on: bool) -> None:
+        """The 5.1 compatibility track is made from the DVD 5.1: without it there is nothing to make it from."""
+        self.compat51.setEnabled(on)
+        self.rows["compat51"][0].setEnabled(on and self.compat51.isChecked())
+        self._codec_changed("compat51", 6, int(self.rows["compat51"][1].currentData() or 0))
 
     def _codec_changed(self, key: str, channels: int, bitrate: int | None = None) -> None:
         codec, rate = self.rows[key]
@@ -338,7 +353,8 @@ class AudioPage(QWidget):
         self._refresh()
 
     def values(self) -> dict[str, Any]:
-        out: dict[str, Any] = {"include_51": self.include_51.isChecked(), "compat": self.compat.isChecked()}
+        out: dict[str, Any] = {"include_51": self.include_51.isChecked(), "compat": self.compat.isChecked(),
+                               "compat51": self.compat51.isChecked() and self.include_51.isChecked()}
         for key, (codec, rate) in self.rows.items():
             out[f"{key}_codec"] = codec.currentData()
             out[f"{key}_bitrate"] = int(rate.currentData() or 0)
@@ -360,12 +376,15 @@ class AudioPage(QWidget):
         self._loading = True
         self.include_51.setChecked(v["include_51"])
         self.compat.setChecked(v["compat"])
+        self.compat51.setChecked(bool(v["compat51"]))
         for key, (codec, _rate) in self.rows.items():
             codec.setCurrentIndex(max(0, codec.findData(v[f"{key}_codec"])))
         self.rows["fiveone"][0].setEnabled(v["include_51"])
         self.rows["compat"][0].setEnabled(v["compat"])
+        self.compat51.setEnabled(bool(v["include_51"]))
+        self.rows["compat51"][0].setEnabled(bool(v["compat51"]) and bool(v["include_51"]))
         self._loading = False
-        for key, channels in (("stereo", 2), ("fiveone", 6), ("compat", 2)):
+        for key, channels in (("stereo", 2), ("fiveone", 6), ("compat", 2), ("compat51", 6)):
             self._codec_changed(key, channels, int(v[f"{key}_bitrate"] or 0))
 
 

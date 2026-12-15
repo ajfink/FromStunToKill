@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP225 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
-branch `fromstuntokill-app`) is at 611f475 (CP219 + plan update, pushed 2026-12-14 on the owner's word); CP220–CP225 are not pushed.
+**HEAD:** CP226 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
+branch `fromstuntokill-app`) is at 611f475 (CP219 + plan update, pushed 2026-12-14 on the owner's word); CP220–CP226 are not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-14 by Claude (session 01MFvbB3).
 
@@ -28,6 +28,7 @@ Push only when the owner says so.
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP226 optional lossy 5.1 compatibility track made from the DVD 5.1 (off by default; AC-3 640 kb/s)
 - CP225 the two parts of a linked pair share one crop and aspect, so they join without re-encoding
 - CP224 Reviews and Progress agree on an episode's run (a new run replaces one waiting for review); the local-copy setting says it is only for a network-share app folder
 - CP223 MVTools chroma cleanup on every episode (ADR 0025); the S01E02 opening pack removed from W: (owner: not wanted)
@@ -4590,4 +4591,21 @@ Re-encoding at the join would be a second lossy generation; the fix is one geome
 - Emissary now: S01E02 is 16/4/6/0 (746 wide); S01E01's crop is not in the bundle (748 wide). Retrying the join
   names the part to redo; its Video quality → … → QC runs again (its encode changes), then the join.
 - Tests: `tests/unit/test_pair_geometry.py` (3), `test_pair_join_stage` +1. Full suite 1314 passed, 1 skipped.
+
+
+## CP226 — an optional 5.1 compatibility track (2026-12-15)
+
+Owner: "add an option for a non-FLAC 5.1 compatibility audio track".
+
+- `config/output.py`: audio settings `compat51` (off by default), `compat51_codec` (default AC-3, which plays on
+  almost every player and receiver), `compat51_bitrate` (default 640 kb/s; the codec's 5.1 bitrates). Lossy codecs
+  only; it needs `include_51` (it is made from the DVD 5.1), refused otherwise. Delivered last, non-default, titled
+  "DVD 5.1 compatibility (AC-3 640 kb/s)"; only on episodes with a DVD. Saved settings without the keys take the
+  defaults (off), so nothing changes for existing episodes.
+- `stages/remux.py` encodes it from the retimed DVD 5.1 (the same lossless source as the 5.1 track); QC hashes it
+  like the stereo compatibility track ("5.1 compatibility audio hash"); episode splits and the pair join make it
+  again from the 5.1 track, as they do the stereo copy from the LD.
+- Settings › Audio: "Compatibility 5.1 (made from the DVD 5.1)" box with its tick box, codec and bitrate; greyed
+  while the DVD 5.1 track is not included.
+- Tests: `test_output_settings` +1, `test_remux_stage` +1. Full suite 1316 passed, 1 skipped.
 

@@ -262,7 +262,7 @@ def split_audio_plan(layout: list[dict]) -> list[dict]:
         if lossless(t):
             out.append({**t, "source_index": n})
             continue
-        want = {"compat": "ld"}.get(t.get("role"), t.get("role"))
+        want = {"compat": "ld", "compat51": "51"}.get(t.get("role"), t.get("role"))
         src = next((i for i, (r, u) in enumerate(zip(roles, layout, strict=True)) if r == want and lossless(u)), None)
         if src is None:
             raise GateError(f"{t.get('title')}: no lossless track to make it again from for each episode")

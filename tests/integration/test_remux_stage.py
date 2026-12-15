@@ -101,6 +101,25 @@ def test_remux_follows_the_episode_audio_settings(env):
     assert all(r["match"] for r in report["identity"])          # identity checked against the encoded file
 
 
+def test_a_51_compatibility_track_is_made_from_the_dvd_51_and_comes_last(env):
+    """Owner 2026-12-15: an optional lossy 5.1 copy for players and receivers without FLAC."""
+    prof, ws, _ = env
+    with ws.store.transaction(by="op", reason="settings") as m:
+        m.set("settings.output", {"audio": {"compat51": True}}, by="op")
+    st = run(env, "m-compat51")["steps"]["mux"]
+    assert st["status"] == "passed", st.get("issues")
+    out = prof.root("out", EP) / "Deep Space 9 - S01E20 - In the Hands of the Prophets - LD.mkv"
+    audio = [s.raw for s in FFmpeg("ffmpeg", "ffprobe").probe(out).streams if s.codec_type == "audio"]
+    assert [(a["codec_name"], a["channels"]) for a in audio][-1] == ("ac3", 6)
+    assert audio[-1]["disposition"]["default"] == 0 and audio[-1]["tags"]["title"] == \
+        "DVD 5.1 compatibility (AC-3 640 kb/s)"
+    assert int(audio[-1]["bit_rate"]) == 640_000
+    layout = ws.store.load().get("deliverable.audio_layout")
+    assert [t["role"] for t in layout] == ["ld", "51", "compat", "compat51"]
+    report = json.loads((prof.root("reports", EP) / "remux.json").read_text())
+    assert report["identity"][-1]["stream"] == "5.1 compatibility audio" and all(r["match"] for r in report["identity"])
+
+
 def test_delivered_file_names_follow_the_owners_convention():
     """Owner 2026-11-30: "<Series Name> - <SxxEyy> - <Episode Title> - LD.mkv"."""
     from fstk.stages.remux import final_stem, is_final_output

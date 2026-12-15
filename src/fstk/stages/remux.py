@@ -84,7 +84,8 @@ class Remux(Stage):
     id = "remux"
     title = "Remux (stream copy)"
     description = ("Combine the verified encode with LD stereo, the retimed DVD 5.1 and SRT when present, and a "
-                   "compatibility stereo track, each in the codec the output settings ask for.")
+                   "compatibility stereo track and, when asked for, a 5.1 compatibility track made from the DVD 5.1, each in the "
+                   "codec the output settings ask for.")
     writes = ("deliverable.audio_layout",)
     requires = (ArtifactExists("padfixed_video"), ValueSet("deliverable.mux_tracks"),
                 ValueSet("deliverable.ld_audio_source"), ValueSet("video.duration_s"), ValueSet("audio.capture"))
@@ -157,7 +158,7 @@ class Remux(Stage):
         if d.get("ld2"):
             sources["ld2"] = Path(d["ld2"])
         if d.get("fiveone"):
-            sources["51"] = Path(d["fiveone"])
+            sources["51"] = sources["compat51"] = Path(d["fiveone"])
         delivered: list[tuple[Path, AudioTrack]] = []
         encoded_dir = Path(d["encoded_dir"])
         for n, t in enumerate(d["layout"]):

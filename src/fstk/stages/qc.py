@@ -430,15 +430,17 @@ class QcReport(Stage):
                 gates.append(Gate("second LD audio hash", "PASS" if a == b else ("FAIL" if b else "ERROR"),
                                   f"out={a} src={b}" if b else "the second LD track's source is missing"))
                 hashes["ld2"] = a
-            compat = next((i for i, t in enumerate(m.get("deliverable.audio_layout") or [])
-                           if t["role"] == "compat"), None)
-            if compat is not None:
-                src = delivered.get("compat")
-                a = ff.packet_md5(deliverable, f"0:a:{compat}")
+            for role, label in (("compat", "compatibility"), ("compat51", "5.1 compatibility")):
+                idx = next((i for i, t in enumerate(m.get("deliverable.audio_layout") or [])
+                            if t["role"] == role), None)
+                if idx is None:
+                    continue
+                src = delivered.get(role)
+                a = ff.packet_md5(deliverable, f"0:a:{idx}")
                 b = ff.packet_md5(src, "0:a:0") if src else None
-                gates.append(Gate("compatibility audio hash", "PASS" if a == b else ("FAIL" if b else "ERROR"),
-                                  f"out={a} src={b}" if b else "the encoded compatibility track is missing"))
-                hashes["compat"] = a
+                gates.append(Gate(f"{label} audio hash", "PASS" if a == b else ("FAIL" if b else "ERROR"),
+                                  f"out={a} src={b}" if b else f"the encoded {label} track is missing"))
+                hashes[role] = a
             if "srt" in tracks:
                 src = source("retimed_srt")
                 if src is None:

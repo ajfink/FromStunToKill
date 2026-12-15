@@ -222,7 +222,8 @@ def stream_inventory(streams: list[dict], fmt: dict, tracks: list[str], duration
                                    + ([{"role": "51", "codec_name": "flac", "channels": 6, "default": False,
                                         "title": "DVD 5.1 (retimed)"}] if want_a == 2 else []))
         for a, t in zip(aud, layout, strict=True):
-            role = {"ld": "LD", "51": "5.1", "compat": "compatibility"}.get(t["role"], t["role"])
+            role = {"ld": "LD", "51": "5.1", "compat": "compatibility",
+                    "compat51": "5.1 compatibility"}.get(t["role"], t["role"])
             if t["role"] == "ld" and t["codec_name"] == "flac":
                 if (a.get("codec_name") != "flac" or a.get("channels") != 2 or str(a.get("sample_rate")) not in LD_RATES
                         or str(a.get("bits_per_raw_sample")) not in ("16", "24")):

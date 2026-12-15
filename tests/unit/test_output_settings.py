@@ -84,6 +84,24 @@ def test_audio_layout_keeps_ld_first_and_51_second():
     assert [t.role for t in audio_tracks(no51, has_51=True)] == ["ld", "compat"]
 
 
+def test_the_51_compatibility_track_is_off_by_default_lossy_and_needs_the_51():
+    from fstk.config.output import validate_group
+
+    assert DEFAULTS["audio"]["compat51"] is False
+    on = OutputSettings(dict(DEFAULTS["video"]), {**DEFAULTS["audio"], "compat51": True})
+    tracks = audio_tracks(on, has_51=True)
+    assert [t.role for t in tracks] == ["ld", "51", "compat", "compat51"]
+    assert (tracks[-1].codec.id, tracks[-1].channels, tracks[-1].bitrate, tracks[-1].default) == ("ac3", 6, 640, False)
+    assert [t.role for t in audio_tracks(on, has_51=False)] == ["ld", "compat"]      # no DVD: nothing to make it from
+    assert validate_group("audio", {**DEFAULTS["audio"], "compat51": True}) == []
+    assert any("lossy" in p for p in validate_group("audio", {**DEFAULTS["audio"], "compat51": True,
+                                                                "compat51_codec": "flac", "compat51_bitrate": 0}))
+    assert any("must be included" in p for p in validate_group("audio", {**DEFAULTS["audio"], "compat51": True,
+                                                                         "include_51": False}))
+    assert any("not offered" in p for p in validate_group("audio", {**DEFAULTS["audio"], "compat51": True,
+                                                                    "compat51_bitrate": 256}))
+
+
 @pytest.mark.skipif(not HAVE_FF, reason="ffmpeg not installed")
 @pytest.mark.parametrize("enc", sorted(VIDEO_ENCODERS))
 def test_every_encoder_produces_the_stream_qc_expects(tmp_path, enc):

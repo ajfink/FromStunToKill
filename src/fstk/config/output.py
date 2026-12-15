@@ -7,7 +7,9 @@ Owner decisions (2026-11-23):
 * every encode is one fresh pass from the lossless master, so a settings change re-runs only
   encode → remux → QC;
 * audio: the LD stereo track (FLAC by default) is first and default; the retimed DVD 5.1 follows when
-  the episode has a DVD; a lossy stereo *compatibility* track (AAC 256 kb/s by default) is added last;
+  the episode has a DVD; a lossy stereo *compatibility* track (AAC 256 kb/s by default) is added after them;
+  (owner 2026-12-15) an optional lossy 5.1 compatibility track made from the DVD 5.1 (AC-3 640 kb/s by default, off
+  by default) comes last, for players and receivers without FLAC;
 * settings live in the machine profile (defaults) and, per episode, in the manifest as
   ``settings.output`` — one dict per group (``video``, ``audio``); a group present in the episode
   replaces the default group as a whole ("Use defaults" unticked).
@@ -123,7 +125,8 @@ DEFAULTS: dict[str, dict[str, Any]] = {
               "preset": "slow", "tune": "grain", "chroma": "422", "extra": ""},
     "audio": {"stereo_codec": "flac", "stereo_bitrate": 0,
               "include_51": True, "fiveone_codec": "flac", "fiveone_bitrate": 0,
-              "compat": True, "compat_codec": "aac", "compat_bitrate": 256},
+              "compat": True, "compat_codec": "aac", "compat_bitrate": 256,
+              "compat51": False, "compat51_codec": "ac3", "compat51_bitrate": 640},
 }
 
 #: plain-language names for each setting (used in tooltips and in "how this episode differs" lists)
@@ -133,6 +136,8 @@ SETTING_LABELS: dict[str, str] = {
     "stereo_codec": "LD stereo codec", "stereo_bitrate": "LD stereo bitrate", "include_51": "include the DVD 5.1 track",
     "fiveone_codec": "5.1 codec", "fiveone_bitrate": "5.1 bitrate", "compat": "compatibility stereo track",
     "compat_codec": "compatibility codec", "compat_bitrate": "compatibility bitrate (kb/s)",
+    "compat51": "5.1 compatibility track", "compat51_codec": "5.1 compatibility codec",
+    "compat51_bitrate": "5.1 compatibility bitrate (kb/s)",
 }
 
 
@@ -223,19 +228,25 @@ def validate_group(group: str, values: dict[str, Any]) -> list[str]:
                 except ConfigError as exc:
                     problems.append(f"video: {exc}")
     else:
-        for track, channels in (("stereo", 2), ("fiveone", 6), ("compat", 2)):
+        for track, channels in (("stereo", 2), ("fiveone", 6), ("compat", 2), ("compat51", 6)):
             codec = AUDIO_CODECS.get(v[f"{track}_codec"])
             if codec is None:
                 problems.append(f"audio: unknown {track} codec {v[f'{track}_codec']!r}")
                 continue
             if track == "compat" and codec.lossless:
                 problems.append("audio: the compatibility track must use a lossy codec (it exists to be small)")
+            if track == "compat51" and codec.lossless:
+                problems.append("audio: the 5.1 compatibility track must use a lossy codec (it exists for players "
+                                "without FLAC)")
             if not codec.lossless and int(v[f"{track}_bitrate"]) not in codec.bitrates[channels]:
                 problems.append(f"audio: {track} bitrate {v[f'{track}_bitrate']} kb/s is not offered for "
                                 f"{codec.label} (choices {list(codec.bitrates[channels])})")
-        for flag in ("include_51", "compat"):
+        for flag in ("include_51", "compat", "compat51"):
             if not isinstance(v[flag], bool):
                 problems.append(f"audio: {flag} must be true or false")
+        if v["compat51"] is True and v["include_51"] is not True:
+            problems.append("audio: the 5.1 compatibility track is made from the DVD 5.1 track, so that track must be "
+                            "included too")
     return problems
 
 
@@ -356,7 +367,7 @@ def describe_video(settings: OutputSettings) -> str:
 
 @dataclass(frozen=True)
 class AudioTrack:
-    role: str            # "ld" | "51" | "compat"
+    role: str            # "ld" | "ld2" | "51" | "compat" | "compat51"
     codec: AudioCodec
     channels: int
     bitrate: int         # kb/s, 0 for lossless
@@ -389,7 +400,8 @@ FIVEONE_TITLE = "DVD 5.1 (retimed)"
 def audio_tracks(settings: OutputSettings, *, has_51: bool, titles: dict | None = None,
                  second_ld: bool = False) -> list[AudioTrack]:
     """Delivered audio, in order: LD stereo (default) · a second LD sound (``second_ld``: the disc's other sound,
-    CP176) · DVD 5.1 (when the episode has it) · compatibility. ``titles``: ``{"ld": …, "ld2": …}`` measured by
+    CP176) · DVD 5.1 (when the episode has it) · stereo compatibility · 5.1 compatibility (made from the DVD 5.1,
+    so only with it). ``titles``: ``{"ld": …, "ld2": …}`` measured by
     ``sound-tracks``; without them the LD track is "LD 2.0 (original Dolby Surround)" (Star Trek)."""
     a = settings.audio
     titles = titles or {}
@@ -405,6 +417,10 @@ def audio_tracks(settings: OutputSettings, *, has_51: bool, titles: dict | None 
         c = AUDIO_CODECS[a["compat_codec"]]
         out.append(AudioTrack("compat", c, 2, int(a["compat_bitrate"]),
                               f"LD 2.0 compatibility ({c.label.split(' ')[0]} {a['compat_bitrate']} kb/s)", False))
+    if has_51 and a["include_51"] and a.get("compat51"):
+        c = AUDIO_CODECS[a["compat51_codec"]]
+        out.append(AudioTrack("compat51", c, 6, int(a["compat51_bitrate"]),
+                              f"DVD 5.1 compatibility ({c.label.split(' ')[0]} {a['compat51_bitrate']} kb/s)", False))
     return out
 
 
@@ -421,4 +437,6 @@ def describe_audio(settings: OutputSettings, *, has_51: bool | None = None) -> s
                      + (" (when a DVD is available)" if has_51 is None else ""))
     if a["compat"]:
         parts.append(f"compatibility {one(a['compat_codec'], a['compat_bitrate'])}")
+    if a.get("compat51") and a["include_51"] and has_51 is not False:
+        parts.append(f"5.1 compatibility {one(a['compat51_codec'], a['compat51_bitrate'])}")
     return " · ".join(parts)

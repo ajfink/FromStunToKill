@@ -377,10 +377,22 @@ class QcReport(Stage):
             return p if p.is_file() else None
 
         try:
+            # The deliverable's picture must be the encode's, packet for packet. Compared with the encode itself when
+            # it is on disk; the hash recorded by an earlier QC only when it is not. That record belongs to the earlier
+            # deliverable: after a new master or encode it is out of date (Legion 2026-12-14: S04E04 re-rendered with
+            # dropout correction failed "video packet hash" against the first delivery's).
             vh = ff.packet_md5(deliverable, "0:v:0")
+            vsrc = source("padfixed_video")
+            vsrc_h = ff.packet_md5(vsrc, "0:v:0") if vsrc else None
             rec = (m.get("qc.video_md5") or "").lower()
-            gates.append(Gate("video packet hash", "FAIL" if rec and vh != rec else "PASS",
-                              f"{vh} != manifest {rec}" if rec and vh != rec else vh))
+            if vsrc_h and vh != vsrc_h:
+                gates.append(Gate("video packet hash", "FAIL", f"{vh} != encode {vsrc_h}"))
+            elif vsrc_h:
+                gates.append(Gate("video packet hash", "PASS", vh + " (encode match)"))
+            elif rec and vh != rec:
+                gates.append(Gate("video packet hash", "FAIL", f"{vh} != manifest {rec}"))
+            else:
+                gates.append(Gate("video packet hash", "PASS", vh + (" (manifest match)" if rec else "")))
             hashes["video"] = vh
             ldh = ff.packet_md5(deliverable, "0:a:0")
             ld_key = "ld_audio_finished" if m.artifact("ld_audio_finished") else m.get("deliverable.ld_audio_source")

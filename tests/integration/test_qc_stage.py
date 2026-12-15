@@ -244,3 +244,28 @@ def test_av_check_rerun_corrects_the_ld_audio_and_qc_still_proves_it(env):
     rep2 = max(prof.root("reports", EP).glob("qc-*.json"), key=lambda p: p.stat().st_mtime_ns)
     status = {r["gate"]: r["status"] for r in json.loads(rep2.read_text())["results"]}
     assert status["DVD-free sync"] == "PASS", status
+
+
+def test_the_video_is_checked_against_its_encode_not_an_earlier_deliverables_hash(env):
+    """Legion 2026-12-14: S04E04 delivered again after its master was re-rendered with dropout correction; QC failed
+    "video packet hash" against the hash recorded for the first deliverable. The encode is what the deliverable must
+    match; the recorded hash only when the encode is gone."""
+    prof, out = env
+    d = out / "S01E20-23.976-padfixed.mkv"
+    build(d)
+    setup(prof, out, d)
+    ws = EpisodeWorkspace(prof, EP)
+    with ws.store.transaction(by="t", reason="t") as m:
+        m.set("qc.video_md5", "a3740daabf850c5540e507762d6289da", by="t", note="the first deliverable's")
+        m.set_artifact("padfixed_video", root="out", name=d.name)          # the encode the remux took
+    run(prof, "q4")
+    gate = next(r for r in _report(prof)["results"] if r["gate"] == "video packet hash")
+    assert gate["status"] == "PASS" and gate["detail"].endswith("(encode match)")
+    other = out / "other-encode.mkv"
+    build(other, black_frame=10)
+    with ws.store.transaction(by="t", reason="t") as m:
+        m.set_artifact("padfixed_video", root="out", name=other.name)
+    run(prof, "q5")
+    gates = [r for r in sorted(prof.root("reports", EP).glob("qc-*.json"))]
+    gate = next(r for r in json.loads(gates[-1].read_text())["results"] if r["gate"] == "video packet hash")
+    assert gate["status"] == "FAIL" and "!= encode" in gate["detail"]

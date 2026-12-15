@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP219 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
-branch `fromstuntokill-app`) is at CP219 (84cbfe2, pushed 2026-12-14 on the owner's word) plus this plan update; push
+**HEAD:** CP220 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
+branch `fromstuntokill-app`) is at 611f475 (CP219 + plan update, pushed 2026-12-14 on the owner's word); CP220 is not pushed. Push
 only when the owner says so.
 **Updated:** 2026-12-14 by Claude (session 01MFvbB3).
 
@@ -17,7 +17,7 @@ only when the owner says so.
 
 | # | Item | Who | State | Next steps |
 |---|---|---|---|---|
-| O1 | Re-render S04E04 and S04E15 with Orc's Dropout Correction (CP216) | owner (Legion) | waiting to run | Restart the app; start a new delivery for each. stack-render renders the master again (old one kept as `…-stack-master.without-dropout-correction.mkv`), then every later step runs; the cadence review and the programme start may need confirming again. Check `reports/stack-render.json` → `dropout_correction.applied: true` and the quality report's "RF dropouts" row PASS. **First real Orc run of the `dropout_correct` node**: if Orc refuses the project, the render stops with its message; send the debug bundle. |
+| O1 | Re-render S04E04 and S04E15 with Orc's Dropout Correction (CP216) | owner (Legion) | S04E04 re-rendered (Legion 2026-12-14: Orc ran the `dropout_correct` node; 82,093 frames; old master kept); its QC failed on a QC bug fixed in CP220. S04E15 not yet | Restart the app (CP220), then run S04E04's delivery again: only QC and the episode report run. Check the report's "RF dropouts" row PASS. Then deliver S04E15 the same way. |
 | O2 | Chroma cleanup test on single captures (FINDING-SINGLE-CAPTURE-S04E04 lesson 3; FINDING-CHROMA-CLEANUP-TEST) | Claude, after O1 | tool built (CP219), smoke-tested | After O1: `tools/chroma_test/cut_clips.py <S04E04 master> <C:\…\work\chroma-nodvd\s04e04>` on the Legion (24 stretches), stage to the cloud workspace, `pip install vapoursynth vapoursynth-bifrost vapoursynth-mvtools vapoursynth-bestsource`, `measure.py … <tfm log> 0 <out> --sheet …`, `--summary`. **Uninstall VapourSynth afterwards** (incl. the leftover `site-packages/vapoursynth` folder): with it installed, the preflight tests see a broken vspipe and fail. Same for S04E15 if its master is on disk, plus one stacked DVD episode with visible rainbows. Then propose the DVD-free rule's thresholds to the owner. |
 | O3 | Replace fstk's static-area chroma filter with MVTools chroma Degrain + a DVD-free rule | owner decision | waiting for O2 | Owner decides from O2's numbers and stills. |
 | O4 | S04E03: re-add after the "removed from list" mix-up (CP218) | owner (Legion) | waiting to run | Restart the app; remove any stray S04E04 intake from the Queue tab; Choose episode → S04E03 ("removed") → Begin download. |
@@ -27,6 +27,7 @@ only when the owner says so.
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP220 QC checks the video against its encode, not an earlier deliverable's hash
 - CP216–CP219 pushed to GitHub (2026-12-14) · CP219 chroma test without a DVD · CP218 removed episodes added back, never the shown one started · CP217 capture
   SNR, RF dropouts and honest figures in the quality report · CP216 Orc dropout correction (single captures, other
   discs; setting for stacks) · CP213–CP215 download/transfer speeds and time estimates · CP212 opening packs
@@ -4460,4 +4461,23 @@ where a colour cleanup should matter most, and S04E04/S04E15 have no DVD).
   done recently), replacing session 3's stale "Plan and progress" table as the work queue; AGENTS.md "Logging"
   rewritten: read the plan first, claim an item, take the next CP number from W: just before committing, update
   the plan in every checkpoint commit. Mirrored in the project doc `claude/CURRENT-PLAN.md`.
+
+
+## CP220 — QC checks the deliverable's video against its encode (2026-12-14)
+
+Legion bundle 2026-12-14 19:51 (CP219): S04E04's delivery after CP216 re-rendered the master with Orc's Dropout
+Correction (first real run of the node: Orc accepted it, 82,093 frames, `stack-render.json` dropout_correction
+applied, old master kept as `…without-dropout-correction.mkv`), ran every later step, and QC failed "video packet
+hash": fdb85f3e… (the new deliverable, equal to its encode per remux-r2.json) != manifest a3740daa… — the hash the
+first delivery's QC recorded in `qc.video_md5`. QC compared any later deliverable with the first one's picture.
+
+- `stages/qc._hash_gates`: the video is compared with the remux's source, the encode (`padfixed_video`), when it is
+  on disk ("(encode match)"); the recorded `qc.video_md5` only when the encode is gone (as the LD audio gate already
+  did). QC still records the new hash when it passes.
+- Test: `test_qc_stage` +1 (a stale recorded hash with the encode present passes; a deliverable that is not its
+  encode fails "!= encode").
+- Dropout correction on S04E04, as fstk's own detector saw it: 253,944 one-frame defects found (254,758 before),
+  25,566 concealed (26,227); grain 2.56 and colour noise 1.40 unchanged; cross-colour excess 0.31 codes. Sidecar
+  summary written by stack-render (`capture-sidecars.json`: 2,211 RF dropouts in the picture).
+- Owner: restart the app and run S04E04's delivery again (only QC and the episode report are left).
 

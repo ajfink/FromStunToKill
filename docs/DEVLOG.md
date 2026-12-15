@@ -25,6 +25,7 @@ Push only when the owner says so.
 | O7 | Check other S04-era sidecars: two S04 L1 captures read about 2 dB below earlier L captures | unassigned | idea | Score the S04 items' sidecars (`fstk.workspace.copies.score_sidecar`) when they are downloaded. |
 | O8 | Speeding up video-quality option 2 (merge nearby repair spots) | unassigned | open since 2026-11-24 | See project doc OPEN-DECISIONS. |
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
+| O10 | New opening pack on W: not committed: `src/fstk/data/dvd_openings/DS9/S01E02.npz` and an `index.json` change (saved by the app 2026-12-14/15; `VOY/S01E02.npz` stays untracked as before) | owner decides | uncommitted on W: | Owner says whether to commit it as an opening pack (as CP212 did; check the app's save kept the disc name and DVD length). |
 
 ## Done recently (newest first; details in the CP entries)
 - CP222 chroma test on S01E01/E02 (Emissary, one DVD) and S04E03

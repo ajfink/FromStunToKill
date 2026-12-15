@@ -22,7 +22,8 @@ def ff(*args):
     subprocess.run(["ffmpeg", "-v", "error", *args], check=True)
 
 
-def make_part(prof, ep, frames, *, title, part, width=160, approved=True, tone=440, x265="log-level=error", sar=None):
+def make_part(prof, ep, frames, *, title, part, width=160, approved=True, tone=440, x265="log-level=error", sar=None,
+              crop=None):
     out = prof.root("out", ep)
     out.mkdir(parents=True, exist_ok=True)
     work = out / "src"
@@ -52,6 +53,8 @@ def make_part(prof, ep, frames, *, title, part, width=160, approved=True, tone=4
     if approved:
         m.set("qc.video_md5", "x" * 32, by="op")
         m.set("qc.delivered_bytes", (out / name).stat().st_size, by="op")
+    if crop:
+        m.set("quality.crop", crop, by="t")
     m.set_sources({**(m.doc.get("sources") or {}),
                    "pair": {"parts": [str(P1), str(P2)], "part": part, "title": "Caretaker"}})
     EpisodeWorkspace(prof, ep).store.create(m, by="t", reason="setup")
@@ -108,6 +111,18 @@ def test_parts_that_differ_are_not_joined_by_stream_copy(prof):
     st = run(prof)["steps"]["pair-join"]
     assert st["status"] == "blocked" and "width: Part I 160, Part II 176" in st["issues"][0]
     assert not list(prof.root("out", P2).glob("*S01E01-E02*"))
+
+
+def test_parts_cropped_differently_name_the_part_to_run_again(prof):
+    """Flex 2026-12-15, Emissary: Part I 748 columns, Part II 746. The join says which part's Video quality to run
+    again (it takes the crop covering both) before probing anything."""
+    make_part(prof, P1, 24, title="Caretaker, Part I", part=1, crop={"left": 14, "top": 4, "right": 6, "bottom": 0})
+    make_part(prof, P2, 24, title="Caretaker, Part II", part=2, crop={"left": 16, "top": 4, "right": 6, "bottom": 0})
+    st = run(prof)["steps"]["pair-join"]
+    assert st["status"] == "blocked", st
+    msg = st["issues"][0]
+    assert "VOY:S01E01 14/4/6/0, VOY:S01E02 16/4/6/0" in msg
+    assert "Video quality step again on VOY:S01E01 (Restart from here)" in msg and "(16/4/6/0)" in msg
 
 
 def test_parts_whose_x265_option_text_differs_are_still_joined(prof):

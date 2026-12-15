@@ -267,6 +267,7 @@ class _Join(Stage):
             if layout_of(man, ep) != layout:
                 raise GateError(f"the {'two parts' if len(parts) == 2 else 'parts'} were delivered with different "
                                 "audio tracks (Settings → Output); make them alike before joining")
+        crop_mismatch(parts)
         audio = join_audio_plan(layout)
         stem = info["stem"]
         out_dir = ctx.root("out")
@@ -532,3 +533,29 @@ class PairJoin(_Join):
         first, second, title, m1 = self._parts(ctx)
         return {"parts": [(first, m1), (second, ctx.manifest)], "names": ["Part I", "Part II"],
                 "stem": joined_stem(first, second, title), "report": "pair-join", "title": title}
+
+
+def crop_mismatch(parts) -> None:
+    """The parts of a linked pair cropped differently cannot be joined without re-encoding (Flex 2026-12-15:
+    Emissary's parts were 748 and 746 columns wide). Say which part's Video quality step to run again: it takes
+    the crop that covers both (``quality.pair_geometry``) and its delivery carries on from there."""
+    from fstk.workspace.episodes import pair_of
+
+    if len(parts) != 2 or not all(pair_of(man) for _, man in parts):
+        return
+    crops = [man.get("quality.crop") for _, man in parts]
+    if not all(isinstance(c, dict) for c in crops) or crops[0] == crops[1]:
+        return
+    sides = ("left", "top", "right", "bottom")
+    union = {k: max(int(c.get(k, 0)) for c in crops) for k in sides}
+    redo = [str(ep) for (ep, _), c in zip(parts, crops, strict=True) if {k: int(c.get(k, 0)) for k in sides} != union]
+
+    def text(c):
+        return "/".join(str(int(c.get(k, 0))) for k in sides)
+
+    detail = ", ".join(f"{ep} {text(c)}" for (ep, _), c in zip(parts, crops, strict=True))
+    raise GateError(f"the two parts were cropped differently (left/top/right/bottom: {detail}), so they cannot be "
+                    "joined without re-encoding. Run the Video quality step again on " + " and then ".join(redo)
+                    + f" (Restart from here): it takes the crop that covers both ({text(union)}), and the delivery "
+                    "carries on from there")
+

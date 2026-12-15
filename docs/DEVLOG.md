@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP224 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
-branch `fromstuntokill-app`) is at 611f475 (CP219 + plan update, pushed 2026-12-14 on the owner's word); CP220–CP224 are not pushed.
+**HEAD:** CP225 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
+branch `fromstuntokill-app`) is at 611f475 (CP219 + plan update, pushed 2026-12-14 on the owner's word); CP220–CP225 are not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-14 by Claude (session 01MFvbB3).
 
@@ -21,12 +21,14 @@ Push only when the owner says so.
 | O2 | Chroma cleanup test | Claude | **done** on five episodes (CP221–CP222): S01E01/E02/E03 (stacks, DVD), S04E03/E04 (single, no DVD). No episode has measurable rainbow | Nothing owed. If an episode with obvious rainbows (stripes, grilles, small text) turns up, run the tool on it (README). |
 | O3 | MVTools chroma cleanup replaces the static-area filter (ADR 0025) | Claude | **built** (CP223) | Owner: next deliveries run it automatically (video-quality); check the episode report's "chroma cleanup" row (colour noise and flicker before → after). Episodes already finished keep their scripts until video-quality runs again. First real run of the `mv.Degrain2` lines is owed. |
 | O4 | S04E03 after the "removed from list" mix-up (CP218) | owner (Legion) | intake done (Legion 2026-12-14 18:01; 1 capture) | Deliver it: dropout correction runs on it automatically (one capture). |
+| O11 | Emissary (S01E01/E02) join refused: parts cropped 748 and 746 wide | owner (Flex) | fixed in CP225 | Update the Flex, then press Run to delivery on S01E02 (or retry pair-join): its message names the part whose Video quality to run again ("Restart from here" on that step); that part takes the crop covering both, re-encodes, and the join follows. |
 | O5 | Mac: one-time manual step after CP211 | owner (Mac) | open | Start once with `FromStunToKill.command` on the share, or delete `~/Library/Application Support/FromStunToKill/app.new` and `app.old`. |
 | O7 | Check other S04-era sidecars: two S04 L1 captures read about 2 dB below earlier L captures | unassigned | idea | Score the S04 items' sidecars (`fstk.workspace.copies.score_sidecar`) when they are downloaded. |
 | O8 | Speeding up video-quality option 2 (merge nearby repair spots) | unassigned | open since 2026-11-24 | See project doc OPEN-DECISIONS. |
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP225 the two parts of a linked pair share one crop and aspect, so they join without re-encoding
 - CP224 Reviews and Progress agree on an episode's run (a new run replaces one waiting for review); the local-copy setting says it is only for a network-share app folder
 - CP223 MVTools chroma cleanup on every episode (ADR 0025); the S01E02 opening pack removed from W: (owner: not wanted)
 - CP222 chroma test on S01E01/E02 (Emissary, one DVD) and S04E03
@@ -4567,4 +4569,25 @@ start in Reviews wrote a new delivery job (05:23), which ran to QC. The old item
   the tooltip says most people leave it off (owner: not expected to be used by most).
 - Tests: `test_queue` +2, `test_copies_app` label/tooltip check updated. Full suite 1310 passed, 1 skipped (the
   QC single-black-frame flake passed alone).
+
+
+## CP225 — the two parts of a linked pair share one crop and aspect, so they join without re-encoding (2026-12-15)
+
+Flex bundle CP224 09:14: Emissary's pair-join was refused, "the two parts cannot be joined without re-encoding:
+stream 0 (video) width: Part I 748, Part II 746". video-quality measures each part's crop on its own (S01E02:
+left 16, top 4, right 6), so two parts of one story could lock different rasters, and the join is a stream copy.
+Re-encoding at the join would be a second lossy generation; the fix is one geometry for both parts.
+
+- `stages/quality.py` `pair_geometry`: for a part of a linked pair whose partner has `quality.crop` recorded, the
+  crop is the wider of the two on every side (no part keeps a border the other cut). When that equals the
+  partner's crop and the master raster matches, the part takes the partner's whole lock (crop, SAR, DAR), so the
+  two match exactly; otherwise it locks the wider crop itself (with its own DVD-registered aspect) and notes that the
+  partner needs its Video quality step run again, which then takes this part's lock. Report `geometry_pair`; a step
+  note when the crop was widened. Anything that is not a pair is unchanged.
+- `stages/pairjoin.py` `crop_mismatch`: before probing, parts of a pair with different `quality.crop` are refused
+  with the crops and the part(s) whose Video quality to run again ("Restart from here"), and the crop that covers
+  both.
+- Emissary now: S01E02 is 16/4/6/0 (746 wide); S01E01's crop is not in the bundle (748 wide). Retrying the join
+  names the part to redo; its Video quality → … → QC runs again (its encode changes), then the join.
+- Tests: `tests/unit/test_pair_geometry.py` (3), `test_pair_join_stage` +1. Full suite 1314 passed, 1 skipped.
 

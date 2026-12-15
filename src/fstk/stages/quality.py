@@ -386,6 +386,11 @@ class VideoQuality(Stage):
         lock = geometry.lock_geometry(master_w=int(info["width"]), master_h=int(info["height"]),
                                       master_sar=master_sar, ld_crop=crop, dvd_dar=dvd_dar,
                                       registration=registration, dvd_sar=dvd_sar, letterboxed=letterboxed)
+        lock, pair_note = pair_geometry(ctx, m, lock, master_w=int(info["width"]), master_h=int(info["height"]),
+                                        master_sar=master_sar, dvd_dar=dvd_dar, registration=registration,
+                                        dvd_sar=dvd_sar, letterboxed=letterboxed)
+        if pair_note:
+            report["geometry_pair"] = pair_note
         report["geometry"] = lock
 
         # ---- hybrid cadence plan (advisory: lists video-origin stretches that 5->4 decimation would judder)
@@ -418,6 +423,8 @@ class VideoQuality(Stage):
         out.data["issues"] = proof["issues"]
         for flag in (report.get("geometry_dvd") or {}).get("flags") or []:
             out.notes.append(f"crop against the DVD: {flag}")
+        if pair_note and pair_note.get("note"):
+            out.notes.append(pair_note["note"])
         out.measure("quality.crop", lock["crop"])
         out.measure("quality.sar", lock["sar"])
         out.measure("quality.dar", lock["dar"])
@@ -643,3 +650,55 @@ def _closest(ld, candidates: list) -> int:
 
 def _summ(rows: list[dict], keys) -> dict:
     return {k: round(float(median(r[k] for r in rows)), 4) for k in keys} | {"samples": len(rows)} if rows else {}
+
+
+def pair_geometry(ctx, manifest, lock: dict, *, master_w: int, master_h: int, **lock_args) -> tuple[dict, dict | None]:
+    """The two parts of a linked pair are joined into one file without re-encoding (``pair-join``), so both need the
+    same raster and aspect (Flex 2026-12-15: Emissary's Part I was cropped to 748 columns, Part II to 746, and the
+    join was refused). Each part crops the wider of the two measured crops on every side, so no part keeps a border
+    the other cut. When that is exactly the partner's recorded crop, this part takes the partner's whole geometry
+    (crop, SAR, DAR), so the two match to the pixel and the ratio; otherwise it locks the wider crop itself, and the
+    partner takes it when its own Video quality step runs again. ``(lock, note)``; the note is None for anything
+    that is not a part of a pair, or when the partner has no crop recorded yet."""
+    from fstk.workspace.episodes import pair_of, partner_of, store_for
+
+    if not pair_of(manifest):
+        return lock, None
+    partner = partner_of(manifest)
+    try:
+        store = store_for(ctx.profile, partner)
+        other = store.load() if store.exists() else None
+    except Exception:                                       # an unreadable partner never blocks this part's step
+        other = None
+    theirs = other.get("quality.crop") if other is not None else None
+    if not isinstance(theirs, dict):
+        return lock, None
+    mine = lock["crop"]
+    union = {k: max(int(mine.get(k, 0)), int(theirs.get(k, 0))) for k in ("left", "top", "right", "bottom")}
+    w, h = master_w - union["left"] - union["right"], master_h - union["top"] - union["bottom"]
+    info = {"partner": str(partner), "own_crop": dict(mine), "partner_crop": dict(theirs), "crop": union}
+    sar, dar = other.get("quality.sar"), other.get("quality.dar")
+    if union == {k: int(theirs.get(k, 0)) for k in union} and sar and dar:
+        try:
+            ratio_ok = Fraction(dar.replace(":", "/")) / Fraction(sar.replace(":", "/")) == Fraction(w, h)
+        except (ValueError, ZeroDivisionError):
+            ratio_ok = False
+        if ratio_ok:                                        # the same master raster: take the partner's geometry
+            adopted = dict(lock, crop=union, width=w, height=h, sar=sar, dar=dar,
+                           source=f"{partner}'s geometry (one picture for the joined file)")
+            info["note"] = (None if union == mine else
+                            f"crop widened to {partner}'s so the two parts join without re-encoding "
+                            f"(this part measured {_crop_text(mine)}, {partner} {_crop_text(theirs)})")
+            info["adopted"] = True
+            return adopted, info
+    widened = geometry.lock_geometry(master_w=master_w, master_h=master_h, ld_crop=geometry.Crop(**union),
+                                     **lock_args)
+    info["adopted"] = False
+    info["note"] = (f"crop {_crop_text(union)} covers both parts; {partner} (cropped {_crop_text(theirs)}) needs its "
+                    "Video quality step run again to take it before the parts can be joined")
+    return widened, info
+
+
+def _crop_text(c: dict) -> str:
+    return "/".join(str(int(c.get(k, 0))) for k in ("left", "top", "right", "bottom")) + " (left/top/right/bottom)"
+

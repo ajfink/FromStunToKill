@@ -374,7 +374,7 @@ def test_settings_general_has_the_local_copy_switch(svc, qtbot, monkeypatch, tmp
     svc._encoders = {"libx265", "libx264", "libsvtav1", "ffv1"}
     dlg = SettingsDialog(svc, None, None, actor="op")
     qtbot.addWidget(dlg)
-    assert not dlg.local_copy.isChecked() and "network share" in dlg.local_copy.toolTip()
+    assert not dlg.local_copy.isChecked() and "shared network folder" in dlg.local_copy.toolTip() and "network share" in dlg.local_copy.text()
     general = dlg.copies.parentWidget()
     assert dlg.local_copy.parentWidget() is general                       # beside the other General settings
     dlg.local_copy.setChecked(True)

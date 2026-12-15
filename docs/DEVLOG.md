@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP223 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
-branch `fromstuntokill-app`) is at 611f475 (CP219 + plan update, pushed 2026-12-14 on the owner's word); CP220–CP223 are not pushed.
+**HEAD:** CP224 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
+branch `fromstuntokill-app`) is at 611f475 (CP219 + plan update, pushed 2026-12-14 on the owner's word); CP220–CP224 are not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-14 by Claude (session 01MFvbB3).
 
@@ -27,6 +27,7 @@ Push only when the owner says so.
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP224 Reviews and Progress agree on an episode's run (a new run replaces one waiting for review); the local-copy setting says it is only for a network-share app folder
 - CP223 MVTools chroma cleanup on every episode (ADR 0025); the S01E02 opening pack removed from W: (owner: not wanted)
 - CP222 chroma test on S01E01/E02 (Emissary, one DVD) and S04E03
 - CP221 chroma cleanup test run on S04E04 without a DVD
@@ -4547,4 +4548,23 @@ untracked as before).
   Full suite 1307 passed, 1 skipped (the pause-button flake passed alone).
 - Owed: the first real run (Degrain2 lines in a finishing script on Windows/Mac VapourSynth; MVTools is already
   needed by QTGMC).
+
+
+## CP224 — Reviews and Progress agree on which run an episode is at; the local-copy setting says when it helps (2026-12-15)
+
+Legion bundle CP222 07:43: S04E03's Progress tab showed "Delivery · 14 Dec 20:38 … Waiting for you: Programme
+start" while the banner and Reviews showed "Delivery A/V check is waiting for your review". The queue held two
+deliveries for the episode, both "needs review": the first (04:38 UTC) stopped at Programme start; choosing the
+start in Reviews wrote a new delivery job (05:23), which ran to QC. The old item stayed in the queue, and
+`Services.queue_item` gave the first attention item in queue order, the old one.
+
+- `workflow/queue.py` `add_plan`: a new job of the same work (not "run") takes the place of the episode's items
+  waiting for review (their jobs stay on disk; the new job carries their finished steps on). Failed and stopped
+  items stay, so "Restart from here" on them still carries the same item on (CP-era tests unchanged).
+- `ui/services.py` `queue_item`: within running / attention / waiting, the newest item speaks for the episode, so
+  a queue saved before CP224 (as on the Legion now) shows the right run without being touched.
+- Settings › General: "Run the app from a copy on this computer (only when the app folder is on a network share)";
+  the tooltip says most people leave it off (owner: not expected to be used by most).
+- Tests: `test_queue` +2, `test_copies_app` label/tooltip check updated. Full suite 1310 passed, 1 skipped (the
+  QC single-black-frame flake passed alone).
 

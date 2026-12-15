@@ -1219,7 +1219,8 @@ class Services:
     def queue_item(self, episode: str | EpisodeId):
         """The queue item that speaks for this episode now, or None.
 
-        The running item first, then one that stopped and needs attention, then one still waiting. A finished
+        The running item first, then one that stopped and needs attention, then one still waiting; within each, the
+        newest (a queue saved before CP224 can still hold an older stopped job beside a newer one). A finished
         item is left to the saved job state (that is where its result is read from)."""
         from fstk.workflow.queue import ATTENTION, DONE, QUEUED, RUNNING
 
@@ -1228,9 +1229,9 @@ class Services:
         ep = str(EpisodeId.parse(str(episode)))
         mine = [i for i in store.items if i.episode == ep and i.status != DONE]
         for wanted in ((RUNNING,), ATTENTION, (QUEUED, "held")):
-            for item in mine:
-                if item.status in wanted:
-                    return item
+            found = [i for i in mine if i.status in wanted]
+            if found:
+                return max(found, key=lambda i: i.added_utc or "")
         return None
 
     def episode_status(self, episode: str | EpisodeId) -> tuple[str, str]:

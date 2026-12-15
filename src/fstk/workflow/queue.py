@@ -284,6 +284,14 @@ class QueueStore:
                     parts = self.pair_resolver(episode)
             group = "pair:" + "+".join(parts) if parts and episode in parts else ""
             it = Item(secrets.token_hex(4), episode, kind, plan=plan, job=job, added_utc=utc_now_iso(), group=group)
+            # A new job of this work takes the place of the ones waiting for the person's review (it carries their
+            # finished steps on): Legion 2026-12-15, S04E03's programme start chosen in Reviews started a new
+            # delivery, and the old one stayed "needs review" at that step, so the Progress tab showed it while
+            # Reviews showed the new one's A/V check. Their jobs stay on disk. Failed or stopped ones stay, so
+            # "Restart from here" on them still carries the same item on.
+            if kind != "run":
+                self.items = [i for i in self.items if not (i.episode == episode and i.kind == kind
+                                                            and i.status == REVIEW)]
             self.items.append(it)
             self.save()
             return it, True

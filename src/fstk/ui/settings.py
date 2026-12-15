@@ -493,7 +493,7 @@ class SettingsDialog(QDialog):
         form.addRow("Dropout correction:", self.dropouts_all)
         from fstk.install import localcopy
 
-        self.local_copy = QCheckBox("Run the app from a copy on this computer")
+        self.local_copy = QCheckBox("Run the app from a copy on this computer (only when the app folder is on a network share)")
         self.local_copy.setObjectName("local_copy")
         self.local_copy.setChecked(self.services.local_copy_enabled())
         self.local_copy.setToolTip(localcopy.TOOLTIP)

@@ -595,3 +595,38 @@ def test_the_stuck_report_names_where_the_thread_waits(tmp_path, caplog):
         assert "stuck_somewhere_recognisable" in caplog.text
     finally:
         release.set()
+
+
+def test_a_new_delivery_takes_the_place_of_the_one_waiting_for_the_person(tmp_path):
+    """Legion 2026-12-15: S04E03's first delivery stopped at "Programme start" (needs review); choosing the start in
+    Reviews queued a new delivery that ran to QC, and the old one stayed "needs review", so the Progress tab showed
+    it while Reviews showed the new one's A/V check. A new job of the same work replaces the ones waiting for review."""
+    from fstk.workflow.queue import QUEUED, REVIEW
+
+    store = QueueStore(tmp_path / "queue.json")
+    old, _ = store.add_plan("DS9:S04E03", tmp_path / "a.plan.json", "delivery-ds9-s04e03-20261215t043851")
+    other, _ = store.add_plan("DS9:S04E04", tmp_path / "b.plan.json", "delivery-ds9-s04e04-20261215t043800")
+    intake, _ = store.add_plan("DS9:S04E03", tmp_path / "i.plan.json", "intake-ds9-s04e03-20261212t004612")
+    for it in (old, other, intake):
+        it.status = REVIEW
+    store.save()
+    new, created = store.add_plan("DS9:S04E03", tmp_path / "c.plan.json", "delivery-ds9-s04e03-20261215t052335")
+    assert created and new.status == QUEUED
+    ids = [i.id for i in QueueStore(tmp_path / "queue.json").items]
+    assert old.id not in ids                                  # the superseded delivery left the queue
+    assert other.id in ids and intake.id in ids               # another episode, other work: kept
+
+
+def test_the_episode_speaks_through_its_newest_waiting_item(tmp_path):
+    """A queue saved before CP224 can hold two stopped deliveries of one episode: the newest one speaks for it."""
+    from types import SimpleNamespace
+
+    from fstk.ui.services import Services
+    from fstk.workflow.queue import Item
+
+    a = Item("a", "DS9:S04E03", "delivery", plan="a", job="delivery-ds9-s04e03-1", added_utc="2026-12-15T04:38:50")
+    b = Item("b", "DS9:S04E03", "delivery", plan="b", job="delivery-ds9-s04e03-2", added_utc="2026-12-15T05:23:35")
+    a.status = b.status = "needs-review"
+    store = SimpleNamespace(items=[a, b], sync=lambda: None)
+    svc = SimpleNamespace(queue_store=lambda: store)
+    assert Services.queue_item(svc, "DS9:S04E03").id == "b"

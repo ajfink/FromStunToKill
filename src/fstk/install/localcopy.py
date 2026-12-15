@@ -91,7 +91,9 @@ def set_enabled(on: bool) -> dict:
     return doc
 
 
-TOOLTIP = ("Run the app from a copy on this computer instead of straight from the app folder. Use it when the app "
-           "folder is on a network share that drops now and then (the Mac's SMB share): the app keeps running, and "
-           "the copy is refreshed from the app folder at each start whenever that folder can be read. Updates in the "
-           "app folder are still noticed, and a restart copies them in. Takes effect the next time the app starts.")
+TOOLTIP = ("Only useful when the app itself runs from a shared network folder (for example the Mac's SMB share), "
+           "which most people don't do: leave it off when the app is installed on this computer. When on, the app "
+           "runs from a copy on this computer instead of straight from the network folder, so it keeps running when "
+           "the share drops now and then; the copy is refreshed from the app folder at each start whenever that "
+           "folder can be read. Updates in the app folder are still noticed, and a restart copies them in. Takes "
+           "effect the next time the app starts.")

@@ -325,7 +325,8 @@ def summarize(outs: list[Path]) -> dict:
                 row["change_vs_base_pct"] = {m: round(100 * (v - table["base"][m]) / abs(table["base"][m]), 1)
                                              for m, v in row.items() if m in table["base"] and table["base"][m]}
         base = table.get("base", {})
-        dvd = [r["dvd"] for r in results.values() if r.get("dvd")]
+        dvd = [r["dvd"] for r in results.values()
+               if (r.get("dvd") or {}).get("hf_detail") is not None and r["dvd"].get("hf_flat") is not None]
         out[Path(folder).name] = {
             "clips": len(results), "with_dvd": bool(dvd), "candidates": table,
             "detail_over_flat": (round(base["hf_detail"] / base["hf_flat"], 3)

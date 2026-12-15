@@ -80,3 +80,14 @@ def test_the_summary_compares_each_candidate_with_the_master_with_or_without_a_d
     assert ch["hf_flat"] == -30.0 and ch["flicker"] == -50.0 and ch["edge_moving"] == 20.0
     text = measure.summary_markdown({tmp_path.name: s})
     assert "without a DVD" in text and "dvd_err" not in text and "0.7 (-30%)" in text
+
+
+def test_the_summary_leaves_out_a_stretch_whose_dvd_moment_could_not_be_measured(tmp_path):
+    """S01E03's results (2026-12-12) have a stretch with no DVD frames measured ({"hf_detail": null, ...})."""
+    measure = _load("measure")
+    row = {"hf_detail": 1.5, "hf_flat": 1.0}
+    (tmp_path / "results.json").write_text(json.dumps({
+        "a": {"dvd": {"hf_detail": 0.4, "hf_flat": 0.4}, "base": row},
+        "b": {"dvd": {"hf_detail": None, "hf_flat": None}, "base": row}}))
+    s = measure.summarize([tmp_path])[tmp_path.name]
+    assert s["with_dvd"] is True and s["dvd_detail_over_flat"] == 1.0

@@ -29,7 +29,7 @@ from pathlib import Path
 import numpy as np
 
 FPS = 30000 / 1001
-EDGE = 1500             # frames left out at each end of a master without a DVD
+EDGE = 1500             # frames left out at each end (without a DVD: of the master; with one: of its aligned part)
 CUT_SCORE = 10.0        # scdet's score (0-100) above which two frames belong to different shots
 DARK_Y = 24             # mean 8-bit luma below which a frame counts as black
 MOVES = 8
@@ -66,9 +66,12 @@ def cut_master(master: Path, start: int, frames: int, out: Path) -> None:
 
 
 def with_dvd(a, master: Path, dvd: Path, alignment: Path, meta: dict, meta_path: Path) -> None:
-    rows = [line.split("\t") for line in alignment.read_text().splitlines()[1:]]
-    al = np.array([(int(r[0]), float(r[3])) for r in rows if r[8] == "matched"])
-    lo, hi = int(al[0, 0]) + 1500, int(al[-1, 0]) - 1500
+    # the probe writes it with Windows line endings on Windows (S01E01, 2026-12-14): fields are stripped. A two-part
+    # episode sharing one DVD file (S01E01/E02 "Emissary") needs nothing more: each part's alignment is measured
+    # against the whole DVD, so the second part's offsets already start where the first part ends.
+    rows = [[f.strip() for f in line.split("\t")] for line in alignment.read_text().splitlines()[1:] if line.strip()]
+    al = np.array([(int(r[0]), float(r[3])) for r in rows if len(r) > 8 and r[8] == "matched" and r[3]])
+    lo, hi = int(al[0, 0]) + EDGE, int(al[-1, 0]) - EDGE
     for k in np.linspace(lo, hi, a.count).astype(int):
         name = f"m{k:05d}"
         if name in meta:

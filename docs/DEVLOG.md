@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP221 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
-branch `fromstuntokill-app`) is at 611f475 (CP219 + plan update, pushed 2026-12-14 on the owner's word); CP220–CP221 are not pushed.
+**HEAD:** CP222 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
+branch `fromstuntokill-app`) is at 611f475 (CP219 + plan update, pushed 2026-12-14 on the owner's word); CP220–CP222 are not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-14 by Claude (session 01MFvbB3).
 
@@ -18,8 +18,8 @@ Push only when the owner says so.
 | # | Item | Who | State | Next steps |
 |---|---|---|---|---|
 | O1 | Re-render S04E04 and S04E15 with Orc's Dropout Correction (CP216) | owner (Legion) | S04E04 re-rendered (Legion 2026-12-14: Orc ran the `dropout_correct` node; 82,093 frames; old master kept); its QC failed on a QC bug fixed in CP220. S04E15 not yet | Restart the app (CP220), then run S04E04's delivery again: only QC and the episode report run. Check the report's "RF dropouts" row PASS. Then deliver S04E15 the same way. |
-| O2 | Chroma cleanup test on single captures | Claude | S04E04 measured (CP221, 24 stretches); S04E15's master is not on the connected drives | Still owed: one stacked episode **with visible rainbows and a DVD** (owner to name one), to check MVTools does not smear moving rainbow areas. Clips: `cut_clips.py <master> <dvd> <alignment tsv> <out>` on the Legion; measure here (install VapourSynth, measure, **uninstall it and remove `site-packages/vapoursynth`**). |
-| O3 | Replace the static-area chroma filter with MVTools chroma Degrain | owner decision | proposal ready (project doc FINDING-CHROMA-CLEANUP-TEST): on by default for every episode, no apply/skip threshold (it helped 46 of 46 stretches, stack and single), no edge-agreement guard (it did not predict the DVD's tiny worsenings); before/after noise and flicker in the quality report | Owner decides; build after O2's rainbow episode. |
+| O2 | Chroma cleanup test | Claude | **done** on five episodes (CP221–CP222): S01E01/E02/E03 (stacks, DVD), S04E03/E04 (single, no DVD). No episode has measurable rainbow | Nothing owed. If an episode with obvious rainbows (stripes, grilles, small text) turns up, run the tool on it (README). |
+| O3 | Replace the static-area chroma filter with MVTools chroma Degrain | owner decision | proposal final (project doc FINDING-CHROMA-CLEANUP-TEST): on by default for every episode, no threshold, no edge guard; 118 stretches, noise −39% and flicker −54…−63% on every episode; DVD error ±0.1%; the one ~1% case is scrolling credits, invisible | Owner decides; then build (finish.py chroma step, quality report before/after, ADR). |
 | O4 | S04E03 after the "removed from list" mix-up (CP218) | owner (Legion) | intake done (Legion 2026-12-14 18:01; 1 capture) | Deliver it: dropout correction runs on it automatically (one capture). |
 | O5 | Mac: one-time manual step after CP211 | owner (Mac) | open | Start once with `FromStunToKill.command` on the share, or delete `~/Library/Application Support/FromStunToKill/app.new` and `app.old`. |
 | O7 | Check other S04-era sidecars: two S04 L1 captures read about 2 dB below earlier L captures | unassigned | idea | Score the S04 items' sidecars (`fstk.workspace.copies.score_sidecar`) when they are downloaded. |
@@ -27,6 +27,7 @@ Push only when the owner says so.
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP222 chroma test on S01E01/E02 (Emissary, one DVD) and S04E03
 - CP221 chroma cleanup test run on S04E04 without a DVD
 - CP220 QC checks the video against its encode, not an earlier deliverable's hash
 - CP216–CP219 pushed to GitHub (2026-12-14) · CP219 chroma test without a DVD · CP218 removed episodes added back, never the shown one started · CP217 capture
@@ -4500,4 +4501,21 @@ Owner: "S04E04's new master is now ready for the chroma cleanup test. Proceed."
 - `measure.py --summary`: a stretch whose DVD moment could not be measured (null) is left out (S01E03's results
   crashed it). Test: `test_chroma_test_tool` +1.
 - Results on `W:\FSTK Shared\derainbow-test\S04E04-{results.json,summary.md,stills.png}`.
+
+
+## CP222 — Chroma cleanup test on "Emissary" (S01E01/E02, one DVD) and S04E03 (2026-12-14)
+
+Owner supplied S01E01/E02's stack masters, DVD alignments and cadence logs on X:, the shared DVD on
+`V:\DS9S1D1\Deep Space 9 - S01E01-2 - Emissary.mkv` (DVD rips are being filed per disc on V:), and S04E03 (one
+capture) in the Legion's working folder.
+
+- `tools/chroma_test/cut_clips.py`: the alignment's fields are stripped (S01E01's probe wrote it with CRLF endings:
+  "matched\r" never matched, so nothing would have been cut); the aligned part's edge is `EDGE`. A two-part episode
+  sharing one DVD needs nothing more: each part's alignment is measured against the whole DVD (S01E02's offsets start
+  at about +86,900). Test: `test_chroma_test_tool` +1.
+- 24 stretches each, cut on the Legion (about 1 min per part with the DVD), measured here (pads 28 / 5 / 0).
+  MVTools on every episode: colour noise −39%, still-area flicker −54…−63%, edge agreement +9…+21%; Bifrost nothing;
+  no measurable rainbow (master detail/flat 1.11–1.30, at or below each DVD's). S01E02's DVD error +0.08% overall,
+  most of it from the scrolling end credits (one stretch +1%, invisible on the still sheet); S01E01 and S01E03 lower.
+- The proposal (O3) is final; results and the S01E02 still sheet on `W:\FSTK Shared\derainbow-test\`.
 

@@ -91,3 +91,25 @@ def test_the_summary_leaves_out_a_stretch_whose_dvd_moment_could_not_be_measured
         "b": {"dvd": {"hf_detail": None, "hf_flat": None}, "base": row}}))
     s = measure.summarize([tmp_path])[tmp_path.name]
     assert s["with_dvd"] is True and s["dvd_detail_over_flat"] == 1.0
+
+
+@needs_ffmpeg
+def test_an_alignment_with_windows_line_endings_is_read(tmp_path, monkeypatch):
+    """S01E01's probe wrote its DVD alignment with CRLF endings: "matched\\r" never matched, so nothing was cut."""
+    cut = _load("cut_clips")
+    master, dvd = tmp_path / "master.mkv", tmp_path / "dvd.mkv"
+    _master(master, 60)
+    _master(dvd, 70)
+    rows = ["master_frame\tmaster_time_s\tdvd_minus_master_frames\tsubframe_offset\tmodel_offset\tncc\tlocal_margin"
+            "\tflat\tstate"]
+    rows += [f"{k}\t{k / cut.FPS:.6f}\t300\t300.000\t300.0\t0.97\t0.1\t0\tmatched" for k in range(0, 1800, 15)]
+    al = tmp_path / "al.tsv"
+    al.write_bytes(("\r\n".join(rows) + "\r\n").encode())
+    out = tmp_path / "clips"
+    monkeypatch.setattr(sys, "argv", ["cut_clips.py", str(master), str(dvd), str(al), str(out), "--count", "2",
+                                      "--frames", "12"])
+    monkeypatch.setattr(cut, "EDGE", 30)
+    cut.main()
+    meta = json.loads((out / "clips.json").read_text())
+    assert len(meta) == 2 and all(v["dvd_first"] == v["master_frame"] + 300 - 12 for v in meta.values())
+    assert all((out / f"{k}-dvd.mkv").is_file() for k in meta)

@@ -26,6 +26,7 @@ Push only when the owner says so.
 | O7 | Check other S04-era sidecars: two S04 L1 captures read about 2 dB below earlier L captures | unassigned | idea | Score the S04 items' sidecars (`fstk.workspace.copies.score_sidecar`) when they are downloaded. |
 | O8 | Speeding up video-quality option 2 (merge nearby repair spots) | unassigned | open since 2026-11-24 | See project doc OPEN-DECISIONS. |
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
+| O12 | Optional "Upscale with Topaz": a second `… - LD Upscale.mkv` from Topaz Video AI's CLI (project doc `claude/TOPAZ-UPSCALE-SPEC.md`) | owner | **parked** (owner 2026-12-16: "save this for later"); spec drafted; Legion has the perpetual Video AI 7.1.5 (CLI allowed) | When picked up: owner's stills test of candidates A/B (spec §6.1), then decisions T2–T7, then build. |
 
 ## Done recently (newest first; details in the CP entries)
 - CP227 frames per second on every progress message that counts frames

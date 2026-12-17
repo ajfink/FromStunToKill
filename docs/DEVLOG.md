@@ -12,7 +12,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP234 (pushed 2026-12-17 on the
 owner's word); CP235–CP245 are not pushed.
 Push only when the owner says so.
-**Updated:** 2026-12-17 by Claude (session 01MFvbB3).
+**Updated:** 2026-12-17 by OpenCode (O15 claimed).
 
 ## In progress / open
 
@@ -29,6 +29,7 @@ Push only when the owner says so.
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
 | O12 | Optional "Upscale with Topaz": a second `… - LD Upscale.mkv` from Topaz Video AI's CLI (project doc `claude/TOPAZ-UPSCALE-SPEC.md`) | owner | **parked** (owner 2026-12-16: "save this for later"); spec drafted; Legion has the perpetual Video AI 7.1.5 (CLI allowed) | When picked up: owner's stills test of candidates A/B (spec §6.1), then decisions T2–T7, then build. |
 | O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–H, 2026-12-17) | **done** (CP237–CP243) | Owner: update each machine and try the window as a first-time user would (welcome panel with an empty list, the picker, the stage strip, a review). Follow-ups not in the walkthrough are listed at the end of `docs/UI-PLAN.md`. |
+| O15 | Prevent Windows lock-release sharing violations from marking restart wind-downs failed | OpenCode (2026-12-17) | in progress | Retry WinError 32 unlink failures; preserve the saved interrupted outcome only during restart wind-down; test locks remain exclusive and stale locks recover after exit. |
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)

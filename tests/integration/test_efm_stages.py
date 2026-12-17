@@ -325,7 +325,9 @@ def test_stopped_run_keeps_finished_decodes_and_resumes_with_the_rest(env):
                 raise ToolError("killed")
             return super().decode_efm(project, orc_log, **kw)
 
-    plan = {"schema": PLAN_SCHEMA, "episode": str(EP), "job": "stop1", "steps": [DECODE]}
+    # Keep this resume test deterministic: let L1 finish before P1 triggers cancellation.
+    decode_serial = dict(DECODE, params={"parallel": 1})
+    plan = {"schema": PLAN_SCHEMA, "episode": str(EP), "job": "stop1", "steps": [decode_serial]}
     holder["engine"] = Engine(prof, plan, actor="op", ledger=ledger, tool_overrides={"orc": StoppingOrc()})
     state = holder["engine"].run()
     assert state["steps"]["efm"]["status"] == "cancelled", state["steps"]["efm"]
@@ -337,15 +339,21 @@ def test_stopped_run_keeps_finished_decodes_and_resumes_with_the_rest(env):
 
     orc = FakeOrc()
     events = []
-    plan = {"schema": PLAN_SCHEMA, "episode": str(EP), "job": "stop2", "steps": [DECODE]}
+    plan = {"schema": PLAN_SCHEMA, "episode": str(EP), "job": "stop2", "steps": [decode_serial]}
     state = Engine(prof, plan, actor="op", ledger=ledger, events=events.append, tool_overrides={"orc": orc}).run()
     assert state["steps"]["efm"]["status"] == "passed", state["steps"]["efm"]
     progress = [e for e in events if e.get("kind") == "progress"]
-    # U6: the bar starts at the kept share (1 of 3) and says so; later reports carry that start for the time left
-    assert "kept 1 finished decode(s)" in progress[0]["message"] and progress[0]["fraction"] == pytest.approx(1 / 3)
-    assert all(e.get("start_fraction") == pytest.approx(1 / 3) for e in progress)
+    # U6: the bar starts at the kept share (1 of 3) and says so; source-verification progress may be emitted first.
+    resumed = [i for i, e in enumerate(progress) if "kept 1 finished decode(s)" in e["message"]]
+    assert resumed, progress
+    resumed = resumed[0]
+    assert progress[resumed]["fraction"] == pytest.approx(1 / 3)
+    assert all(e.get("start_fraction") == pytest.approx(1 / 3) for e in progress[resumed:])
     assert any("[2 of 3]" in e["message"] for e in progress)
-    assert [c[0] for c in orc.calls] == ["P1", "P6"]                              # L1 was not decoded again
+    assert sorted(c[0] for c in orc.calls) == ["P1", "P6"], {
+        "calls": [c[0] for c in orc.calls], "plan": state["steps"]["efm"]["plan_summary"],
+        "resume_progress": progress[resumed]["message"],
+    }                                                                           # L1 was not decoded again
     assert "resuming finished decode(s) ['L1']" in state["steps"]["efm"]["plan_summary"]
     assert sorted(ws.store.load().get("audio.efm_provenance")) == LABELS
 

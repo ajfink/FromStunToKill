@@ -140,7 +140,7 @@ def test_services_offer_the_choice_with_rates(tmp_path):
 def test_the_cadence_review_is_held_for_star_trek_only(tmp_path, monkeypatch, series_held):
     """Outside the Star Trek ranges: Star Trek waits for the cadence review; another disc goes on to the picture step."""
     from fstk.stages import cadence
-    from tests.unit.test_cadence_stage import FakeVS
+    from tests.unit.test_cadence_stage import FakeFF, FakeVS
 
     code, held = series_held
     ep = EpisodeId.parse(code)
@@ -158,5 +158,7 @@ def test_the_cadence_review_is_held_for_star_trek_only(tmp_path, monkeypatch, se
     EpisodeWorkspace(prof, ep).store.create(m, by="t", reason="setup")
     plan = {"schema": PLAN_SCHEMA, "episode": str(ep), "job": "c",
             "steps": [{"id": "cad", "stage": "cadence-evidence", "params": {}, "after": []}]}
-    st = Engine(prof, plan, actor="op", tool_overrides={"vapoursynth": FakeVS()}).run()["steps"]["cad"]
+    fake_ff = FakeFF()
+    st = Engine(prof, plan, actor="op",
+                tool_overrides={"vapoursynth": FakeVS(), "ffmpeg": fake_ff, "ffprobe": fake_ff}).run()["steps"]["cad"]
     assert st["status"] == ("awaiting-review" if held else "passed"), st

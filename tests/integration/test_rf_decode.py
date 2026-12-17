@@ -4,7 +4,6 @@ the person says so."""
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 import pytest
@@ -163,11 +162,10 @@ def test_the_rf_files_are_deleted_only_when_decoded_and_asked(env):
 
 def test_the_adapter_passes_the_system_and_reads_the_progress(tmp_path):
     from fstk.tools.lddecode import LdDecode
+    from tests.fake_tools import fake_tool
 
-    fake = tmp_path / "ld-decode"
-    fake.write_text(f"#!{sys.executable}\nimport sys\nprint(' '.join(sys.argv[1:]))\n"
-                    "sys.stderr.write('Frame 5/100: File Frame 9: CAV\\rFrame 50/100: File Frame 60: CAV\\n')\n")
-    fake.chmod(0o755)
+    fake = fake_tool(tmp_path / "ld-decode", "import sys\nprint(' '.join(sys.argv[1:]))\n"
+                     "sys.stderr.write('Frame 5/100: File Frame 9: CAV\\rFrame 50/100: File Frame 60: CAV\\n')\n")
     seen = []
     res = LdDecode(fake).decode(tmp_path / "a.ldf", tmp_path / "a", system="PAL", threads=2,
                                 on_progress=lambda f, t: seen.append((f, t)))

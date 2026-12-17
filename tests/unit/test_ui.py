@@ -730,11 +730,10 @@ def test_a_restart_onto_code_that_does_not_start_is_not_made(services, qtbot, mo
 
 def test_the_preflight_imports_the_app_and_reports_why_it_would_not_start(tmp_path, monkeypatch):
     from fstk.ui import app as app_mod
+    from tests.fake_tools import fake_tool
 
     assert app_mod.preflight_new_copy() == ""
-    bad = tmp_path / "python"
-    bad.write_text("#!/bin/sh\necho 'SyntaxError: invalid syntax' >&2\nexit 1\n")
-    bad.chmod(0o755)
+    bad = fake_tool(tmp_path / "python", "import sys\nsys.stderr.write('SyntaxError: invalid syntax\\n')\nsys.exit(1)\n")
     monkeypatch.setattr(app_mod.sys, "executable", str(bad))
     assert app_mod.preflight_new_copy() == "SyntaxError: invalid syntax"
 

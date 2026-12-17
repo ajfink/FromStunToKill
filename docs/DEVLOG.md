@@ -8,11 +8,11 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP251 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP252 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP251 (CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
-**Updated:** 2026-12-17 by Claude (session 01MFvbB3), reviewing OpenCode's CP248–CP250.
+**Updated:** 2026-12-17 by OpenCode (O18 Group 1 complete; Groups 2-4 remain).
 
 ## In progress / open
 
@@ -31,9 +31,11 @@ Push only when the owner says so.
 | O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–H, 2026-12-17) | **done** (CP237–CP243) | Owner: update each machine and try the window as a first-time user would (welcome panel with an empty list, the picker, the stage strip, a review). Follow-ups not in the walkthrough are listed at the end of `docs/UI-PLAN.md`. |
 | O15 | Verify the S01E08 delivery resumes after the Windows lock-release fix (CP246) | owner (Flex) | code fixed; real-machine check pending | Update the Flex, then Retry the failed S01E08 delivery. Confirm audio-quality, remux and QC run without a lock-release error; send a new bundle if it recurs. |
 | O17 | Retire obsolete legacy inventory and superseded startup docs | OpenCode (2026-12-17) | done (CP250) | None. The audit crosswalk is retired; the frozen reference and import paths remain deliberate. |
+| O18 | Windows CI test portability (CP251) | OpenCode (2026-12-17) | in progress | Group 1 is complete (CP252). Next: Group 2 path and POSIX-only tests; then Groups 3 and 4 in separate commits. Fix app behavior only for confirmed Group 4 bugs. No GitHub push. |
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP252 (OpenCode): Group 1 fake tools are runnable on Windows and POSIX; cadence/EFM fakes no longer need runner tools.
 - CP251 (Claude): review of CP250; two lint errors from CP248's test fixed (GitHub's `ruff` step would have failed) and a docstring indent CP250 broke
 - CP250 (OpenCode): superseded legacy guidance and inventory retired; current wording neutralized while import and safety boundaries stay.
 - CP249: Flex confirmed CP248 works; published to the official GitHub branch at the owner's request.
@@ -5183,3 +5185,11 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - Full suite: 1359 passed, 1 skipped. **GitHub CI is still red for reasons that predate this**: Ubuntu 3 failures
   (tests that depend on the FFmpeg version), macOS 2, Windows 38 (tests that assume Linux paths or tools the runner
   lacks). Not touched here.
+
+
+## CP252 — Windows CI Group 1: fake tools and subprocess test portability (2026-12-17)
+
+- Added `tests/fake_tools.py`: executable Python-backed stand-ins use POSIX shebangs or Windows `.cmd` wrappers; existence-only tools use the real test interpreter. Updated the install, VapourSynth, preflight, and ld-decode tests to use them.
+- Cadence, picture-choice, and PAL tests inject ffmpeg/ffprobe stand-ins, so these unit tests do not depend on runner tools. The EFM resume test now runs serially to make its cancellation scenario deterministic and checks the resume event after source-verification progress. This extra CP251 failure was shared with Ubuntu; no app behavior changed.
+- Validation in a clean Windows CI-like worktree with external media tools hidden: Ruff passed; full suite 1,246 passed, 15 failed, 99 skipped, 14 subtests passed. The remaining failures are in Groups 2-4 and are listed in the active O18 work item; the suite is not green yet. The user opening-pack edits were excluded from this clean worktree.
+- GitHub remains at CP251; do not publish without the owner's request.

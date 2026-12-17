@@ -49,7 +49,8 @@ def run(env, job, vs):
     prof, ws = env
     plan = {"schema": PLAN_SCHEMA, "episode": str(EP), "job": job,
             "steps": [{"id": "cad", "stage": "cadence-evidence", "params": {}, "after": []}]}
-    return Engine(prof, plan, actor="op", tool_overrides={"vapoursynth": vs}).run()
+    return Engine(prof, plan, actor="op",
+                  tool_overrides={"vapoursynth": vs, "ffmpeg": FakeFF(), "ffprobe": FakeFF()}).run()
 
 
 def test_cadence_outside_the_v38_ranges_waits_for_review(env, monkeypatch):
@@ -184,7 +185,9 @@ def test_held_cadence_shows_pictures_of_the_flagged_places(env, monkeypatch):
     prof, ws = env
     plan = {"schema": PLAN_SCHEMA, "episode": str(EP), "job": "cv",
             "steps": [{"id": "cad", "stage": "cadence-evidence", "params": {}, "after": []}]}
-    state = Engine(prof, plan, actor="op", tool_overrides={"vapoursynth": FakeVS(), "ffmpeg": FakeFF()}).run()
+    fake_ff = FakeFF()
+    state = Engine(prof, plan, actor="op",
+                   tool_overrides={"vapoursynth": FakeVS(), "ffmpeg": fake_ff, "ffprobe": fake_ff}).run()
     assert state["steps"]["cad"]["status"] == "awaiting-review"
     report = json.loads((prof.root("reports", EP) / "cadence.json").read_text())
     view = report["review_view"]

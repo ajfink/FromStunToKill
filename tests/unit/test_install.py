@@ -14,6 +14,7 @@ from fstk.config.profile import Profile
 from fstk.install import discover as disc
 from fstk.install import providers as prov
 from fstk.install import wizard as wiz
+from tests.fake_tools import existing_executable, fake_tool
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -37,17 +38,16 @@ def _no_system_tools(monkeypatch):
 
 
 def _exe(path: Path) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("#!/bin/sh\n", encoding="utf-8")
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
-    return path
+    if path.suffix.lower() == ".exe":
+        return existing_executable(path)
+    return fake_tool(path, "pass\n")
 
 
 # ---------------------------------------------------------------- discovery
 
 def test_discover_prefers_environment_then_path_then_known_locations(tmp_path):
     venv = tmp_path / "venv" / "bin"
-    _exe(venv / "vspipe")
+    existing_executable(venv / "vspipe")
     on_path = tmp_path / "path"
     _exe(on_path / "vspipe")
     found = disc.discover("vspipe", system="linux", env={"PATH": str(on_path)}, home=tmp_path, venv_bin=venv)
@@ -56,7 +56,7 @@ def test_discover_prefers_environment_then_path_then_known_locations(tmp_path):
 
 def test_discover_finds_mac_homebrew_and_orc_app_without_running_anything(tmp_path):
     assert disc.discover("orc", system="macos", env={"PATH": ""}, home=tmp_path) == []
-    cli = _exe(tmp_path / "Applications" / "orc-gui.app" / "Contents" / "MacOS" / "orc-cli")
+    cli = existing_executable(tmp_path / "Applications" / "orc-gui.app" / "Contents" / "MacOS" / "orc-cli")
     found = disc.discover("orc", system="macos", env={"PATH": ""}, home=tmp_path)
     assert [Path(f.path) for f in found] == [cli]
 
@@ -83,14 +83,14 @@ def test_search_path_adds_the_folders_a_double_click_cannot_see(tmp_path, monkey
 def test_a_tool_on_a_homebrew_style_path_is_found_with_no_PATH_at_all(tmp_path):
     """The real macOS case: Finder gives the launcher the system PATH, so Homebrew must be searched by location."""
     brew = tmp_path / "opt" / "homebrew" / "bin"
-    _exe(brew / "7zz")
+    fake = _exe(brew / "7zz")
     monkey = {"macos": (str(brew),)}
     original, disc.GUI_PATH = disc.GUI_PATH, monkey
     try:
         found = disc.discover("sevenzip", system="macos", env={"PATH": ""}, home=tmp_path)
     finally:
         disc.GUI_PATH = original
-    assert [Path(f.path) for f in found] == [brew / "7zz"]
+    assert [Path(f.path) for f in found] == [fake]
 
 
 def test_sevenzip_is_looked_for_where_it_really_lives_on_a_mac():
@@ -221,7 +221,7 @@ def test_setup_creates_a_profile_with_the_tools_it_found_and_never_installs_when
                            venv_bin=tmp_path / "nope")
     assert result.ok and result.created and path.is_file()
     prof = Profile.load(path)
-    assert Path(prof.tool("ffmpeg")).name == "ffmpeg" and Path(prof.tool("ffprobe")).name == "ffprobe"
+    assert Path(prof.tool("ffmpeg")).stem == "ffmpeg" and Path(prof.tool("ffprobe")).stem == "ffprobe"
     assert any("[setup]" in n for n in prof.notes)
 
 
@@ -248,7 +248,7 @@ def test_setup_keeps_a_valid_configured_tool_on_a_second_run(tmp_path):
 
 def test_setup_offers_the_package_manager_install_and_only_after_confirmation(tmp_path):
     env = {"PATH": str(tmp_path / "pm"), "XDG_DATA_HOME": str(tmp_path / "data")}
-    _exe(tmp_path / "pm" / "apt-get")
+    apt_get = _exe(tmp_path / "pm" / "apt-get")
     ran: list[list[str]] = []
 
     def run(cmd):
@@ -272,7 +272,7 @@ def test_setup_offers_the_package_manager_install_and_only_after_confirmation(tm
                   run_text=lambda c: " libx265", doctor=_doctor_ok, venv_bin=tmp_path / "x",
                   orc_installer=lambda *a, **k: False)
     # the made-up machine has neither FFmpeg nor 7-Zip (system folders are not searched in these tests)
-    apt = ["sudo", str(tmp_path / "pm" / "apt-get"), "install", "-y"]
+    apt = ["sudo", str(apt_get), "install", "-y"]
     assert ran == [[*apt, "ffmpeg"], [*apt, "p7zip-full"]]
 
 
@@ -330,7 +330,7 @@ def test_setup_will_not_replace_a_damaged_profile_without_a_readable_backup(tmp_
 
 
 def test_user_path_for_a_mac_app_bundle_becomes_its_cli(tmp_path):
-    cli = _exe(tmp_path / "orc-gui.app" / "Contents" / "MacOS" / "orc-cli")
+    cli = existing_executable(tmp_path / "orc-gui.app" / "Contents" / "MacOS" / "orc-cli")
     assert wiz._resolve_user_path("orc", f'"{tmp_path / "orc-gui.app"}"') == str(cli)
     assert wiz._resolve_user_path("orc", str(tmp_path / "missing")) is None
 
@@ -430,11 +430,11 @@ def test_each_platform_has_a_launcher_that_reaches_the_core():
 
 def _profile_with_vspipe(tmp_path: Path, venv_bin: Path) -> Path:
     env, _ = _fake_machine(tmp_path)
-    _exe(venv_bin / "vspipe")
-    _exe(venv_bin / "vapoursynth")
+    existing_executable(venv_bin / "vspipe")
+    existing_executable(venv_bin / "vapoursynth")
     path = tmp_path / "p" / "machine.json"
     kw = {"system": "linux", "env": env, "home": tmp_path, "run_text": lambda c: " libx265", "install": False,
-          "doctor": _doctor_ok, "venv_bin": venv_bin}
+          "doctor": _doctor_ok, "venv_bin": venv_bin, "run": lambda _cmd: 0}
     wiz.run_setup(wiz.Console(interactive=False, out=lambda t: None), profile_path=path, **kw)
     assert Path(Profile.load(path).tool("vspipe")).parent == venv_bin
     return path
@@ -443,7 +443,7 @@ def _profile_with_vspipe(tmp_path: Path, venv_bin: Path) -> Path:
 def test_setup_runs_vapoursynth_config_when_vspipe_exits_non_zero(tmp_path):
     """The Mac's vspipe exited 1 ("Python executable and library path couldn't be determined") until
     `vapoursynth config` had run for that environment."""
-    venv_bin = tmp_path / "venv" / "bin"
+    venv_bin = tmp_path / "fake-env" / "bin"
     path = _profile_with_vspipe(tmp_path, venv_bin)
     configured = {"done": False}
     calls: list[list[str]] = []
@@ -453,7 +453,7 @@ def test_setup_runs_vapoursynth_config_when_vspipe_exits_non_zero(tmp_path):
         if cmd[-1] == "config":
             configured["done"] = True
             return 0
-        if cmd[-1] == "--version" and Path(cmd[0]).name == "vspipe":
+        if cmd[-1] == "--version" and Path(cmd[0]).stem == "vspipe":
             return 0 if configured["done"] else 1
         return 1                                   # the flatpak probe etc.
 
@@ -468,7 +468,7 @@ def test_setup_runs_vapoursynth_config_when_vspipe_exits_non_zero(tmp_path):
 
 
 def test_setup_leaves_a_working_vspipe_alone_and_check_only_never_configures(tmp_path):
-    venv_bin = tmp_path / "venv" / "bin"
+    venv_bin = tmp_path / "fake-env" / "bin"
     path = _profile_with_vspipe(tmp_path, venv_bin)
     kw = {"profile_path": path, "system": "linux", "env": {"PATH": ""}, "home": tmp_path,
           "run_text": lambda c: " libx265", "doctor": _doctor_ok, "venv_bin": venv_bin}
@@ -553,7 +553,7 @@ def test_the_launcher_configures_vapoursynth_and_re_runs_it_for_existing_environ
 # ---------------------------------------------------------------- a vanished tool is offered for repair at start
 
 def test_profile_problems_names_tools_that_disappeared(tmp_path):
-    venv_bin = tmp_path / "venv" / "bin"
+    venv_bin = tmp_path / "fake-env" / "bin"
     path = _profile_with_vspipe(tmp_path, venv_bin)
     before = wiz.profile_problems(path)             # whatever this fake machine lacks (it has no Decode-Orc)
     assert not any("FFmpeg" in p for p in before)
@@ -706,7 +706,7 @@ def test_macos_install_copies_the_app_to_user_applications_and_clears_quarantine
         if cmd[0] == "hdiutil" and cmd[1] == "attach":
             (Path(cmd[cmd.index("-mountpoint") + 1]) / "orc-gui.app").mkdir(parents=True)
         if cmd[0] == "ditto":
-            _exe(Path(cmd[2]) / "Contents" / "MacOS" / "orc-cli")
+            existing_executable(Path(cmd[2]) / "Contents" / "MacOS" / "orc-cli")
         return 0
 
     assert orc_inst.install_orc(_Con(), system="macos", env={}, home=tmp_path, run=run, machine="arm64",
@@ -778,7 +778,7 @@ def test_setup_installs_orc_after_confirmation_and_records_it(tmp_path):
 
     def installer(console, **kw):
         asked.append(kw["system"])
-        _exe(tmp_path / "Applications" / "orc-gui.app" / "Contents" / "MacOS" / "orc-cli")
+        existing_executable(tmp_path / "Applications" / "orc-gui.app" / "Contents" / "MacOS" / "orc-cli")
         return True
 
     path = tmp_path / "p" / "machine.json"
@@ -802,7 +802,7 @@ def test_linux_flatpak_wrapper_uses_the_installed_application_id(tmp_path):
 
 
 def test_launcher_check_also_reports_optional_tools_that_were_never_set_up(tmp_path):
-    venv_bin = tmp_path / "venv" / "bin"
+    venv_bin = tmp_path / "fake-env" / "bin"
     path = _profile_with_vspipe(tmp_path, venv_bin)
     problems = wiz.profile_problems(path)
     assert any("7-Zip" in p for p in problems) and not any("RIFE" in p for p in problems)
@@ -825,9 +825,9 @@ def test_setup_prefers_the_install_kit_and_runs_a_local_copy(tmp_path):
     from fstk.install.kit import platform_tag
 
     env, _ = _fake_machine(tmp_path)
-    kit_tools = tmp_path / "kit" / platform_tag("linux") / "tools"
+    kit_tools = tmp_path / "kit" / platform_tag() / "tools"
     for name in ("ffmpeg", "ffprobe"):
-        _exe(kit_tools / name / name)
+        existing_executable(kit_tools / name / name)
     env = {**env, "FSTK_KIT": str(tmp_path / "kit")}
     path = tmp_path / "p" / "machine.json"
     wiz.run_setup(wiz.Console(interactive=False, out=lambda t: None), profile_path=path, system="linux", env=env,

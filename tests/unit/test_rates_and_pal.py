@@ -183,7 +183,8 @@ def test_pal_cadence_step_records_no_pulldown_without_tfm(tmp_path):
 
     plan = {"schema": PLAN_SCHEMA, "episode": str(FILM), "job": "c",
             "steps": [{"id": "cad", "stage": "cadence-evidence", "params": {}, "after": []}]}
-    st = Engine(prof, plan, actor="op", tool_overrides={"vapoursynth": NoVS()}).run()["steps"]["cad"]
+    st = Engine(prof, plan, actor="op", tool_overrides={"vapoursynth": NoVS(), "ffmpeg": object(),
+                                                        "ffprobe": object()}).run()["steps"]["cad"]
     assert st["status"] == "passed", st.get("issues")
     m = ws.store.load()
     assert m.get("video.repair_frames") == 0 and m.get("video.hybrid_seconds") == 0.0

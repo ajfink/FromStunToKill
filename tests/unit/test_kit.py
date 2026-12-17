@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fstk.install import kit
 from fstk.install.discover import discover
+from tests.fake_tools import existing_executable
 
 APP = Path(__file__).resolve().parents[2]
 
@@ -18,8 +19,7 @@ def test_platform_tags():
 
 def test_build_writes_wheels_record_tools_and_orc(tmp_path):
     tool = tmp_path / "bin" / "ffmpeg"
-    tool.parent.mkdir()
-    tool.write_bytes(b"#!/bin/sh\necho ffmpeg version 7\n")
+    existing_executable(tool)
     calls = []
 
     def fetch_orc(folder):

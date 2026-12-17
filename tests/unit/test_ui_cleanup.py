@@ -597,6 +597,46 @@ def test_the_stage_strip_places_the_episode_in_the_whole_job(qtbot):
 
 
 @pytest.mark.gui
+def test_queue_download_start_refreshes_the_selected_episode_stage_strip(services, qtbot):
+    """A queue's live Progress panel and the selected episode's top stage strip must agree."""
+    from fstk.ui.app import MainWindow
+    from fstk.workflow.engine import PLAN_SCHEMA
+    from fstk.workflow.queue import Item, RUNNING
+    from fstk.workspace.overview import RUNNING as STAGE_RUNNING
+
+    job = "intake-ds9-s01e20-stage-strip"
+    ws = services.workspace(EP)
+    job_dir = ws.job_dir(job)
+    job_dir.mkdir(parents=True)
+    plan = {"schema": PLAN_SCHEMA, "episode": str(EP), "job": job,
+            "steps": [{"id": "download", "stage": "archive-download", "params": {}, "after": []}]}
+    (job_dir / "plan.json").write_text(json.dumps(plan))
+    state_path = job_dir / "state.json"
+    state_path.write_text(json.dumps({"job": job, "steps": {"download": {"status": "pending"}}}))
+
+    w = MainWindow(services, actor="op")
+    qtbot.addWidget(w)
+    w.select_episode(str(EP))
+    assert w.stage_strip.state_of("Download") == ""
+
+    state_path.write_text(json.dumps({"job": job, "steps": {"download": {"status": "running"}}}))
+    item = Item(id="queue-download", episode=str(EP), job=job, kind="intake", status=RUNNING,
+                plan=str(job_dir / "plan.json"), added_utc="2026-12-17T00:00:00+00:00",
+                step="download", progress=0.44, waiting_turn=False)
+    w.queue_runner.store.items.append(item)
+    w._update_delete_button = lambda *args, **kwargs: None
+    try:
+        w._queue_event(item.id, {"kind": "step-start", "step": "download", "job": job})
+        qtbot.wait(10)                                # the queue state was committed before the UI refresh
+
+        assert w.stage_strip.state_of("Download") == STAGE_RUNNING
+        assert w.stage_strip.buttons["Download"].text() == "▶ Download"
+        assert "running" in w.stage_strip.buttons["Download"].toolTip()
+    finally:
+        w.queue_runner.store.items.remove(item)
+
+
+@pytest.mark.gui
 def test_progress_rows_sit_under_their_stages_and_finished_stages_fold(qtbot):
     """UI plan batch E (#13), reworked after the owner's look (2026-12-17): one row per stage in stage order, the
     earlier Download-and-prepare run's steps inside their stage (no separate summary lines, no "(continued)"),

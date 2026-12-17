@@ -8,9 +8,9 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP247 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP248 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP247 (pushed 2026-12-17 on the
-owner's word, with this plan update).
+owner's word, with this plan update); CP248 is not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-17 by OpenCode (O16 claimed).
 
@@ -30,10 +30,11 @@ Push only when the owner says so.
 | O12 | Optional "Upscale with Topaz": a second `… - LD Upscale.mkv` from Topaz Video AI's CLI (project doc `claude/TOPAZ-UPSCALE-SPEC.md`) | owner | **parked** (owner 2026-12-16: "save this for later"); spec drafted; Legion has the perpetual Video AI 7.1.5 (CLI allowed) | When picked up: owner's stills test of candidates A/B (spec §6.1), then decisions T2–T7, then build. |
 | O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–H, 2026-12-17) | **done** (CP237–CP243) | Owner: update each machine and try the window as a first-time user would (welcome panel with an empty list, the picker, the stage strip, a review). Follow-ups not in the walkthrough are listed at the end of `docs/UI-PLAN.md`. |
 | O15 | Verify the S01E08 delivery resumes after the Windows lock-release fix (CP246) | owner (Flex) | code fixed; real-machine check pending | Update the Flex, then Retry the failed S01E08 delivery. Confirm audio-quality, remux and QC run without a lock-release error; send a new bundle if it recurs. |
-| O16 | Keep the stage strip current during queue runs | OpenCode (2026-12-17) | in progress | Refresh the selected episode strip from queue step events; test Download changing from not started to running while the Progress panel is live. |
+| O16 | Verify the selected episode stage strip follows queue activity (CP248) | owner | code fixed; machine check pending | Update the app and observe a queued download while its episode is selected. Confirm Download is shown as running and advances on later steps; send a screenshot if it remains stale. |
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP248 (OpenCode): selected episode stage strip refreshes on queue step events.
 - CP247 a lost internet connection is said plainly and waited out (30 min); downloads stopped late by a restart resume
 - CP246 (OpenCode): WinError 32 during lock cleanup retries; restart wind-down keeps its saved, resumable queue result.
 - CP245 a download restarted mid-file reads again only the file it stopped in (sidecars now remembered too)
@@ -5126,3 +5127,19 @@ Changes:
 - Tests: plain retry notices without re-reading, giving up after the patience, a stop during a pause, the plain
   wording, the late-stopping item resuming, the episode list. Full suite on top of OpenCode's CP246: 1358 passed,
   1 skipped.
+
+
+## CP248 — Queue step events refresh the selected episode stage strip (2026-12-17)
+
+The screenshot showed the Progress panel and episode list reporting an active download while the selected episode's
+stage strip still said "Download ? not started." `show_episode` built the strip from saved job state, and window-run
+`on_event` refreshed it as steps started; queue-run `_queue_event` refreshed Progress and reviews but not the strip.
+
+- `ui/app.py`: after a queue step event for the selected episode, schedule a stage-strip refresh from saved job state.
+  The selected-episode check prevents a late event for another episode from repainting the current strip.
+- `test_ui_cleanup.py`: create a saved intake state, select the episode while Download is pending, then deliver a queue
+  `step-start` event and assert the strip changes to running.
+- Tests: the new UI regression and existing stage-strip test pass individually. `test_ui_cleanup.py` reports 33
+  passed, but the Windows process exits with status `-1073740791`; the same exit occurs with the new test deselected
+  (32 passed), so it is not caused by this regression. `compileall` and `git diff --check` pass. Ruff is unavailable.
+  Owner: update a machine and verify the strip through a real queue download (O16).

@@ -4418,6 +4418,10 @@ class MainWindow(QMainWindow):
         self.append_log(f"{short} {kind} {event.get('step', '')} {extra}".strip(), level)
         if ep == self.episode and kind != "verifying":
             self.update_progress()
+            if kind.startswith("step-"):
+                # Queue runs do not pass through on_event(); refresh the selected episode's overview strip from its
+                # saved state after each step event, just as a run in this window does.
+                QTimer.singleShot(0, lambda e=ep: self.update_stage_strip(e) if self.episode == e else None)
         if ep == self.episode and kind in ("step-awaiting-review", "step-passed", "step-start"):
             self.refresh_reviews(ep)                     # a review appeared, or an approved one was applied
 

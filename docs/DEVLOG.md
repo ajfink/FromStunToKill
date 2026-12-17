@@ -28,6 +28,7 @@ Push only when the owner says so.
 | O8 | Speeding up video-quality option 2 (merge nearby repair spots) | unassigned | open since 2026-11-24 | See project doc OPEN-DECISIONS. |
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
 | O12 | Optional "Upscale with Topaz": a second `… - LD Upscale.mkv` from Topaz Video AI's CLI (project doc `claude/TOPAZ-UPSCALE-SPEC.md`) | owner | **parked** (owner 2026-12-16: "save this for later"); spec drafted; Legion has the perpetual Video AI 7.1.5 (CLI allowed) | When picked up: owner's stills test of candidates A/B (spec §6.1), then decisions T2–T7, then build. |
+| O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batch A, 2026-12-17); B–H unassigned | plan written; batch A in progress | Take a batch in `docs/UI-PLAN.md` (name + date in its Who cell), tick its items, log the CP there and here. Rules for every batch are at the top of that file (nothing lost, stored ids unchanged, a test per visible change). |
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)

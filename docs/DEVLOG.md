@@ -8,11 +8,11 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP250 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP249 (pushed 2026-12-17 after the owner
-confirmed CP248 works on Flex and requested the push).
+**HEAD:** CP251 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP251 (CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
+review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
-**Updated:** 2026-12-17 by OpenCode (O17 complete).
+**Updated:** 2026-12-17 by Claude (session 01MFvbB3), reviewing OpenCode's CP248–CP250.
 
 ## In progress / open
 
@@ -34,6 +34,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP251 (Claude): review of CP250; two lint errors from CP248's test fixed (GitHub's `ruff` step would have failed) and a docstring indent CP250 broke
 - CP250 (OpenCode): superseded legacy guidance and inventory retired; current wording neutralized while import and safety boundaries stay.
 - CP249: Flex confirmed CP248 works; published to the official GitHub branch at the owner's request.
 - CP248 (OpenCode): selected episode stage strip refreshes on queue step events.
@@ -5162,3 +5163,23 @@ and this confirmation to the official `fromstuntokill-app` branch on GitHub; no 
 - Preserved byte-exact line endings for the archived patch material. The unrelated opening-pack index edit and two untracked packs were left unstaged and untouched.
 - Validation: 90 focused tests passed, 1 platform-specific profile test deselected; `compileall`, CLI help checks, and `git diff --cached --check --find-renames` passed. Full suite attempt: 1,163 passed, 33 failed, 160 errors, 4 skipped, 14 subtests passed; this Windows runtime lacks `pytest-qt` (`qtbot`), and the run also hit Windows-path/process and opening-pack fixture mismatches. Ruff is unavailable in the runtime environment (`No module named ruff`).
 - GitHub remains at CP249; do not publish without the owner's request.
+
+
+## CP251 — Review of CP248–CP250; lint made clean again (2026-12-17)
+
+Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit and push if it looked good.
+
+- **CP250 reviewed**: 39 files. Source changes are wording only (CLI help and messages say "legacy" and use
+  `PROFILE`/`MANIFEST` metavars; the argument names, the `origin: "v38"` tag in stored approvals and manifests, and
+  the importers are unchanged, so imports behave as before). Moves: `REFACTOR-PLAN.md`, `WINDOWS-RUN.md` and the
+  v38 patch record went to `docs/archive/` at 100% similarity (the patch file is byte-identical; `.gitattributes`
+  covers the new path). Deleted: `docs/v38-inventory.md`, `tools/v38_inventory.py`, `tools/windows/setup-fstk.ps1`,
+  `FromStunToKill.cmd/.lnk`, `make_profile.py`. A search found no remaining reference to a deleted or moved file
+  outside the archive and the DEVLOG's history; `tools/windows/make-shortcut.ps1` (still used) is kept. The RIFE
+  lines dropped from INSTALL.md and README.md match the code (the tool is retired, ADR 0004).
+- **Fixed here**: CP248's new test shadowed the `services` fixture (F811) and had unsorted imports (I001), which
+  fails the `ruff check src tests tools` step of GitHub's CI; `core/errors.py`'s docstring had a line indented by
+  CP250's edit.
+- Full suite: 1359 passed, 1 skipped. **GitHub CI is still red for reasons that predate this**: Ubuntu 3 failures
+  (tests that depend on the FFmpeg version), macOS 2, Windows 38 (tests that assume Linux paths or tools the runner
+  lacks). Not touched here.

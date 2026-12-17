@@ -597,11 +597,11 @@ def test_the_stage_strip_places_the_episode_in_the_whole_job(qtbot):
 
 
 @pytest.mark.gui
-def test_queue_download_start_refreshes_the_selected_episode_stage_strip(services, qtbot):
+def test_queue_download_start_refreshes_the_selected_episode_stage_strip(services, qtbot):  # noqa: F811
     """A queue's live Progress panel and the selected episode's top stage strip must agree."""
     from fstk.ui.app import MainWindow
     from fstk.workflow.engine import PLAN_SCHEMA
-    from fstk.workflow.queue import Item, RUNNING
+    from fstk.workflow.queue import RUNNING, Item
     from fstk.workspace.overview import RUNNING as STAGE_RUNNING
 
     job = "intake-ds9-s01e20-stage-strip"

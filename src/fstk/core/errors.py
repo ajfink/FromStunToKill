@@ -2,7 +2,7 @@
 
 Every failure that an operator can act on is an ``FstkError`` with a message that says
 what is wrong and, where possible, what to do. Code never catches these to substitute a
-    default value: an unknown measurement stays unknown.
+default value: an unknown measurement stays unknown.
 """
 from __future__ import annotations
 

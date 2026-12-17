@@ -46,8 +46,8 @@ Where it appears:
 | `nvenc-h264-8` | `h264_nvenc` | 8-bit 4:2:0 (10-bit and 4:2:2 on Blackwell only) | NVIDIA | `-rc vbr -cq N` | Compatibility copies only. 8-bit bands in gradients. Listed last. |
 | `qsv-hevc-10` | `hevc_qsv` | 10-bit 4:2:0; 10-bit 4:2:2 (Y210) on Ice Lake+ and Arc (Windows; 4K max on some) | Intel iGPU 10th gen+, Arc | `-global_quality N` (ICQ), `-preset veryslow`, `-look_ahead 1` | Needs `-init_hw_device qsv` and a `format=p010`/`y210` upload. |
 | `qsv-av1-10` | `av1_qsv` | 10-bit 4:2:0 | Arc, Core Ultra | `-global_quality N`, `-preset veryslow` | |
-| `amf-hevc-10` | `hevc_amf` | 10-bit 4:2:0 (no 4:2:2) | AMD RDNA (VCN) | `-rc cqp -qp_i N -qp_p N -qp_b N`, `-quality quality` | Known FFmpeg issue: 10-bit output tagged BT.2020 regardless of input (fixed upstream). The encode check must verify the colour tags (see §4.5). |
-| `amf-av1-10` | `av1_amf` | 10-bit 4:2:0 | AMD RDNA3+ | as above | Same colour-tag check. |
+| `amf-hevc-10` | `hevc_amf` | 10-bit 4:2:0 (no 4:2:2) | AMD RDNA (VCN) | `-rc cqp -qp_i N -qp_p N -qp_b N`, `-quality quality` | Known FFmpeg issue: 10-bit output tagged BT.2020 regardless of input (fixed upstream). The encode check must verify the color tags (see §4.5). |
+| `amf-av1-10` | `av1_amf` | 10-bit 4:2:0 | AMD RDNA3+ | as above | Same color-tag check. |
 | `vt-hevc-10` | `hevc_videotoolbox` | 10-bit 4:2:0; 10-bit 4:2:2 (`main42210`, `p210`) on Apple silicon with a 2025+ FFmpeg | Apple silicon (the Mac) | `-q:v N` (0–100, Apple silicon only); `-b:v` otherwise | No CRF. `-q:v` has its own scale; calibrate it (§4.3). |
 | `vt-prores-hq` | `prores_videotoolbox` (profile HQ) | 10-bit 4:2:2 | Apple silicon | profile only (HQ ≈ 220 Mb/s at 1080p, far less at 480p) | **The one hardware option that keeps grain well**: intra-only, very high bitrate, built for editing. Large files. A good "fast mezzanine" on the Mac. The warning still applies, in a milder form ("much larger files; grain largely kept"). |
 | `vaapi-hevc-10` | `hevc_vaapi` | 10-bit 4:2:0 (4:2:2 on Intel) | Linux Intel/AMD | `-qp N` / `-global_quality` | Listed last (the owner's machines are Windows + Mac). |
@@ -67,18 +67,18 @@ The S01E20 encode on PC-A ran at **11.48 fps for 95 minutes**, with vspipe and x
 
 ### 4.3 Quality settings don't translate
 - There is no CRF: NVENC uses CQ (0–51), QSV uses ICQ (1–51), AMF uses QP, VideoToolbox uses `-q:v` (0–100). The same number means different things.
-- The slider is relabelled per encoder ("CQ", "ICQ", "Quality 0–100"), with its own range and default.
+- The slider is relabeled per encoder ("CQ", "ICQ", "Quality 0–100"), with its own range and default.
 - Defaults are calibrated once on a reference clip against x265 CRF 14: a grainy LaserDisc stretch, measured with the existing grain-retention metric (`grain_retention`) and VMAF. Until calibrated, defaults lean toward more bits.
-- **To keep grain, hardware needs much lower CQ (more bits) than people expect.** The default should favour grain, and the size estimate (`bytes_per_frame`) should say so.
+- **To keep grain, hardware needs much lower CQ (more bits) than people expect.** The default should favor grain, and the size estimate (`bytes_per_frame`) should say so.
 
 ### 4.4 Chroma
 - The app's default is 4:2:2, and the per-episode decision `mode.chroma_output` may say 4:2:2. Most hardware is 4:2:0 only.
-- Never convert silently: if the chosen hardware encoder can't do the episode's chroma, Settings shows the chroma choice greyed out with why. The run refuses before encoding ("NVENC on this GPU encodes 4:2:0 only; this episode's output is 4:2:2").
+- Never convert silently: if the chosen hardware encoder can't do the episode's chroma, Settings shows the chroma choice grayed out with why. The run refuses before encoding ("NVENC on this GPU encodes 4:2:0 only; this episode's output is 4:2:2").
 - The person can change the episode's chroma or pick another encoder.
 
 ### 4.5 Checks that must keep passing
 `check_encoded_stream` already checks codec, profile, pixel format, rate, frame count and a full decode. Each hardware encoder needs its own `probe` table (profile names differ, e.g. NVENC HEVC 4:2:2 reports `Rext`), and two additions:
-- **Colour tags:** `color_primaries`, `color_transfer` and `color_space` must read `smpte170m`, and `color_range` `tv`. This catches the AMF BT.2020 issue and any driver that drops tags.
+- **Color tags:** `color_primaries`, `color_transfer` and `color_space` must read `smpte170m`, and `color_range` `tv`. This catches the AMF BT.2020 issue and any driver that drops tags.
 - **Grain retention (new QC check, WARN only, never blocks; owner decision):** grain of encoded frames against the master at the QC sample points, reusing `quality.grain`. Below a threshold it says "the encode removed N % of the grain". This applies to every encoder, not only hardware, so the warning is measured, not just stated.
 
 ### 4.6 Repeatability
@@ -109,10 +109,10 @@ No new dependency: the Gyan full build (PC-A, PC-B) includes NVENC, QSV and AMF,
 1. **Lossless intermediate (§7).** Its own step, the Settings › General control, the storage estimate and space gate, and cleanup.
 2. **Registry.** Add `VideoEncoder.hardware: str | None` (vendor), `quality_kind` (CQ/ICQ/QP/q:v), `grain_warning: str`, per-encoder `probe` tables, and the `video_args` branches for every encoder in §3, with their fixed grain-friendly flags (AQ off, high-quality preset).
 3. **Detection.** Probe encodes, cache in the profile, and a Settings › Tools button.
-4. **UI.** Encoder grouping, the warning banner, the confirmation dialog, relabelled slider, greyed chroma with reason, ⚑ flag in red, run banner with **Switch to x265**.
-5. **Checks.** Colour-tag checks in `check_encoded_stream`; the grain-retention QC gate (all encoders).
+4. **UI.** Encoder grouping, the warning banner, the confirmation dialog, relabeled slider, grayed chroma with reason, ⚑ flag in red, run banner with **Switch to x265**.
+5. **Checks.** Color-tag checks in `check_encoded_stream`; the grain-retention QC gate (all encoders).
 6. **Scheduling.** `gpu` resource for hardware encodes.
-7. **Tests.** Argument building per encoder (no GPU needed); probe parsing; warning visibility (GUI tests: banner shown and not closable, dialog default is "Keep x265"); chroma refusal; fail-closed when the probe says no; colour-tag gate on a crafted bad stream. Real-hardware smoke runs on PC-A, PC-B and the Mac, recorded in DEVLOG.
+7. **Tests.** Argument building per encoder (no GPU needed); probe parsing; warning visibility (GUI tests: banner shown and not closable, dialog default is "Keep x265"); chroma refusal; fail-closed when the probe says no; color-tag gate on a crafted bad stream. Real-hardware smoke runs on PC-A, PC-B and the Mac, recorded in DEVLOG.
 8. **Benchmark tool.** `fstk encode-bench EPISODE`: vspipe→null, vspipe→x265, intermediate→each available encoder, over N frames. Run after the build (§4.1).
 9. **Hardware-only delivery setting (§8).**
 10. **ADR 0008** "Hardware encoders are opt-in, flagged, measured", and **ADR 0009** "Finished chain rendered once to a lossless intermediate (optional)".
@@ -148,7 +148,7 @@ In Settings › General, its own group, **not** under Advanced:
 - Hardware encoders do not require it, but Settings › Video says next to the warning: "Hardware encoders are fastest with *Render the finished picture once* turned on (Settings › General)."
 
 ### Tests
-Setting round-trip and per-episode override; size estimate arithmetic and the measured-figure replacement; space gate refusal; plan wiring (encode and video-quality read the intermediate when on, the chain when off); invalidation when frame fixes change; cleanup on approval honours Delete/Keep; GUI: the group is on the General page, visible without Advanced, and shows the storage line.
+Setting round-trip and per-episode override; size estimate arithmetic and the measured-figure replacement; space gate refusal; plan wiring (encode and video-quality read the intermediate when on, the chain when off); invalidation when frame fixes change; cleanup on approval honors Delete/Keep; GUI: the group is on the General page, visible without Advanced, and shows the storage line.
 
 ## 8. Hardware encode as the only copy: a setting
 

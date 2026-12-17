@@ -1,5 +1,5 @@
 # Ported verbatim from v38 scripts/local_source.py (tools/port_v38.py). Do not hand-edit ported logic
-# without a characterization test that states the intended behaviour change.
+# without a characterization test that states the intended behavior change.
 """Inventory a selected local LaserDisc rip without claiming Archive verification."""
 from __future__ import annotations
 

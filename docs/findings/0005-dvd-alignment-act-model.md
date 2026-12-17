@@ -12,7 +12,7 @@ fstk's alignment was run on the descriptors behind S01E20's owner-approved v38 a
   1000:1001 to within about 1%. Per-act slopes range from −560 to −1720 ppm, so the speed also
   wanders. v38's integer path steps through this in 1-frame increments. With a constant-offset
   segment model the first fstk port found 362 "segments" and only 30–50% exact frame matches.
-* **Neighbouring offsets often tie.** The DVD is soft-telecined (23.976 film carried as 29.97),
+* **Neighboring offsets often tie.** The DVD is soft-telecined (23.976 film carried as 29.97),
   so 3:2 duplicates and static shots match equally well one or more frames apart. Short
   excursions of the path (for example 762–767 s) are this ambiguity, not different content.
 * **The act breaks** are offset jumps of +5 at 283 s, +6.4 at 664 s, −4.1 at 971 s,
@@ -25,7 +25,7 @@ fstk's alignment was run on the descriptors behind S01E20's owner-approved v38 a
 1. Forward Viterbi path (linear-time, with an unmatched state); sub-frame offsets by parabolic
    peak interpolation.
 2. **Breaks:** detrended offset jumps of ≥ 2.5 frames that persist 20 s on both sides. Each
-   break is then moved to the split that best separates the two neighbouring curves.
+   break is then moved to the split that best separates the two neighboring curves.
 3. **Acts:** a continuous piecewise-linear curve per act, with knots every 30 s and a Huber
    robust fit with a second-difference penalty. This follows speed wander and stays continuous
    within the act.

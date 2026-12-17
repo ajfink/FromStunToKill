@@ -323,7 +323,7 @@ def _read_source_luma(vs, script: Path, runs, *, cancel=None) -> dict:
                                                     start=run[0])}
                 break
             except WorkflowError:
-                raise                                    # cancelled: not a vspipe failure to retry
+                raise                                    # canceled: not a vspipe failure to retry
             except FstkError:
                 if attempt == 2:
                     break

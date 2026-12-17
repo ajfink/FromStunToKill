@@ -3,7 +3,7 @@
 Layout (UI clean-up 2026-11-25, see the project's UI-ASSESSMENT)
   menus  – File (settings, notifications), Episode (find, DVD, reviews, hand off, remove), Run, Help (log, bundle)
   left   – episodes, each with its title and where it stands (needs you, a step failed, running, delivered)
-  centre – the title with the one Run button (offers intake or delivery, whichever is next) and the notifications
+  center – the title with the one Run button (offers intake or delivery, whichever is next) and the notifications
            bell; a banner saying what needs doing next, with buttons that do it; tabs: Progress (headline, overall
            bar with Pause/Cancel, run picker, steps), Reviews (everything waiting for a person), Queue, Details
            (the manifest, grouped and searchable)
@@ -642,8 +642,8 @@ class MainWindow(QMainWindow):
         self.dvd_button = A("Choose DVD…", self.open_dvd,
                             "Choose this episode's DVD (a file found by its episode number, or one you browse to), "
                             "or record that it has none. Needed before the delivery plan.")
-        self.start_action = A("Programme start…", self.open_programme_start,
-                              "Where this disc's programme starts: one thumbnail per second of the first two minutes, "
+        self.start_action = A("Program start…", self.open_programme_start,
+                              "Where this disc's program starts: one thumbnail per second of the first two minutes, "
                               "or Include everything (discs that are not Star Trek and have no DVD).")
         self.end_action = A("Side end…", self.open_programme_end,
                             "A film on several sides: where this side ends before the next one, from one thumbnail "
@@ -1105,7 +1105,7 @@ class MainWindow(QMainWindow):
         self.show_review(self.reviews.currentRow())
 
     REVIEW_NAMES: ClassVar[dict[str, str]] = {"dvd-alignment": "DVD alignment", "cadence-review": "Film cadence",
-                    "programme-start": "Programme start", "retime-audio": "Retimed 5.1 audio",
+                    "programme-start": "Program start", "retime-audio": "Retimed 5.1 audio",
                     "delivery": "Delivery A/V check"}
 
     @Slot(int)
@@ -1135,7 +1135,7 @@ class MainWindow(QMainWindow):
         if p.review == "programme-start":
             # This review asks for a choice, not a binary approval. The existing thumbnail chooser records the
             # selected start and supersedes this waiting delivery through run_from_window.
-            self.review_headline.setText(headline_html("CHOOSE", "Where does the programme start?", "info"))
+            self.review_headline.setText(headline_html("CHOOSE", "Where does the program start?", "info"))
             self.review_detail.setPlainText(
                 (f"{summary}\n\n" if summary else "")
                 + "Pick one of the thumbnails from the first two minutes, or choose Include everything. "
@@ -1597,7 +1597,7 @@ class MainWindow(QMainWindow):
             actions = [("Show details", lambda r=row: self.progress_panel.show_message(r))]
             if worst.id == "programme-start" and worst.status == "blocked":
                 # waiting for the person's choice, not broken (owner 2026-12-10)
-                msg, tn = ("Choose where the programme starts: one picture per second of the first two minutes, or "
+                msg, tn = ("Choose where the program starts: one picture per second of the first two minutes, or "
                            "include everything.", "info")
                 actions = [("Choose the start…", self.open_programme_start),
                            ("Include everything", lambda e=episode: self.include_everything(e))]
@@ -1607,10 +1607,10 @@ class MainWindow(QMainWindow):
                                "first two minutes, or cut only black at the side change.")
                         actions.insert(1, ("Cut black at the side change",
                                            lambda e=episode: self.side_change_start(e)))
-            elif worst.id == "video-trim" and worst.status == "blocked" and "Programme start" in (worst.detail or ""):
+            elif worst.id == "video-trim" and worst.status == "blocked" and "Program start" in (worst.detail or ""):
                 # an older delivery job with no programme-start step: run the step rather than send the person to
                 # an empty window (DS9 S04E15, 2026-12-10)
-                msg, tn = ("The programme start was not found on its own: choose it from one picture per second of "
+                msg, tn = ("The program start was not found on its own: choose it from one picture per second of "
                            "the first two minutes, or include everything.", "info")
                 actions = [("Choose the start…", self.open_programme_start),
                            ("Include everything", lambda e=episode: self.include_everything(e))]
@@ -1775,16 +1775,16 @@ class MainWindow(QMainWindow):
         return dlg
 
     def open_programme_start(self):
-        """Episode › Programme start…: the 120 thumbnails (``ui/programme_start_view.py``)."""
+        """Episode › Program start…: the 120 thumbnails (``ui/programme_start_view.py``)."""
         from fstk.ui.programme_start_view import ProgrammeStartDialog
 
         if not self.episode:
             return None
         if self._nothing_to_choose(self.services.programme_start_view, self.services.write_programme_start_plan,
-                                   "Finding where the programme starts", "programme-start"):
+                                   "Finding where the program starts", "programme-start"):
             return None
         dlg = ProgrammeStartDialog(self.services, self.episode, parent=self)
-        dlg.plan_ready.connect(lambda path: self.run_from_window(path, "Programme start chosen", dlg))
+        dlg.plan_ready.connect(lambda path: self.run_from_window(path, "Program start chosen", dlg))
         dlg.open()
         return dlg
 
@@ -1957,7 +1957,7 @@ class MainWindow(QMainWindow):
         try:
             path = self.services.write_programme_start_plan(episode, "auto")
         except FstkError as exc:
-            QMessageBox.warning(self, "Programme start not recorded", str(exc))
+            QMessageBox.warning(self, "Program start not recorded", str(exc))
             return
         self.run_from_window(str(path), "Starting at the side's first picture")
 
@@ -1969,7 +1969,7 @@ class MainWindow(QMainWindow):
         try:
             path = self.services.write_programme_start_plan(episode, "all")
         except FstkError as exc:
-            QMessageBox.warning(self, "Programme start not recorded", str(exc))
+            QMessageBox.warning(self, "Program start not recorded", str(exc))
             return
         self.run_from_window(str(path), "Including everything from the first frame")
 
@@ -2022,7 +2022,7 @@ class MainWindow(QMainWindow):
         box.setWindowTitle(f"{episode} — picture")
         box.setText("How should the picture be delivered?")
         info = ("Film: a film transferred to the disc (3:2 pulldown removed, or PAL fields matched). Every field a "
-                "frame: programmes shot on video (concerts, TV), smooth motion. Interlaced: the fields as on the disc, "
+                "frame: programs shot on video (concerts, TV), smooth motion. Interlaced: the fields as on the disc, "
                 "for players that deinterlace.")
         if view.get("why"):
             info = f"Measured: {view['why']}.\n\n{info}"
@@ -2080,7 +2080,7 @@ class MainWindow(QMainWindow):
 
     def _supersede(self, path: str, what: str) -> bool:
         """The episode already has work running or waiting with another plan: the queue would keep that and drop this
-        one, so the person's choice would do nothing (Legion 2026-12-10, Programme start… while the delivery ran).
+        one, so the person's choice would do nothing (Legion 2026-12-10, Program start… while the delivery ran).
         Waiting: it takes this plan. Running: with the person's yes it is stopped and this plan starts when it has
         stopped. True when handled here."""
         from fstk.core.fsio import read_json
@@ -2385,7 +2385,7 @@ class MainWindow(QMainWindow):
 
     def _handoff_again(self) -> bool:
         """Hand off… on an episode this machine handed off (Flex 2026-12-01: the send stopped for lack of space in
-        the shared folder and the action stayed greyed out). True: go on to the hand-off window."""
+        the shared folder and the action stayed grayed out). True: go on to the hand-off window."""
         episode = self.episode
         try:
             record = self.services.handoff_record(episode)
@@ -2482,14 +2482,14 @@ class MainWindow(QMainWindow):
                 if st["started"] and not (touched and n > (st["current"] or 0)):
                     continue
                 if self.services.set_copies(ep, n, actor=self.actor):
-                    self.append_log(f"{ep}: {n} {'copy' if n == 1 else 'copies'} to download and stack"
+                    self.append_log(f"{ep}: {n} {'capture' if n == 1 else 'captures'} to download and stack"
                                     + (" (raised: the next best are added, then the stack is made again)"
                                        if st["started"] else ""))
             except FstkError as exc:
-                self.append_log(f"{ep}: copies not changed: {exc}", "warn")
+                self.append_log(f"{ep}: captures not changed: {exc}", "warn")
 
     def use_more_copies(self) -> None:
-        """Right-click › Use more copies… on the download or inventory step: raise the count, then run intake."""
+        """Right-click › Use more captures… on the download or inventory step: raise the count, then run intake."""
         from fstk.ui.copiesdialog import CopiesDialog
 
         episode = self.episode
@@ -2498,7 +2498,7 @@ class MainWindow(QMainWindow):
         try:
             status = self.services.copies_status(episode)
         except FstkError as exc:
-            QMessageBox.warning(self, "Copies", str(exc))
+            QMessageBox.warning(self, "Captures", str(exc))
             return
         dlg = CopiesDialog(episode, status, self)
         if not dlg.exec() or dlg.chosen() is None:
@@ -2516,7 +2516,7 @@ class MainWindow(QMainWindow):
             return
         # the download is running (or another job of the episode): it is stopped and the intake starts again with
         # the new number; files already downloaded and finished steps are kept (owner 2026-12-11)
-        what = f"{n} copies"
+        what = f"{n} captures"
         try:
             path = str(self.services.write_intake_plan(episode))
         except FstkError as exc:
@@ -2985,7 +2985,7 @@ class MainWindow(QMainWindow):
             "review_detail": "The measurements behind the review, for reference.",
             "review_headline": "What the automatic checks concluded, in plain words.",
             "review_how": "What to look for before you decide.",
-            "review_timeline": "The whole programme: coloured stretches are what the checks flagged, markers are the "
+            "review_timeline": "The whole program: colored stretches are what the checks flagged, markers are the "
                                "places shown below. Click a marker to see it.",
             "review_spots": "The pictures at each checked place.",
             "open_evidence": "Open the evidence files for the selected review in other apps (images, reports).",
@@ -3780,7 +3780,7 @@ class MainWindow(QMainWindow):
         box.setDefaultButton(box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole))
         box.exec()
         if box.clickedButton() is not go:
-            LOG.info("action restart-from cancelled episode=%s job=%s step=%s", episode, job, step_id)
+            LOG.info("action restart-from canceled episode=%s job=%s step=%s", episode, job, step_id)
             return
         LOG.info("action restart-from episode=%s job=%s step=%s", episode, job, step_id)
         try:
@@ -4399,7 +4399,7 @@ def set_windows_app_id() -> bool:
 
 def app_icon():
     """The app's icon: ``data/icons/fstk.ico`` (Windows) or ``fstk.png``, else one drawn here (a silver disc with
-    its centre hole, on a dark tile) so a copy without the files still has an icon."""
+    its center hole, on a dark tile) so a copy without the files still has an icon."""
     from PySide6.QtGui import QIcon
 
     for name in (("fstk.ico", "fstk.png") if sys.platform == "win32" else ("fstk.png", "fstk.ico")):

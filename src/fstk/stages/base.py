@@ -54,7 +54,7 @@ class StageContext:
     #: left counts only this run's own pace. Set with ``resume_from``.
     start_fraction: float | None = None
     #: The step's previous run as the engine recorded it (status, inputs, plan_summary, started/finished), when it
-    #: failed, was cancelled or interrupted: lets a stage recognise and re-verify work that run already finished.
+    #: failed, was canceled or interrupted: lets a stage recognize and re-verify work that run already finished.
     previous: dict | None = None
     #: frames per second for progress messages that count frames and give no speed of their own
     frame_rate: Any = None
@@ -143,7 +143,7 @@ class StageContext:
 
         PAUSE.wait_while_paused(self.cancel)
         if self.cancel.is_set():
-            raise WorkflowError("cancelled by operator")
+            raise WorkflowError("canceled by operator")
 
 
 # ------------------------------------------------------------------------------ gates

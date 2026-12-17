@@ -11,7 +11,7 @@ Conventions (unchanged from v38; documented in the runbook):
 * master clock 30000/1001; output 24000/1001; native EFM clock 44100 Hz;
 * ``asetrate = 44100 / slope`` where slope maps WAV seconds → master seconds;
 * rate is applied as ``aresample=88200, asetrate=<2×rate>, aresample=44100`` so the
-  candidate rate is quantised to 0.5 Hz;
+  candidate rate is quantized to 0.5 Hz;
 * every result here is evidence, never an approval (``is_approval``/``candidate_is_approval``
   are always False). No threshold or origin convention that the runbook leaves undefined is
   invented here.

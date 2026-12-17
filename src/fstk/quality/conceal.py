@@ -1,4 +1,4 @@
-"""Dropout concealment from the *same LaserDisc's* neighbouring frames (never the DVD).
+"""Dropout concealment from the *same LaserDisc's* neighboring frames (never the DVD).
 
 A fix copies the defect's rectangle from frame n-1 or n+1, shifted by a small integer motion
 vector. Because the pixels are real captured grain, the result keeps the picture's grain character;

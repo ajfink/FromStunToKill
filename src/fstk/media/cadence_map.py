@@ -411,7 +411,7 @@ def _video_stretches(a, vc: dict[int, str], *, have_bob: bool, probe: bool, fiel
         a("    fv = core.mv.Analyse(sup, isb=False, blksize=16, overlap=8, search=3, truemotion=True)")
         a("    bv = core.mv.Recalculate(sup, bv, blksize=8, overlap=4)")
         a("    fv = core.mv.Recalculate(sup, fv, blksize=8, overlap=4)")
-        a("    # mask=2 with ml: where vectors are unreliable FlowFPS falls back towards a blend, never a warp")
+        a("    # mask=2 with ml: where vectors are unreliable FlowFPS falls back toward a blend, never a warp")
         a("    f = core.mv.FlowFPS(c, sup, bv, fv, num=c.fps_num * factor, den=c.fps_den, mask=2, ml=100)")
         a("    return core.std.SelectEvery(f, 20, [0, 5, 10, 15])     # 119.88p → 23.976 grid")
     if "II" in codes:

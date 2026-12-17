@@ -97,7 +97,7 @@ def edge_band(ys: list[np.ndarray], *, side: str = "top", margin: float = 6.0) -
     half only. Measured on S02E08: rows 0 black, 1 captions, 2 the half-line, 3 on picture (FINDING-LD-TOP-BAND).
 
     A row is black when it is in ``BLACK_SHARE`` of the frames, not only when it is in every one; and a row that
-    cannot be told either way (flat against its neighbour in nearly every frame) is not taken for picture. S04E06
+    cannot be told either way (flat against its neighbor in nearly every frame) is not taken for picture. S04E06
     (Mac, 2026-12-16): row 0 black but bright in one of 120 frames, then too flat to compare, so the band was kept
     whole (rows 0 black, 1 captions, 2 blanked) and the delivered file showed the caption dashes."""
     h = ys[0].shape[0]
@@ -167,7 +167,7 @@ def side_edges(ys: list[np.ndarray], *, rows: slice, even: int = 2) -> dict:
     """Left and right trims that take the black bars and the faded edge columns, nothing more: per side, from the
     frames that have picture right beside that edge (a dark scene cannot pass for a bar). The whole episode's edge
     is the trim; a stretch of the episode whose edge lies ``EDGE_SHIFT`` or more columns further in (the picture
-    placed differently there) widens it, so no bar shows anywhere. Rounded to ``even`` towards the bar."""
+    placed differently there) widens it, so no bar shows anywhere. Rounded to ``even`` toward the bar."""
     floor = float(np.median([np.percentile(y, 2) for y in ys]))
     out: dict = {"stretches": []}
     n = max(1, min(EDGE_STRETCHES, len(ys) // EDGE_MIN_FRAMES))
@@ -361,7 +361,7 @@ def lock_geometry(*, master_w: int, master_h: int, master_sar: Fraction, ld_crop
             "dar": f"{dar.numerator}:{dar.denominator}", "dar_label": label, "source": source}
 
 
-#: PAL's colour as ffprobe reports it (ADR 0016): BT.470BG primaries, transfer and matrix
+#: PAL's color as ffprobe reports it (ADR 0016): BT.470BG primaries, transfer and matrix
 EXPECTED_TAGS_PAL = {"color_primaries": "bt470bg", "color_transfer": "bt470bg", "color_space": "bt470bg",
                      "color_range": "tv"}
 
@@ -383,7 +383,7 @@ def check_colour_tags(stream: dict, *, expect_dar: str | None = None, expect_sar
     return rows
 
 
-SAR_TOLERANCE = 1e-4          # the muxer re-reduces a signalled SAR to bounded integers (1563:1847 → 8591:10152)
+SAR_TOLERANCE = 1e-4          # the muxer re-reduces a signaled SAR to bounded integers (1563:1847 → 8591:10152)
 
 
 def _same_ratio(got, want, tolerance: float) -> bool:

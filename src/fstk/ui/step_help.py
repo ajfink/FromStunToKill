@@ -15,7 +15,7 @@ STEP_NAMES: dict[str, str] = {
     "dvd-retime": "Retime 5.1", "stretch-preview": "Stretch previews", "frame-fixes": "Frame fixes",
     "fix-preview": "Fix preview", "video-quality": "Video quality", "encode-final": "Encode",
     "audio-quality": "Audio quality", "remux": "Remux", "qc-report": "QC", "av-correction": "A/V correction",
-    "episode-report": "Episode report", "pair-join": "Join the two parts", "programme-start": "Programme start", "sound-tracks": "Sound",
+    "episode-report": "Episode report", "pair-join": "Join the two parts", "programme-start": "Program start", "sound-tracks": "Sound",
     "picture": "Picture", "programme-end": "Side end", "side-join": "Join the sides",
     "episode-splits": "Episode starts", "episode-split": "One file per episode", "disc-chapters": "Chapters", "rf-decode": "Decode RF", "ac3-sound": "Dolby Digital",
 }
@@ -30,14 +30,14 @@ def step_name(stage_id: str, fallback: str = "") -> str:
 STEP_HELP: dict[str, tuple[str, str, str]] = {
     "archive-download": (
         "Downloads this episode's LaserDisc captures from the Internet Archive, checking each file's size and MD5. "
-        "Every copy's small sidecar (JSON) comes first; the copies are ranked from it and only the best are "
-        "downloaded (the episode's copies number, from Settings › General). An interrupted download resumes where it "
+        "Every capture's small sidecar (JSON) comes first; the captures are ranked from it and only the best are "
+        "downloaded (the episode's captures number, from Settings › General). An interrupted download resumes where it "
         "stopped.",
-        "The capture files in your downloads folder, and the ranking of the copies (reports/copy-ranking.json).",
+        "The capture files in your downloads folder, and the ranking of the captures (reports/copy-ranking.json).",
         ""),
     "capture-inventory": (
         "Pairs each capture's picture, metadata and audio files, names the captures (L1, M1, P1 …) and confirms "
-        "they are all the same episode. A folder with more copies than the episode's number uses the best of them.",
+        "they are all the same episode. A folder with more captures than the episode's number uses the best of them.",
         "The list of captures every later step uses.",
         ""),
     "efm-decode": (
@@ -120,14 +120,14 @@ STEP_HELP: dict[str, tuple[str, str, str]] = {
         "Which sound the delivered file carries, and the track titles.",
         "Waits for your choice only when the disc has both (Episode › Sound…, or the banner's buttons)."),
     "programme-start": (
-        "Without a DVD: makes one picture per second of the first two minutes, so you can pick where the programme "
+        "Without a DVD: makes one picture per second of the first two minutes, so you can pick where the program "
         "starts, or include everything. Star Trek first tries the DVD opening pack and the fade-up from black, and "
         "asks only when neither finds the start.",
         "Your choice, which the video trim starts the output at.",
-        "Waits for your choice (Episode › Programme start…, or Include everything in the banner); Star Trek passes "
+        "Waits for your choice (Episode › Program start…, or Include everything in the banner); Star Trek passes "
         "on its own when its rule finds the start."),
     "video-trim": (
-        "Builds the exact film-frame map (IVTC), finds where the programme starts and ends, and writes the "
+        "Builds the exact film-frame map (IVTC), finds where the program starts and ends, and writes the "
         "script the final encode runs.",
         "The verified encode script and the trims.",
         ""),

@@ -38,7 +38,7 @@ MIN_SECONDS_FOR_ETA = 15.0
 #: The words a person sees for each status, everywhere (Progress, run history, banners, notifications).
 STATUS_WORDS: dict[str, str] = {
     "pending": "pending", "running": "running", "passed": "done", "awaiting-review": "needs you",
-    "stale": "out of date", "blocked": "blocked", "failed": "failed", "cancelled": "cancelled",
+    "stale": "out of date", "blocked": "blocked", "failed": "failed", "cancelled": "canceled",
     "interrupted": "interrupted", "not-started": "pending",
     "queued": "waiting",          # ready, waiting for its turn at the heavy slot (another run holds it)
 }
@@ -206,7 +206,7 @@ class StepProgress:
     review: bool = False                         # this stage ends in a human review
     detail: str = ""
     took: float | None = None                    # duration recorded in the saved state (a run that has ended)
-    ran: bool = False                            # it started at some point (a cancelled step that never ran is "not started")
+    ran: bool = False                            # it started at some point (a canceled step that never ran is "not started")
     rate: Any = None                             # fstk.core.rate.RateEstimator: a step that moves bytes
     check_rate: Any = None                       # reading files already here (its own speed, not the download's)
 
@@ -487,6 +487,22 @@ class ProgressTracker:
             state = "idle"
         return Snapshot(steps, done, len(steps), overall, self._overall_eta(steps, now), current, waiting, failed,
                         now - self.started, state, self.paused_at is not None)
+
+    def without_timing(self) -> list[str]:
+        """The unfinished steps with no basis for a time estimate: no rate of their own, no usual transfer speed and
+        no earlier run of their stage on this machine. These are what keep the whole-run estimate unknown."""
+        now = self.paused_at if self.paused_at is not None else self.clock()
+        out = []
+        for s in self.steps.values():
+            if s.done or s.status == WAITING:
+                continue
+            if self._eta_step(s, now) is not None:
+                continue
+            if s.status != RUNNING and self.usual_time(s.id) is not None:
+                continue
+            if self.timings.median(s.stage) is None:
+                out.append(s.id)
+        return out
 
     def _overall_eta(self, steps: list[StepProgress], now: float) -> float | None:
         """Remaining machine time for the whole plan, or None when it cannot be estimated honestly.

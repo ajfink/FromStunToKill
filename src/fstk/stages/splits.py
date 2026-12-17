@@ -194,7 +194,7 @@ class EpisodeSplits(Stage):
                             output_rate=Fraction(d["output_rate"]), name="episode-splits")
         missing = [mf for mf, k in zip(masters, got, strict=True) if k is None or k < 0]
         if missing:
-            raise GateError(f"master frame(s) {missing} are outside the delivered programme")
+            raise GateError(f"master frame(s) {missing} are outside the delivered program")
         return [int(k) for k in got]
 
     def thumbnails(self, ctx, d) -> dict:

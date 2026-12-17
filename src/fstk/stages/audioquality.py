@@ -4,7 +4,7 @@
   the signal demonstrably continues past is filled by linear prediction from both sides (written as a new
   24-bit FLAC, bit-identical everywhere else); anything longer or ambiguous is reported and left as captured;
 * channel/phase/layout, loudness (EBU R128, true peak) and the DVD 5.1 codec path are measured and
-  reported; loudness is never normalised and dynamic range is never reduced;
+  reported; loudness is never normalized and dynamic range is never reduced;
 * retimed subtitles are checked against the speech envelope of the delivered LD audio.
 """
 from __future__ import annotations
@@ -31,13 +31,13 @@ LABELS_51 = ["FL", "FR", "FC", "LFE", "BL", "BR"]
 LOSSLESS = {"flac", "pcm_s16le", "pcm_s24le", "pcm_s32le", "truehd", "alac"}
 
 
-#: what "left as captured" means: most are programme material the click detector caught (a drum hit, a consonant)
-PROGRAMME = "looks like programme material"
+#: what "left as captured" means: most are program material the click detector caught (a drum hit, a consonant)
+PROGRAMME = "looks like program material"
 
 
 def left_summary(skipped: list, rate: int = 48000) -> dict:
     """The events left as captured, counted by why (Mac 2026-12-10: the report said 300, the length of the example
-    list, while 213,962 were left). Examples: up to 300, defects first, then programme material."""
+    list, while 213,962 were left). Examples: up to 300, defects first, then program material."""
     def row(b, e, why):
         return {"time_s": round(b + e.start / rate, 3), "kind": e.kind, "amount": round(e.amount, 2), "why": why}
 
@@ -55,7 +55,7 @@ class AudioQuality(Stage):
     title = "Audio quality: clicks/gaps, channels/phase, loudness, DVD 5.1 path, subtitle alignment"
     description = ("Detects clicks and digital gaps in the LD stereo (fills only short, clearly-defective ones by "
                    "prediction, bit-identical elsewhere), checks channels/phase/layout, measures R128 loudness and "
-                   "true peak without normalising, and verifies subtitle timing against speech.")
+                   "true peak without normalizing, and verifies subtitle timing against speech.")
     requires = (ValueSet("deliverable.ld_audio_source"), ValueSet("deliverable.mux_tracks"), ValueSet("video.duration_s"))
     writes = ("quality.audio_events_found", "quality.audio_repaired", "quality.ld_lufs", "quality.ld_lra",
               "quality.ld_true_peak", "quality.fiveone_lufs", "quality.subtitle_offset_s")

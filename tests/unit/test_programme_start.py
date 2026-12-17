@@ -89,7 +89,7 @@ def test_thumbnails_one_per_second_then_it_waits_for_the_choice(tmp_path):
     ff = ThumbFF()
     st = _run(prof, [{**START, "params": {}}, TRIM], ff, "d1")
     assert st["start"]["status"] == "awaiting-review"
-    assert "choose where the programme starts" in st["start"]["result_note"]
+    assert "choose where the program starts" in st["start"]["result_note"]
     assert st["trim"]["status"] != "passed"
     assert ff.asked == [second_frame(s) for s in range(120)] and ff.asked[:3] == [0, 30, 60]
     folder = prof.root("evidence", FILM) / THUMB_DIR
@@ -209,11 +209,11 @@ def test_star_trek_without_a_dvd_or_a_fade_up_asks_where_the_programme_starts(tm
     st = _run(prof, [{**START, "params": {}}, TRIM], ff, "t2", TREK)
     assert st["start"]["status"] == "awaiting-review"
     assert "no fade-up from black" in st["start"]["result_note"]
-    assert "choose where the programme starts" in st["start"]["result_note"] and len(ff.asked) == 120
+    assert "choose where the program starts" in st["start"]["result_note"] and len(ff.asked) == 120
     assert st["trim"]["status"] != "passed"
     # video-trim alone (an older plan without the step) says where to choose, rather than only that it failed
     st = _run(prof, [TRIM | {"after": []}], NoFadeFF(), "t3", TREK)
-    assert st["trim"]["status"] == "blocked" and "Programme start" in st["trim"]["issues"][0]
+    assert st["trim"]["status"] == "blocked" and "Program start" in st["trim"]["issues"][0]
     st = _run(prof, [{**START, "params": {"start": 50}}, TRIM], NoFadeFF(), "t4", TREK)
     assert st["trim"]["status"] == "passed", st["trim"].get("issues")
     head = ws.store.load().get("video.head_trim")
@@ -241,7 +241,7 @@ def test_programme_start_waits_in_reviews_and_uses_its_choice_window(tmp_path, m
     w.show_episode(str(TREK))
 
     assert w.tabs.tabText(w.tabs.indexOf(w.review_page)) == "Reviews (1)"
-    assert w.reviews.item(0).text().startswith("Programme start — waiting for you")
+    assert w.reviews.item(0).text().startswith("Program start — waiting for you")
     w.reviews.setCurrentRow(0)
     assert w.approve.text() == "Choose start…"
     assert w.reject.isHidden() and w.open_evidence.isHidden()
@@ -254,7 +254,7 @@ def test_programme_start_waits_in_reviews_and_uses_its_choice_window(tmp_path, m
 
 
 def test_nobody_is_shown_an_empty_window_the_step_runs_instead(tmp_path, monkeypatch):
-    """Episode › Programme start… before the pictures exist (an older job resumed at the trim): the step is run so it
+    """Episode › Program start… before the pictures exist (an older job resumed at the trim): the step is run so it
     makes them, or finds the start on its own; the window opens only once there is something to choose (owner
     2026-12-10)."""
     from types import SimpleNamespace
@@ -269,7 +269,7 @@ def test_nobody_is_shown_an_empty_window_the_step_runs_instead(tmp_path, monkeyp
     ran = []
     fake = SimpleNamespace(episode=str(TREK), run_from_window=lambda path, what, dlg=None: ran.append((path, what)))
     assert MainWindow._nothing_to_choose(fake, services.programme_start_view, services.write_programme_start_plan,
-                                         "Finding where the programme starts", "programme-start")
+                                         "Finding where the program starts", "programme-start")
     plan = json.loads(Path(ran[0][0]).read_text())
     step = next(s for s in plan["steps"] if s["stage"] == "programme-start")
     assert step["params"] == {}                            # no choice: the step makes the pictures or finds the start
@@ -283,7 +283,7 @@ def test_nobody_is_shown_an_empty_window_the_step_runs_instead(tmp_path, monkeyp
 
 def test_a_choice_made_without_the_pictures_gets_them_on_the_next_run(tmp_path):
     """Include everything from the banner before any thumbnails existed: a plain run keeps the choice and makes the
-    pictures, so Episode › Programme start… can change it."""
+    pictures, so Episode › Program start… can change it."""
     from fstk.ui.services import Services
 
     prof, ws = _setup(tmp_path)
@@ -298,7 +298,7 @@ def test_a_choice_made_without_the_pictures_gets_them_on_the_next_run(tmp_path):
 
 
 def test_a_choice_made_while_the_episode_waits_or_runs_is_not_dropped(tmp_path, monkeypatch):
-    """Legion 2026-12-10: Programme start… while S04E15's delivery was running did nothing; the queue kept the
+    """Legion 2026-12-10: Program start… while S04E15's delivery was running did nothing; the queue kept the
     running job and dropped the new plan. A waiting item now takes the new plan; a running one is stopped (with the
     person's yes) and the new plan starts once it has stopped."""
     from types import SimpleNamespace
@@ -328,7 +328,7 @@ def test_a_choice_made_while_the_episode_waits_or_runs_is_not_dropped(tmp_path, 
     held.write_text(json.dumps({**doc, "job": "delivery-ds9-s04e15-held"}))
     store.items.append(type(item)("h1", str(TREK), "delivery", plan=str(held), job="delivery-ds9-s04e15-held",
                                   added_utc="x", status="held"))
-    assert MainWindow._supersede(fake, str(new), "Finding where the programme starts")
+    assert MainWindow._supersede(fake, str(new), "Finding where the program starts")
     open_items = [i for i in store.items if i.episode == str(TREK) and i.kind == "delivery"]
     assert [i.plan for i in open_items] == [str(new)] and started == []     # the choice alone waits to run
     assert not MainWindow._supersede(fake, str(new), "again")               # same plan: nothing to do

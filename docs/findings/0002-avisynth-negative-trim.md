@@ -12,7 +12,7 @@ intending "drop `tail_trim` frames from the end". In AviSynth a negative second 
 corefilters/trim). With `video.tail_trim = 12`, the Windows encode script would therefore
 yield a 12-frame clip.
 
-v38's macOS port (`build_map_vpy.py`) implements the intended behaviour
+v38's macOS port (`build_map_vpy.py`) implements the intended behavior
 (`std.Trim(out, TRIM_START, out.num_frames - TRIM_END)`), although its comment repeats the
 incorrect AviSynth reading.
 

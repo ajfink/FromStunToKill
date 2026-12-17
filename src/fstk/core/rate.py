@@ -1,7 +1,7 @@
 """Transfer rate and time left, for downloads and media transfers (owner 2026-12-14, plan of 2026-12-12).
 
 ``RateEstimator`` is fed byte counts with the kind of work going on: moving bytes (``move``), reading files
-already here (``check``), or waiting (``wait``: a retry, a pause). Only time spent moving counts towards the
+already here (``check``), or waiting (``wait``: a retry, a pause). Only time spent moving counts toward the
 rate, and only bytes moved in this run (a resumed download does not count what was already on disk).
 
 The rate blends the last ``WINDOW_S`` seconds (a change shows quickly) with the whole run (it stays steady). A time

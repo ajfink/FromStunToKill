@@ -3,20 +3,20 @@
 v38 had these entered by a person after a visual review (``record_video_trim_review.py``) and
 ``video.delta_s`` set by hand. Owner decision 2026-11-21: automate. The rules:
 
-* **Head.** The programme starts at the DVD programme's first picture, which the alignment
+* **Head.** The program starts at the DVD program's first picture, which the alignment
   measures (``origin``: the first textured master sample matched to DVD picture, at 15-frame
   resolution). Walking back over at most one sampling step of textured frames gives the first
   frame of the fade-up. ``HEAD_LEAD`` master frames of black before it are kept, if they are
   black, so the output opens on black. ``head_trim`` is the first decimated output frame whose
   source frame is at or after that point, and ``video.delta_s`` is that source frame's time,
   exact via the IVTC probe. Cross-check: across 12 v38 episodes ``delta_s`` was 49.5–52.4 s and
-  is the master frame of the first programme frame (S01E15: 1515, the same frame fstk measures
+  is the master frame of the first program frame (S01E15: 1515, the same frame fstk measures
   as S01E20's origin).
-* **Head without a DVD** (``no_dvd_programme_start``). Across 12 v38 episodes the programme began
+* **Head without a DVD** (``no_dvd_programme_start``). Across 12 v38 episodes the program began
   49.5–52.4 s into the master, at a fade-up from black after the LD front matter. The rule takes
   the fade-up (≥ 0.5 s black, then ≥ 80% textured for 1 s) inside 45–58 s; if there are several or
   none, it widens to 30–90 s and takes the one nearest 50.6 s, saying so in the notes. On S01E20
-  it finds master frame 1515, exactly the DVD-measured programme start.
+  it finds master frame 1515, exactly the DVD-measured program start.
 * **Tail.** v38 never trimmed the tail (``tail_trim`` = 0 in all 12 episodes). Here the tail is
   cut only if the LD carries ≥ 5 s of textured picture after the last DVD-matched act that the
   DVD does not have (e.g. a trailer). Otherwise it runs to the end of the master.
@@ -90,7 +90,7 @@ def fade_ups(flat: np.ndarray, lo_s: float, hi_s: float) -> list[int]:
 
 
 def no_dvd_programme_start(flat: np.ndarray) -> tuple[int, list[str]]:
-    """Programme start for an episode with no DVD reference (see module docstring)."""
+    """Program start for an episode with no DVD reference (see module docstring)."""
     found = fade_ups(flat, *PRIOR_WINDOW_S)
     notes = []
     if len(found) != 1:

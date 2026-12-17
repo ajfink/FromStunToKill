@@ -7,7 +7,7 @@ Two fingerprint scopes exist:
 * ``head-tail`` – SHA-256 of the first and last 4 MiB. v38 calls this ``first-last-4MiB``
   ("balanced" policy) and uses it for 80 GB TBC captures where a full hash per resume is
   impractical. It detects replacement/truncation, not single-byte edits in the middle,
-  and is labelled as such everywhere it is stored.
+  and is labeled as such everywhere it is stored.
 * ``json-content`` – SHA-256 of a JSON report's *content*, with time stamps (keys ``utc`` and ``*_utc``) left
   out. Stages write a fresh ``created_utc`` every run, so a re-run that measured exactly the same thing would
   otherwise look like a changed result and throw away everything after it (and every approval bound to it).

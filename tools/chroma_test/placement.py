@@ -14,8 +14,8 @@ the master as it is gives the film frames; the candidates change chroma only:
             (``rematch``/``pick``; checked by rebuilding the master itself bit-for-bit)
   after     MVTools Degrain2 on the film frames (motion between consecutive film frames)
 
-Measured on every film frame (not only on TFM's clean matches): fine colour in flat areas and where luma has
-detail, still-area flicker, colour/luma edge agreement in motion, cross-colour excess; with a DVD, the colour error
+Measured on every film frame (not only on TFM's clean matches): fine color in flat areas and where luma has
+detail, still-area flicker, colour/luma edge agreement in motion, cross-color excess; with a DVD, the color error
 against the best-matching registered DVD frame. Luma is checked bit-identical in every candidate, and TDecimate's
 choices identical in ``before`` (``FstkN`` frame tags).
 """

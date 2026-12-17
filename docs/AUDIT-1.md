@@ -41,8 +41,8 @@ a quality-first choice is still inherited from v38 rather than measured. Ranked 
    RIFE across a cut), but too many false "cuts" means more held frames than needed. **Recommend:** the
    audit already stores every flank score; after three real episodes, refit from the stored rows.
 5. **Adjacent PAD repairs abort the whole episode.** `padfix_script` refuses PADs one frame apart
-   (a neighbour would itself be a PAD). It is rare but fatal for an unattended run. **Recommend:** treat
-   a run of adjacent PADs as one gap: RIFE at t = 1/3 and 2/3 between the real neighbours (non-cut), or
+   (a neighbor would itself be a PAD). It is rare but fatal for an unattended run. **Recommend:** treat
+   a run of adjacent PADs as one gap: RIFE at t = 1/3 and 2/3 between the real neighbors (non-cut), or
    hold (cut), instead of raising.
 6. **Encode recipe is v38's, never A/B'd.** CRF 14 / slow / `tune=grain` is defensible for noisy LD
    material, but "quality first, time irrelevant" allows `preset=veryslow`, `rd`/`rdoq` and
@@ -69,7 +69,7 @@ a quality-first choice is still inherited from v38 rather than measured. Ranked 
     **Recommend:** declare it (small, but the invariant is "every write").
 11. **Stale-artifact guard now exists for padfix; not for others.** `encode-final` refuses a padfix built
     from an older base script. The same pattern (hash in the artifact header) would protect `ld_synced`
-    vs `video.frames`/`head_trim` changes. **Recommend:** generalise the check.
+    vs `video.frames`/`head_trim` changes. **Recommend:** generalize the check.
 
 ### C. Process
 
@@ -89,7 +89,7 @@ a quality-first choice is still inherited from v38 rather than measured. Ranked 
 | E4 | `fstk smoke` 30 s excerpt run | finds the first Windows failure fast | yes |
 | E5 | Encode A/B (VMAF/SSIM) → frozen recipe | only way to justify the recipe | yes |
 | E6 | A/V pre-screen from measured offsets | shrinks the one human step | no |
-| E7 | Generalised stale-artifact headers; auto stage reference | hygiene | no |
+| E7 | Generalized stale-artifact headers; auto stage reference | hygiene | no |
 
 E2, E3, E6, E7 can be done without your machine; I can start them next. E1, E4, E5 need real media.
 

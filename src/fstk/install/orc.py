@@ -173,7 +173,7 @@ def install_windows(asset_file: Path, *, env: Mapping[str, str], work: Path, say
     say("  Installing Decode-Orc (Windows will ask for permission once)...")
     rc = run(["msiexec", "/i", str(asset_file), "/passive", "/norestart"])
     if rc not in MSI_OK:
-        raise OrcInstallError({1602: "the installation was cancelled", 1603: "the Windows Installer failed"}.get(
+        raise OrcInstallError({1602: "the installation was canceled", 1603: "the Windows Installer failed"}.get(
             rc, f"the Windows Installer exited with code {rc}"))
     if rc == 3010:
         say("  Windows says a restart is needed to finish; Orc may already work.")
@@ -201,7 +201,7 @@ def install_macos(asset_file: Path, *, home: Path, work: Path, say: Callable[[st
             raise OrcInstallError("copying orc-gui.app failed")
     finally:
         run(["hdiutil", "detach", str(mount), "-quiet"])
-    # the app is ad-hoc signed, not notarised: without this Gatekeeper blocks the first run of orc-cli
+    # the app is ad-hoc signed, not notarized: without this Gatekeeper blocks the first run of orc-cli
     run(["xattr", "-dr", "com.apple.quarantine", str(target)])
 
 

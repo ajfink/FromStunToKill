@@ -164,7 +164,7 @@ class Manifest:
         for cap in self.doc["sources"].get("captures") or []:
             if cap["label"] == label:
                 return copy.deepcopy(cap)
-        raise ManifestError(f"{self.episode}: no capture labelled {label!r}")
+        raise ManifestError(f"{self.episode}: no capture labeled {label!r}")
 
     @property
     def capture_labels(self) -> list[str]:

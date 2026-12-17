@@ -71,7 +71,7 @@ def av_check_chunks(duration_s: float, black: list[tuple[float, float, float]], 
                     length: float = AV_CHUNK_S, margin: float = 20.0) -> list[dict]:
     """Chunks for the human A/V check: ``n`` windows of ``length`` s spread across the programme.
 
-    One per equal-width bin, as close to the bin centre as possible while avoiding black (fades,
+    One per equal-width bin, as close to the bin center as possible while avoiding black (fades,
     act breaks), where lip sync cannot be judged. Short files get fewer, shorter chunks.
     """
     if duration_s <= 0:
@@ -106,7 +106,7 @@ def av_check_chunks(duration_s: float, black: list[tuple[float, float, float]], 
 
 
 # --------------------------------------------------------------------------- single black frames
-#: Black in the last seconds of an episode is the end of the programme (the closing fade's last frame), not a
+#: Black in the last seconds of an episode is the end of the program (the closing fade's last frame), not a
 #: missing picture (owner 2026-12-02, after S02E12's last frame was flagged).
 END_GRACE_S = 3.0
 
@@ -125,16 +125,16 @@ def single_black_frames(events: list[tuple[float, float, float]], *, end_s: floa
     return out
 
 
-#: A picture missing from every capture is black between two ordinary pictures; a dark programme frame sits in a
-#: dark scene, its neighbours nearly as dark (Mac 2026-12-10: S03E03 frame 48826, a dark scene, was flagged as
+#: A picture missing from every capture is black between two ordinary pictures; a dark program frame sits in a
+#: dark scene, its neighbors nearly as dark (Mac 2026-12-10: S03E03 frame 48826, a dark scene, was flagged as
 #: missing). Grain alone does not tell them apart: the encode rings a flat black frame cut in hard (std ≈ 5 codes).
-#: The largest difference, in 8-bit luma codes, between the frame's mean and either neighbour's for a dark scene.
+#: The largest difference, in 8-bit luma codes, between the frame's mean and either neighbor's for a dark scene.
 DARK_SCENE_STEP = 12.0
 
 
 def split_dark_programme(blips: list[dict], luma: dict) -> tuple[list[dict], list[dict]]:
-    """(missing pictures, dark programme frames). ``luma``: decoded luma planes by frame index for each blip and its
-    two neighbours. A blip without both neighbours stays missing."""
+    """(missing pictures, dark program frames). ``luma``: decoded luma planes by frame index for each blip and its
+    two neighbours. A blip without both neighbors stays missing."""
     missing, dark = [], []
     for h in blips:
         f = h["frame"]
@@ -283,7 +283,7 @@ def stream_inventory(streams: list[dict], fmt: dict, tracks: list[str], duration
 
 # --------------------------------------------------------------------------- seekability
 def seek_points(duration_s: float, window_s: float = SEEK_WINDOW_S) -> list[float] | None:
-    """Centre a full window inside each timeline quarter (v38); None if the file is too short."""
+    """Center a full window inside each timeline quarter (v38); None if the file is too short."""
     quarter = duration_s / 4.0
     if quarter < window_s:
         return None

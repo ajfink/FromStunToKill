@@ -22,8 +22,8 @@ app asks, shows you what it measured, and records your answer.
 - **Audio.** The disc's digital (EFM) stereo is decoded and corrected to the disc's measured clock. With a DVD, its
   5.1 track and subtitles are retimed to the LaserDisc picture. An optional lossy 5.1 compatibility track can be added.
 - **Picture.** The app measures the film cadence and restores the original film frames. Combed frames are repaired,
-  as are the blank frames of CLV discs. Motion-compensated chroma cleanup removes colour noise. The picture is
-  cropped to the measured image area. No colour correction is applied.
+  as are the blank frames of CLV discs. Motion-compensated chroma cleanup removes color noise. The picture is
+  cropped to the measured image area. No color correction is applied.
 - **Delivery.** One x265 encode, remuxed with the audio, chapters and subtitles into
   `<Series> - S01E03 - <Title> - LD.mkv` or `<Title> (<Year>) - LD.mkv`. Two-part episodes are joined into one file.
 - **Quality checks.** Every delivery is checked against its own measurements, and a report is written for each episode.
@@ -54,8 +54,8 @@ including offline install kits for more machines: [`INSTALL.md`](INSTALL.md).
 
 ## Using the app
 
-1. **Add an episode or film.** Pick one from the Archive catalogue, or choose "Add from folder…" for your own captures.
-2. **Point it at the DVD** of the same programme, if you have one. It is optional; without it the app delivers
+1. **Add an episode or film.** Pick one from the Archive catalog, or choose "Add from folder…" for your own captures.
+2. **Point it at the DVD** of the same program, if you have one. It is optional; without it the app delivers
    from the LaserDisc alone.
 3. **Run to delivery.** Steps run from the queue, and each step shows its progress. A step whose evidence is still
    current is never run twice.

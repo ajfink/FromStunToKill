@@ -25,5 +25,5 @@ data shares the code tree; Windows and macOS have separate implementations of th
 ## Consequences
 - Porting a v38 script means splitting it: pure math → `media/`, tool calls → `tools/`,
   orchestration and manifest writes → a stage, review UI → `ui/`.
-- v38 tests are ported as characterization tests first, so behaviour changes are explicit.
-- Windows-specific behaviour needs real Windows runs before Phase 4 exit.
+- v38 tests are ported as characterization tests first, so behavior changes are explicit.
+- Windows-specific behavior needs real Windows runs before Phase 4 exit.

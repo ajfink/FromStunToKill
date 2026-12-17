@@ -1,11 +1,11 @@
 """Building replacement frames for operator frame fixes: a DVD frame borrowed for a delivered frame, registered
-to the LaserDisc raster and colour-matched to its LaserDisc neighbour, plus the small image and script helpers.
+to the LaserDisc raster and color-matched to its LaserDisc neighbor, plus the small image and script helpers.
 
 (Formerly ``media/pad_repair.py``. The PAD-specific parts went with ADR 0004: the stack master no longer has
 Orc's CLV time-code PAD frames, so nothing is repaired automatically any more.)
 
 The DVD frame is found by matching the LD flank frames to the aligned DVD window, registered to the LD raster
-(affine, ECC) and colour-matched; when the flanks do not match uniquely the borrow declines rather than guess.
+(affine, ECC) and color-matched; when the flanks do not match uniquely the borrow declines rather than guess.
 Every function here is pure numpy/OpenCV so it is unit-testable without VapourSynth.
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ from fstk.core.errors import ArtifactError
 #: Flank matching: both flanks must match a DVD frame this well, uniquely, and be two frames apart.
 MIN_FLANK_NCC = 0.90
 MIN_FLANK_MARGIN = 0.03
-MIN_POST_NCC = 0.90          # registered + colour-matched DVD flank vs the LD flank it stands in for
+MIN_POST_NCC = 0.90          # registered + color-matched DVD flank vs the LD flank it stands in for
 GAIN_BOUNDS = (0.70, 1.40)
 
 
@@ -118,7 +118,7 @@ def fit_colour(src_rgb: np.ndarray, ref_rgb: np.ndarray) -> tuple[np.ndarray, np
     mask[:8, :] = mask[-8:, :] = False
     mask[:, :8] = mask[:, -8:] = False
     if mask.sum() < 500:
-        raise ArtifactError("too few stable pixels to fit a colour correction")
+        raise ArtifactError("too few stable pixels to fit a color correction")
     gains, offsets = np.ones(3, np.float32), np.zeros(3, np.float32)
     for c in range(3):
         x, y = s[..., c][mask], r[..., c][mask]
@@ -135,7 +135,7 @@ def fit_colour(src_rgb: np.ndarray, ref_rgb: np.ndarray) -> tuple[np.ndarray, np
 
 
 def apply_colour(rgb: np.ndarray, gains: np.ndarray, offsets: np.ndarray) -> np.ndarray:
-    """Float result on the 0–255 scale (no rounding: it is quantised once, to 16 bits, at the very end)."""
+    """Float result on the 0–255 scale (no rounding: it is quantized once, to 16 bits, at the very end)."""
     return np.clip(f32(rgb) * gains + offsets, 0, 255)
 
 
@@ -144,7 +144,7 @@ class Borrowed:
     images: list[np.ndarray]  # uint16 RGB (full-scale 16-bit) at the LD raster, one per missing frame
     gains: list[float]
     offsets: list[float]
-    reference: str           # "prev" or "next": the LD flank the colour was matched to
+    reference: str           # "prev" or "next": the LD flank the color was matched to
     post_ncc: float
     match: FlankMatch
 
@@ -164,7 +164,7 @@ def borrow_dvd_frame(ld_prev: np.ndarray, ld_next: np.ndarray, dvd_window: np.nd
     if m is None:
         return None
     cands = [dvd_window[m.candidate + k] for k in range(gap)]
-    # which shot do the borrowed frames belong to? colour-match to that side's LD frame (the first
+    # which shot do the borrowed frames belong to? color-match to that side's LD frame (the first
     # missing frame decides: the shot before a cut is the one that lost its last frame(s))
     sim_prev = float(desc48(cands[0]) @ desc48(ld_prev))
     sim_next = float(desc48(cands[0]) @ desc48(ld_next))

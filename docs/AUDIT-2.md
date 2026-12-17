@@ -5,7 +5,7 @@ automated tests on synthetic/small real media (real VapourSynth and ffmpeg on th
 full real episode with QTGMC, RIFE and Orc.
 
 ## Grain safeguards (the owner's paramount rule)
-1. Dropout concealment copies **real pixels from the previous/next LD frame**, never synthesised or DVD pixels, and only when the
+1. Dropout concealment copies **real pixels from the previous/next LD frame**, never synthesized or DVD pixels, and only when the
    surrounding ring matches within the grain-expected cost and the patch/ring grain-std ratio is within (0.7, 1.4). Unaccepted
    defects are reported as "left as captured".
 2. Chroma denoise is chroma-plane only and runs only when the measured chroma noise exceeds the trigger; `_prove` shows luma is
@@ -20,4 +20,4 @@ full real episode with QTGMC, RIFE and Orc.
 - **Hybrid delivery not built:** classification, segments and Matroska v2 timecodes exist; muxing needs mkvmerge and QC gates assume CFR.
 - Dropout detection is single-frame-defect oriented; multi-frame damage is reported, not repaired.
 - LPC fill cannot restore bursts longer than a few ms; these are reported with times for the A/V reviewer.
-- Colour-tag check covers the delivered video stream only; the HDR/range of the 5.1 DVD path is out of scope.
+- Color-tag check covers the delivered video stream only; the HDR/range of the 5.1 DVD path is out of scope.

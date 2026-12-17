@@ -1,7 +1,7 @@
 """Pure-numpy picture measurements (levels, grain, chroma noise, dot crawl, dropouts).
 
 All inputs are ``fstk.quality.frames.Planes`` on the 8-bit code scale. Grain is *measured*, never
-modelled: the residual after a small Gaussian blur, taken only in flat regions so picture detail is
+modeled: the residual after a small Gaussian blur, taken only in flat regions so picture detail is
 not counted as grain.
 """
 from __future__ import annotations
@@ -109,8 +109,8 @@ def chroma_noise(p: Planes) -> dict[str, float] | None:
 
 
 def still_flicker(prev: Planes, cur: Planes) -> float | None:
-    """Mean colour change (|ΔCb| + |ΔCr|, codes) between two consecutive frames where luma is still: colour noise
-    and cross-colour flicker, which the chroma cleanup should take away (ADR 0025; the chroma test's measure)."""
+    """Mean color change (|ΔCb| + |ΔCr|, codes) between two consecutive frames where luma is still: color noise
+    and cross-color flicker, which the chroma cleanup should take away (ADR 0025; the chroma test's measure)."""
     still = cv2.blur(np.abs(cur.y - prev.y).astype(np.float32), (5, 5)) < 1.5
     dc = np.abs(cur.u - prev.u) + np.abs(cur.v - prev.v)
     stc = cv2.resize(still.astype(np.uint8), (dc.shape[1], dc.shape[0]), interpolation=cv2.INTER_NEAREST) > 0
@@ -131,7 +131,7 @@ def checker_energy(a: np.ndarray, block: int = 16) -> float:
 def cross_colour_ratio(p: Planes) -> float | None:
     """Chroma activity where luma has fine detail vs where it is flat; >> 1 means luma detail leaks into colour.
 
-    The flat-area activity is mostly colour noise, so the ratio falls when the noise rises (a single capture reads
+    The flat-area activity is mostly color noise, so the ratio falls when the noise rises (a single capture reads
     lower than a stack) and rises when the noise is cleaned: use ``cross_colour`` for a figure that does not."""
     out = cross_colour(p)
     return None if out is None else out["ratio"]
@@ -139,8 +139,8 @@ def cross_colour_ratio(p: Planes) -> float | None:
 
 def cross_colour(p: Planes) -> dict[str, float] | None:
     """Chroma activity where luma has fine detail, as a ratio to flat areas (``ratio``) and as the excess over flat
-    areas in 8-bit codes (``excess``, CP217): the colour noise is in both areas alike, so the excess is what luma
-    detail adds to the colour (cross-colour, and real colour edges), whatever the noise."""
+    areas in 8-bit codes (``excess``, CP217): the color noise is in both areas alike, so the excess is what luma
+    detail adds to the color (cross-color, and real color edges), whatever the noise."""
     mask = flat_mask(p.y)
     detail = ~mask
     detail[:4, :] = detail[-4:, :] = False
@@ -166,10 +166,10 @@ class Dropout:
 
 def dropout_mask(prev: np.ndarray, cur: np.ndarray, nxt: np.ndarray, *, threshold: float = 28.0,
                  static: float = 10.0, min_run: int = 5) -> np.ndarray:
-    """Pixels of ``cur`` that disagree with both neighbours while those agree with each other.
+    """Pixels of ``cur`` that disagree with both neighbors while those agree with each other.
 
     LaserDisc dropouts are short horizontal streaks, so a horizontal close (>= ``min_run`` wide) keeps
-    them and drops isolated grain peaks. Moving areas (neighbours disagree) are never flagged: a
+    them and drops isolated grain peaks. Moving areas (neighbors disagree) are never flagged: a
     real detail change is not a defect.
     """
     p, c, n = (a.astype(np.float32) for a in (prev, cur, nxt))

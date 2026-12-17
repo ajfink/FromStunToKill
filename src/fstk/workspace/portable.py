@@ -10,7 +10,7 @@ the receiving device with its own profile:
                                         capture disk: ``\\\\FILESERVER\\media`` here, ``/Volumes/media``
                                         on the Mac)
 
-Only string values that *are* a path under one of those prefixes are tokenised (the tail is
+Only string values that *are* a path under one of those prefixes are tokenized (the tail is
 stored with forward slashes). Prose that merely mentions a path is left alone; ``Redactor`` covers
 free text one way. Windows paths compare case-insensitively and with either separator.
 """
@@ -97,7 +97,7 @@ def walk(obj: Any, fn: Callable[[str], str]) -> Any:
 
 
 def encode(obj: Any, pmap: PathMap, *, leftovers: set[str] | None = None) -> Any:
-    """Tokenise every whole-path string; absolute paths under no known root go to ``leftovers``."""
+    """Tokenize every whole-path string; absolute paths under no known root go to ``leftovers``."""
     def fn(s: str) -> str:
         if not _looks_absolute(s):
             return s

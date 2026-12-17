@@ -2,7 +2,7 @@
 
 Ported from v38 ``run_workflow._run_child``/``_stop_child_tree``, ``streamutil`` and
 ``pipeline.ps1``'s ``Invoke-LdFfmpeg`` (which existed because PowerShell 5.1 corrupted native
-stderr). Behaviour:
+stderr). Behavior:
 
 * each tool starts in its own process group/session so the whole tree can be stopped;
 * stderr (and optionally stdout) is streamed line by line, splitting on ``\\n`` *and* ``\\r``
@@ -504,9 +504,9 @@ def run_pipeline(commands: Sequence[Sequence[str | os.PathLike]], *, log_path: P
         rc = failing if len(procs) > 1 else procs[0].returncode
         LOG.log(logging.INFO if not failing and not cancelled and not timed_out else logging.WARNING,
                 "EXIT %s after %.1fs%s%s", [p.returncode for p in procs], duration,
-                " (cancelled)" if cancelled else "", " (timed out)" if timed_out else "")
+                " (canceled)" if cancelled else "", " (timed out)" if timed_out else "")
         log.write(f"[{utc_now_iso()}] EXIT: {[p.returncode for p in procs]} after {duration:.1f}s"
-                  f"{' (cancelled)' if cancelled else ''}{' (timed out)' if timed_out else ''}\n")
+                  f"{' (canceled)' if cancelled else ''}{' (timed out)' if timed_out else ''}\n")
         used = usage.summary()
         if used:
             log.write(f"[{utc_now_iso()}] [usage] {used}\n")

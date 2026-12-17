@@ -7,12 +7,12 @@ so the owner can fold them into the next increment and record `FROM Version 38 -
 ## 1. Window-centre audio-rate origin (fstk finding 0001)
 * **Files:** `scripts/measure_audio_rate.py`, `tests/test_audio_rate_centre_reference.py` (new).
 * **Reason:** each 50 s correlation window was referenced at its start. Correlating a window
-  between clocks differing by r ppm aligns window *centres*, so start-referenced pairs bias the
+  between clocks differing by r ppm aligns window *centers*, so start-referenced pairs bias the
   fitted intercept (A/V origin) by ≈ r × 25 s (+21.6 ms at 864 ppm) while the slope is unchanged.
 * **Change (additive, report-only):** the window TSV gains `master_equivalent_centre_time_s`
-  (the matched DVD-audio window centre mapped through the same picture map); the summary JSON
+  (the matched DVD-audio window center mapped through the same picture map); the summary JSON
   (live and `summarize_saved_report`) gains a `centre_referenced` block with OLS/Theil–Sen fits of
-  centre pairs. Older TSVs without the column get a labelled approximation (`exact: false`) via
+  center pairs. Older TSVs without the column get a labeled approximation (`exact: false`) via
   the picture-map slope. Existing fields, columns and their meanings are unchanged; nothing
   approves or writes `ld_corrected`/`skip_s`.
 * **Validation:** new tests (exact column, approximation path, mask handling); full non-GUI

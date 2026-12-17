@@ -1,4 +1,4 @@
-"""Contact sheet of the worst moments: a labelled montage of frames from the delivered file."""
+"""Contact sheet of the worst moments: a labeled montage of frames from the delivered file."""
 from __future__ import annotations
 
 import io

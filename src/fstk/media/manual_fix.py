@@ -9,8 +9,8 @@ nothing ever patches an encoded file. Actions, by how wide the defect is:
                   the frame before, +1 = after). Real LD pixels; over several frames the patched area's grain
                   is frozen, which the review preview shows.
 ``dvd``           whole frames, or only a rectangle, taken from the DVD: found by matching the LD frames either
-                  side in the aligned DVD window, registered to the LD raster and colour-matched to the LD
-                  neighbour (v38's PAD-borrow method). Opt-in only, never automatic (owner decision 2026-11-22).
+                  side in the aligned DVD window, registered to the LD raster and color-matched to the LD
+                  neighbor (v38's PAD-borrow method). Opt-in only, never automatic (owner decision 2026-11-22).
 ``leave``         reviewed and left as captured (recorded so the report says so).
 
 Frame numbers are those of the delivered episode (after trims); rectangles are in the chain's full raster
@@ -102,7 +102,7 @@ def manualfix_script(base_text: str, *, fixes: list[Fix], expected_frames: int, 
     """The encode-script chain plus the operator's fixes, as one script for the single final encode.
 
     ``slots``: delivered frame → index in the lossless ``payload`` clip (DVD frames, already registered and
-    colour-matched). With no fixes the script is the base plus the guard header (so the chain is always
+    color-matched). With no fixes the script is the base plus the guard header (so the chain is always
     resolved the same way).
     """
     stripped = base_text.rstrip()

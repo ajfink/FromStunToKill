@@ -8,11 +8,11 @@ checked first.
 **Nothing here was compiled, patched or repackaged by FromStunToKill.** Each `.whl` is the unmodified file
 downloaded from PyPI on 2026-11-23; `LOCK.json` records its sha256 (equal to the digest PyPI publishes), its
 upstream repository and its licence. Searching GitHub first (2026-11-23) showed the work already exists upstream:
-the community macOS build repositories are archived in favour of these PyPI wheels, and the plugin authors publish
+the community macOS build repositories are archived in favor of these PyPI wheels, and the plugin authors publish
 macOS arm64 builds from their own GitHub Actions. A source build here would be less canonical and could differ from
 the Windows/Linux builds (TIVTC in particular decides field matching, so it must be the same code everywhere).
 
-| Package | Version | Used for | Upstream | Licence |
+| Package | Version | Used for | Upstream | License |
 |---|---|---|---|---|
 | vapoursynth | 82 | the engine (`vspipe`, API 4) | https://github.com/vapoursynth/vapoursynth | LGPL-2.1+ |
 | vapoursynth-bestsource | 23 | frame-exact source filter (`bs`) | https://github.com/vapoursynth/bestsource | MIT |

@@ -14,7 +14,7 @@ Live metadata, space gate, resumable size+MD5-verified download of TBC/JSON/EFM 
 
 ## `audio-quality` — Audio quality: clicks/gaps, channels/phase, loudness, DVD 5.1 path, subtitle alignment
 
-Detects clicks and digital gaps in the LD stereo (fills only short, clearly-defective ones by prediction, bit-identical elsewhere), checks channels/phase/layout, measures R128 loudness and true peak without normalising, and verifies subtitle timing against speech.
+Detects clicks and digital gaps in the LD stereo (fills only short, clearly-defective ones by prediction, bit-identical elsewhere), checks channels/phase/layout, measures R128 loudness and true peak without normalizing, and verifies subtitle timing against speech.
 
 - resource: compute
 - human review: —
@@ -228,7 +228,7 @@ One sequential pass over the chain: levels, grain, chroma noise, dropouts, activ
 
 ## `video-trim` — Trims, DELTA and the encode script
 
-Exact IVTC frame map (tagged probe); head at the programme's fade-up (DVD origin, or the v38-prior fade-up without a DVD); tail only if the LD has picture the DVD lacks; writes the verified encode script.
+Exact IVTC frame map (tagged probe); head at the program's fade-up (DVD origin, or the v38-prior fade-up without a DVD); tail only if the LD has picture the DVD lacks; writes the verified encode script.
 
 - resource: compute
 - human review: —

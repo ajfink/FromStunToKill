@@ -3,12 +3,12 @@
 A review is decided by looking and listening, not by reading tables. Stages describe what to show in a small JSON
 block (``review_view``, see ``fstk.media.review_view``); these widgets draw it inside the app:
 
-* ``TimelineBar`` – the whole programme as a bar: coloured stretches (acts, flagged spans) and ticks (the spots that
+* ``TimelineBar`` – the whole program as a bar: colored stretches (acts, flagged spans) and ticks (the spots that
   were checked, the chunks to watch). Click to jump there.
 * ``SpotViewer`` – the pictures for each checked spot, cut from the stage's picture sheet: thumbnails to choose a
   spot, a large view, buttons to switch between views (LaserDisc / DVD / difference …) and *Blink* to flip between
   the first two views so a shift or a difference jumps out.
-* ``headline_html`` – the plain-language verdict with a coloured tag.
+* ``headline_html`` – the plain-language verdict with a colored tag.
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-#: banner and headline tones: status colours stay semantic; "info" and "neutral" use the DS9 palette (fstk.ui.theme)
+#: banner and headline tones: status colors stay semantic; "info" and "neutral" use the DS9 palette (fstk.ui.theme)
 TONES = {"good": "#2e7d32", "warn": "#e65100", "bad": "#c62828", "info": "#513037", "neutral": "#54585b"}
 
 
@@ -71,8 +71,8 @@ def load_review_view(evidence) -> tuple[dict, Path | None]:
 
 # ------------------------------------------------------------------------------ timeline
 class TimelineBar(QWidget):
-    """The programme as a bar. ``marks``: stretches ``{start_s, end_s, tone|colour, label}``; ``ticks``: points
-    ``{time_s, tone|colour, label, key}``. Clicking emits ``clicked(seconds)``; clicking near a tick also emits
+    """The program as a bar. ``marks``: stretches ``{start_s, end_s, tone|color, label}``; ``ticks``: points
+    ``{time_s, tone|color, label, key}``. Clicking emits ``clicked(seconds)``; clicking near a tick also emits
     ``tick_clicked(key)``."""
 
     clicked = Signal(float)
@@ -244,7 +244,7 @@ class SpotViewer(QWidget):
         self.thumbs.setMovement(QListWidget.Movement.Static)
         self.thumbs.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.thumbs.currentRowChanged.connect(self.show_spot)
-        self.thumbs.setToolTip("Each checked spot. The colour says how it looked; pick one to see it large.")
+        self.thumbs.setToolTip("Each checked spot. The color says how it looked; pick one to see it large.")
         self.caption = QLabel("")
         self.caption.setWordWrap(True)
         self.caption.setTextFormat(Qt.TextFormat.RichText)

@@ -14,7 +14,7 @@ import numpy as np
 
 CLICK_SIGMA = 12.0          # second-difference spike vs the local robust noise floor
 CLICK_MAX_MS = 1.5          # wider disturbances are music/effects, not clicks
-GAP_MIN_MS = 1.0            # a run of exact digital zeros this long mid-programme is a gap
+GAP_MIN_MS = 1.0            # a run of exact digital zeros this long mid-program is a gap
 GAP_REPAIR_MAX_MS = 10.0    # longer gaps are flagged only
 LPC_ORDER = 32
 
@@ -130,7 +130,7 @@ def repair(x: np.ndarray, events: list[Event], rate: int, *, max_gap_ms: float =
             if e.kind == "click":
                 ok, nrmse = _continues(y, e, fill)
                 if not ok:
-                    left.append((e, f"looks like programme material (signal does not continue the prediction, "
+                    left.append((e, f"looks like program material (signal does not continue the prediction, "
                                     f"nrmse {nrmse:.2f}): left as captured"))
                     continue
             y[e.start:e.start + e.length] = fill.astype(y.dtype)

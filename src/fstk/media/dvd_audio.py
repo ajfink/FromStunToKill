@@ -12,8 +12,8 @@ Port of v38 ``measure_audio_rate.py``, made automatic and more precise:
   ``intercept`` is the master time of WAV sample 0, i.e. the origin. AudioSkip for an output
   whose frame 0 is master time ``delta_s`` is ``delta_s − intercept`` on the corrected (44.1 kHz)
   timeline.
-* **Centre-referenced pairs** (finding 0001): correlating a window between clocks that differ by r
-  aligns window centres, so each pair is (WAV window centre, master time of the matched centre).
+* **Center-referenced pairs** (finding 0001): correlating a window between clocks that differ by r
+  aligns window centers, so each pair is (WAV window center, master time of the matched center).
 * **Two-stage matching:** a coarse peak on 50 ms envelopes within ±``search_s`` of the prediction,
   then a fine peak on 5 ms envelopes with parabolic interpolation (sub-millisecond).
 * **Bootstrapped:** the first prediction comes from a long window matched against the whole DVD,

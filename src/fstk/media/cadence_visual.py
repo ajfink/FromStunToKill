@@ -22,7 +22,7 @@ MAX_SPOTS = 8
 VIEWS = ("Close-up", "Next frame", "Whole frame")
 PRIORITY = ("unmatched-frames", "sustained-combing", "interlaced-insert-density", "period-5 deviations",
             "combed frames", "unmatched frames", "native-30p-or-hybrid-check")
-PLAIN = {"unmatched-frames": "fields that match no neighbour", "unmatched frames": "fields that match no neighbour",
+PLAIN = {"unmatched-frames": "fields that match no neighbor", "unmatched frames": "fields that match no neighbor",
          "sustained-combing": "combing that lasts", "combed frames": "combed frames",
          "interlaced-insert-density": "looks like a video insert", "period-5 deviations": "film pattern breaks",
          "native-30p-or-hybrid-check": "possibly shot on video"}
@@ -69,7 +69,7 @@ def _candidates(analysis: dict) -> list[dict]:
 
 
 def choose_spots(analysis: dict, mics: list[int], limit: int = MAX_SPOTS) -> list[CadenceSpot]:
-    """Flagged places, worst kind first and spread over the programme, each at its most combed frame; then two
+    """Flagged places, worst kind first and spread over the program, each at its most combed frame; then two
     clean places (or, when every window is flagged, the calmest two)."""
     count = len(mics)
 

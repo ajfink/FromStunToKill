@@ -111,7 +111,7 @@ class EpisodePicker(QDialog):
         self.copies = QComboBox()
         self.copies.setObjectName("copies")
         for n in range(1, copies_mod.MAX_COPIES + 1):
-            self.copies.addItem(f"{n} {'copy' if n == 1 else 'copies'}", n)
+            self.copies.addItem(f"{n} {'capture' if n == 1 else 'captures'}", n)
         self.copies_default = copies_mod.profile_default(services.app_prefs()) if hasattr(services, "app_prefs") \
             else copies_mod.DEFAULT_COPIES
         self.copies.setCurrentIndex(self.copies.findData(self.copies_default))
@@ -144,9 +144,7 @@ class EpisodePicker(QDialog):
             "dl_default": "Download this episode into the app's default downloads folder (Settings → Folders).",
             "begin_btn": "Create the workspace if needed and start downloading the selected episode now "
                          "(intake, after the free-space check). Needs an episode selected.",
-            "copies": "Copies of the episode to download and stack (starts at Settings › General). Only the best are "
-                      "downloaded, ranked from every copy's small sidecar file. For an episode already downloaded "
-                      "the number can only be raised.\n\n" + copies_mod.tooltip(),
+            "copies": copies_mod.tooltip("A new episode starts at the number in Settings › General."),
             "no_dvd": "Record that the episodes you begin have no DVD: they take the LaserDisc-only route (no DVD "
                       "alignment, no DVD 5.1 or subtitles). An episode that already has a DVD recorded keeps it.",
             "local_btn": "Use captures you already have in a folder or on a network share, instead of downloading.",
@@ -325,7 +323,7 @@ class EpisodePicker(QDialog):
                  f"Captures     : {', '.join(e.capture_labels) or '—'}",
                  f"Raw EFM files: {'—' if e.raw_efm_count is None else e.raw_efm_count}",
                  f"Download size: {(e.selected_bytes or 0) / 1024 ** 3:.1f} GiB{self.download_time(e)}",
-                 f"Copies to use: {copies_line}", "",
+                 f"Captures to use: {copies_line}", "",
                  f"On this machine: {st.state} — {st.detail}"]
         if st.downloads_dir:
             lines.append(f"Capture folder : {st.downloads_dir}")
@@ -382,7 +380,7 @@ class EpisodePicker(QDialog):
             return
         self.begin = True
         self.accept_selection()
-        if self.chosen is None:                               # cancelled or refused: nothing to begin
+        if self.chosen is None:                               # canceled or refused: nothing to begin
             self.begin = False
         else:
             self.begin_list = [self.chosen]
@@ -449,7 +447,7 @@ class EpisodePicker(QDialog):
         if status and status["started"]:
             used = status["in_use"] or len(status["on_disk"])
             return (f"{used}{of} in use; raise the number and Begin download to add the next best"
-                    if used < (n_item or 99) else f"{used}{of}: every copy is in use")
+                    if used < (n_item or 99) else f"{used}{of}: every capture is in use")
         if n_item and shown >= n_item:
             return f"all {n_item} (the item has {n_item})"
         return f"best {shown}{of}, ranked from their sidecars when the download starts"

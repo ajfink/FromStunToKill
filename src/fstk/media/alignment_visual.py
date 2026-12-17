@@ -4,7 +4,7 @@ The alignment itself is measured on 48×36 descriptors (``fstk.media.alignment``
 re-checked on real pictures: at chosen master frames the LaserDisc frame is compared with the DVD frames around
 the frame the alignment says it matches (±``SEARCH``), at 160×120 grey. A spot check *agrees* when the best match
 is the predicted frame (±1) and the pictures are alike, or when the predicted frame matches within ``TIE`` of the
-best (a still or slow picture: neighbouring DVD frames look the same, so a "best" elsewhere means nothing). The sheet shows LD | DVD | difference for each check, the
+best (a still or slow picture: neighboring DVD frames look the same, so a "best" elsewhere means nothing). The sheet shows LD | DVD | difference for each check, the
 suspicious stretches first. Pure numpy/Pillow; the frames come from the caller.
 """
 from __future__ import annotations
@@ -18,7 +18,7 @@ from fstk.media.alignment import FPS, AlignmentResult
 SEARCH = 3                  # DVD frames either side of the predicted one that are compared
 CELL = (240, 180)           # picture size in the sheet
 SHOT = (240, 180)           # size the frames are extracted at (4:3, like the descriptors; the sheet size)
-LIKE = 0.80                 # grey-picture correlation that counts as "the same picture"
+LIKE = 0.80                 # gray-picture correlation that counts as "the same picture"
 UNLIKE = 0.60               # below this nothing around the predicted frame resembles the LD frame
 MAX_POINTS = 14
 MIN_ORDINARY = 4            # start, end and two act points always stay, however many stretches were flagged
@@ -62,7 +62,7 @@ def clock(seconds: float) -> str:
 
 def choose_spots(res: AlignmentResult, dvd_frames: int, limit: int = MAX_POINTS) -> list[Spot]:
     """Checkpoints: every stretch the alignment could not explain (longest first, one point in its middle), then
-    each act's quarters and the start and end of the programme, always on pictures the alignment trusted."""
+    each act's quarters and the start and end of the program, always on pictures the alignment trusted."""
     ok = np.flatnonzero(res.evidenced)
     if not len(ok) or not res.acts:
         return []
@@ -77,9 +77,9 @@ def choose_spots(res: AlignmentResult, dvd_frames: int, limit: int = MAX_POINTS)
     suspects = [((s0 + s1) / 2 * FPS, "suspect", f"act {n}: stretch {clock(s0)}–{clock(s1)} that the checks flagged")
                 for _, s0, s1, n in spans][:max(limit - MIN_ORDINARY, 0)]
     wanted: list[tuple[float, str, str]] = []
-    # the programme fades up from black: a picture check on its first frames cannot tell anything (S02E02: NCC 0.63
+    # the program fades up from black: a picture check on its first frames cannot tell anything (S02E02: NCC 0.63
     # at the fade-up, "no similar picture"), so the start point is a couple of seconds in
-    wanted.append((float(res.idxs[ok[0]]) + START_SETTLE_S * FPS, "start", f"{START_SETTLE_S:g} s into the programme"))
+    wanted.append((float(res.idxs[ok[0]]) + START_SETTLE_S * FPS, "start", f"{START_SETTLE_S:g} s into the program"))
     for n, act in enumerate(res.acts, 1):
         span = act.end_frame - act.start_frame
         for frac, what in ((0.25, "first quarter"), (0.5, "middle"), (0.75, "last quarter")):
@@ -115,7 +115,7 @@ def wanted_indices(spots: list[Spot]) -> tuple[list[int], list[int]]:
 
 
 def _grey(rgb: np.ndarray) -> np.ndarray:
-    """160×120 grey, zero mean, unit norm."""
+    """160×120 gray, zero mean, unit norm."""
     g = rgb.astype(np.float32) @ np.array([0.299, 0.587, 0.114], np.float32)
     g = g.reshape(g.shape[0] // 2, 2, g.shape[1] // 2, 2).mean(axis=(1, 3))
     g -= g.mean()

@@ -113,7 +113,7 @@ def problems(catalog: dict) -> dict[str, ItemProblems]:
     owner: dict[str, list[tuple[str, str]]] = {}                             # md5 → [(identifier, label)]
     for ident, cs in caps.items():
         if ident in found and found[ident].foreign:
-            continue                                                         # a mislabelled item is not evidence
+            continue                                                         # a mislabeled item is not evidence
         for label, cap in cs.items():
             for md5 in cap["md5s"]:
                 owner.setdefault(md5, []).append((ident, label))

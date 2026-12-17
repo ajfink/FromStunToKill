@@ -4,12 +4,12 @@ Ports v38 ``extract_video_descriptors.py`` + ``measure_dvd_alignment.py``; the v
 (``build_alignment_review_assets.py`` → ``dvd_alignment_review.py`` → ``record_dvd_alignment_review.py``)
 becomes a fallback. Owner decision 2026-11-21: automate DVD picture alignment as far as possible.
 
-* Descriptors: both videos are decoded **sequentially** to 48×36 grey (area scaling), with no
+* Descriptors: both videos are decoded **sequentially** to 48×36 gray (area scaling), with no
   seek, no ``setpts``/``fps`` filter and no explicit ``-fps_mode``. This is v38's validated
   extraction; those options changed E05's descriptor count. Both grids must be 30000/1001.
   Descriptors of an unchanged source (size, mtime, head+tail hash) are reused.
 * Alignment: ``fstk.media.alignment.measure``. A forward Viterbi path (with an unmatched state
-  for LD-only material) is modelled as acts. Each act is a continuous offset curve that follows
+  for LD-only material) is modeled as acts. Each act is a continuous offset curve that follows
   the transfers' speed difference and wander. Every textured frame is checked against the
   curves, and a reverse (DVD→LD) path must land on them.
 * Decision: ``AUTO-ACCEPTED`` commits at once. ``NEEDS-REVIEW`` holds the values for the

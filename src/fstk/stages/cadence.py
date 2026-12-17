@@ -7,7 +7,7 @@ macOS chain (``generate_cadence_evidence`` + ``build_map_vpy``) with one path:
 2. evaluate every frame (vspipe → FFmpeg null); the decoded count must equal
    ``stack.frames − audio.pad_frames`` and both processes must exit cleanly;
 3. parse the TFM log, requiring exactly that many contiguous rows (fail closed);
-4. analyse cadence (``fstk.media.cadence``) and build the repair map
+4. analyze cadence (``fstk.media.cadence``) and build the repair map
    (``fstk.media.cadence_map``, v38 build_map.ps1 rules);
 5. write the report and di-map as evidence.
 6. **accept automatically** when the measurements look like every episode v38 completed
@@ -61,7 +61,7 @@ def cadence_issues_plain(analysis: dict) -> list[str]:
         out.append(f"the film pattern is steady in only {analysis['period5_agreement_pct']:.0f}% of the episode "
                    f"(finished episodes: {AUTO_ACCEPT['min_period5_pct']:.0f}% or more)")
     if int(analysis["unmatched_count"]) > AUTO_ACCEPT["max_unmatched"]:
-        out.append(f"{analysis['unmatched_count']} frame(s) have fields that match no neighbour")
+        out.append(f"{analysis['unmatched_count']} frame(s) have fields that match no neighbor")
     if float(analysis["repair_frame_pct"]) > AUTO_ACCEPT["max_repair_pct"]:
         out.append(f"{analysis['repair_frame_pct']:.1f}% of frames would be repaired "
                    f"(finished episodes: up to {AUTO_ACCEPT['max_repair_pct']:.0f}%)")

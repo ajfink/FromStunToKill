@@ -276,3 +276,36 @@ def test_a_download_not_yet_started_is_estimated_from_its_bytes_at_the_usual_spe
                     "bytes_total": 20_000 * MB, "phase": "move"})
     t.on_event({"kind": "step-passed", "step": "dl"})
     assert Timings(tmp_path / "t.json").rates[ARCHIVE] == [50 * MB, 80 * MB]
+
+
+def test_without_timing_names_the_steps_that_keep_the_run_estimate_unknown(tmp_path):
+    clk = Clock()
+    tm = Timings(tmp_path / "t.json")
+    tm.record("encode-final", 1000)                          # only encode has run on this machine before
+    t = ProgressTracker(plan(), timings=tm, clock=clk)
+    t.on_event({"kind": "step-start", "step": "b"})
+    t.on_event({"kind": "progress", "step": "b", "fraction": 0.25})
+    clk.t += 100
+    assert t.step_eta("b") == pytest.approx(300)             # the running step has its own estimate
+    assert t.snapshot().overall_eta is None
+    assert t.without_timing() == ["a", "d"]                  # b has its rate; c has history
+
+
+@pytest.mark.gui
+def test_the_run_line_gives_the_running_steps_time_and_names_what_has_no_timing(tmp_path, qtbot):
+    """Owner 2026-12-17: the line under the headline said "time left: not known yet" while the running step's
+    row showed "≈6m 58s left"."""
+    from fstk.ui.progress_panel import ProgressPanel
+
+    clk = Clock()
+    t = ProgressTracker(plan(), timings=Timings(tmp_path / "t.json"), clock=clk)
+    panel = ProgressPanel()
+    qtbot.addWidget(panel)
+    panel.set_tracker(t)
+    t.on_event({"kind": "step-start", "step": "b"})
+    t.on_event({"kind": "progress", "step": "b", "fraction": 0.25})
+    clk.t += 100
+    panel.refresh()
+    line = panel.detail.text()
+    assert "not known yet (needs timings" not in line
+    assert "about 5m 00s left" in line and "whole run: not known yet" in line and "never timed" in line

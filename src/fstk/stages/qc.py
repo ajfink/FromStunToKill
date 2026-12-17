@@ -1,6 +1,6 @@
 """``qc-report``: delivery QC of the final file, then a human delivery review.
 
-Ported behaviour of v38 ``qc_report.py``. The stage always writes
+Ported behavior of v38 ``qc_report.py``. The stage always writes
 the full evidence (``reports/qc-<run>.json`` and ``.md``), then *fails* unless every hard gate
 passed and nothing required was left unverified — so a delivery approval can never be recorded
 against a failing report. The structured JSON feeds the delivery review window
@@ -136,7 +136,7 @@ class QcReport(Stage):
     @staticmethod
     def _dark_programme(ctx, ff, deliverable: Path, blips: list[dict]) -> tuple[list[dict], list[dict]]:
         """Split the single black frames into pictures missing from every capture (black between ordinary pictures)
-        and dark programme frames (in a dark scene, the neighbours nearly as dark), from the delivered luma. When the frames cannot be read, all stay flagged."""
+        and dark program frames (in a dark scene, the neighbors nearly as dark), from the delivered luma. When the frames cannot be read, all stay flagged."""
         from fstk.qc.gates import split_dark_programme
 
         try:
@@ -181,9 +181,9 @@ class QcReport(Stage):
             measured["dark_programme_frames"] = [h["frame"] for h in dark]
             review += black_review_intervals(blips)
             detail = (f"blackdetect events={len(scan.events)}; single black frames={len(blips)}"
-                      + (f"; {len(ending)} more in the last {END_GRACE_S:.0f} s (end of the programme, not counted: "
+                      + (f"; {len(ending)} more in the last {END_GRACE_S:.0f} s (end of the program, not counted: "
                          f"frame{'s' if len(ending) > 1 else ''} {[h['frame'] for h in ending]})" if ending else "")
-                      + (f"; {len(dark)} dark programme frame(s) not counted (in a dark scene, the neighbours nearly as "
+                      + (f"; {len(dark)} dark program frame(s) not counted (in a dark scene, the neighbors nearly as "
                          f"dark): "
                          f"{[h['frame'] for h in dark[:20]]}" if dark else ""))
             if scan.errors:

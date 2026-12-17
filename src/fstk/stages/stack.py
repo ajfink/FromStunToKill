@@ -1,7 +1,7 @@
 """Weighted-stack stages (Orc).
 
 ``stack-reference``
-    Ported behaviour of v38 ``select_stack_reference.py`` + ``record_orc_reference_measurements``:
+    Ported behavior of v38 ``select_stack_reference.py`` + ``record_orc_reference_measurements``:
     build a scratch project in a deterministic provisional order, run Orc's *refresh* (never
     ``--process``), map Orc's ``suggestedReference`` to a capture label, and repeat with that
     capture first until the recommendation is stable (≤ 3 passes). Orc's own recommendation is
@@ -10,7 +10,7 @@
     A previously recorded reference that Orc disagrees with stops the stage unless ``reselect``.
 
 ``stack-render``
-    Ported behaviour of v38 ``render_stack.py``: render the refreshed project, then validate
+    Ported behavior of v38 ``render_stack.py``: render the refreshed project, then validate
     the *artifact*: one ``Loaded`` line per capture, StackerStage multi-input evidence, zero
     unrecoverable samples, Orc's written-frame count == measured ``stack.frames`` == an
     independent FFprobe decode count. No human review (owner decision 2026-11-21; v38 had a
@@ -272,7 +272,7 @@ class StackReference(Stage):
                 break
             first = decision["suggested_label"]
         if final_project_text is None or decision is None:
-            raise ArtifactError(f"Orc's recommendation did not stabilise within {MAX_REFERENCE_PASSES} "
+            raise ArtifactError(f"Orc's recommendation did not stabilize within {MAX_REFERENCE_PASSES} "
                                 f"refreshes: {[p['decision']['suggested_label'] for p in passes]}")
         if recorded and recorded != decision["suggested_label"] and not plan.params.get("reselect"):
             raise ArtifactError(f"recorded reference {recorded!r} disagrees with Orc's stable "
@@ -438,7 +438,7 @@ class StackRender(Stage):
                 reuse = False
         if reuse:
             # A master whose frame count is not the episode's is the file of a render that was stopped before
-            # renders went through a temporary file (Flex S02E07 2026-11-30: cancelled at close, 7,685 of 83,132
+            # renders went through a temporary file (Flex S02E07 2026-11-30: canceled at close, 7,685 of 83,132
             # frames, and every later run failed on it). A complete one is reused; anything else is moved aside
             # (kept, never deleted) and rendered again.
             whole = {int(m.require("stack.frames"))}

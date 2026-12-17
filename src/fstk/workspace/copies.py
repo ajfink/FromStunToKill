@@ -42,20 +42,21 @@ BASELINE = ((1, 1.00), (3, 0.69), (4, 0.65), (5, 0.61), (12, 0.61))
 RANKING_SCHEMA = "fstk-copy-ranking-v1"
 
 
-def tooltip() -> str:
-    """The text shown with every copies setting (the global default and each episode's)."""
+def tooltip(note: str = "") -> str:
+    """The text shown with every captures setting (the global default and each episode's); ``note`` ends it."""
     rows = "\n".join(f"  {'Best ' + str(n) if n < MAX_COPIES else 'All (up to 12)':<16}{r:.2f}"
                      + ("  (no stacking)" if n == 1 else "") for n, r in BASELINE)
-    return ("How many copies (captures) of each episode to download and stack.\n\n"
-            "Every copy's small sidecar file (about 45 MB) is downloaded first. The copies are ranked from what it "
-            "records (signal-to-noise, dropouts, missing fields), and only the best ones are downloaded "
-            f"(about {GB_PER_COPY} GB each). If an episode has fewer copies, all of them are used.\n\n"
-            "Stacked noise against the best single copy (median of 36 DS9 episodes):\n"
+    return ("How many captures of each episode to download and stack.\n\n"
+            "Each capture's small sidecar file (about 45 MB) is downloaded first. The captures are ranked from what "
+            "it records (signal-to-noise, dropouts, missing fields), and only the best are downloaded "
+            f"(about {GB_PER_COPY} GB each). An episode with fewer captures uses all of them.\n\n"
+            "Stacked noise against the best single capture (median of 36 DS9 episodes):\n"
             f"{rows}\n\n"
-            "Beyond about 5 the extra copies are mostly from noisier players and change almost nothing; you can "
-            "still choose more. With 1 copy nothing fills its dropouts.\n\n"
-            "Each episode takes this number when its download starts. You can raise an episode's number later "
-            "(more copies are downloaded and the stack is made again), but not lower it.")
+            "Beyond about 5, the extra captures come mostly from noisier players and change almost nothing. With 1 "
+            "capture, nothing fills its dropouts.\n\n"
+            "An episode takes this number when its download starts. You can raise it later (the extra captures are "
+            "downloaded and the stack is made again), but not lower it."
+            + (f"\n\n{note}" if note else ""))
 
 
 # ---------------------------------------------------------------------------------------------- the sidecar
@@ -268,12 +269,12 @@ def report_row(manifest, ranking: Mapping[str, Any] | None) -> dict[str, str]:
     count = episode_count(manifest)
     item = len((ranking or {}).get("copies") or []) or None
     how = (f"best {n} of {item} by sidecar ranking" if ranking and item and n < item
-           else ("every copy of the item" if count is None or not item or n >= item else f"{n} copies"))
-    detail = f"{n} {'copy' if n == 1 else 'copies'} ({', '.join(labels) or 'none'}): {how}"
+           else ("every capture of the item" if count is None or not item or n >= item else f"{n} captures"))
+    detail = f"{n} {'capture' if n == 1 else 'captures'} ({', '.join(labels) or 'none'}): {how}"
     noise = (ranking or {}).get("predicted_noise")
     if noise is not None and n > 1:
-        detail += f"; predicted stack noise {noise:.2f} of the best copy alone"
+        detail += f"; predicted stack noise {noise:.2f} of the best capture alone"
     if n == 1:
-        detail = ("Warning: 1 copy, no stacking: its dropouts are not filled and its noise is not averaged. "
+        detail = ("Warning: 1 capture, no stacking: its dropouts are not filled and its noise is not averaged. "
                   + detail)
-    return {"area": "Source chain", "check": "copies stacked", "status": "NOTE", "detail": detail}
+    return {"area": "Source chain", "check": "captures stacked", "status": "NOTE", "detail": detail}

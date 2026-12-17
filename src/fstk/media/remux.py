@@ -1,6 +1,6 @@
 """Stream-copy remux recipe and container gates (pure).
 
-From v38 ``remux_padfixed_mac.py`` (unchanged behaviour):
+From v38 ``remux_padfixed_mac.py`` (unchanged behavior):
 * stream copy only — audio corrections rebuild their own file and remux; x265 is never re-run;
 * LD stereo is always present, first, and the default track; DVD 5.1 and SRT are optional,
   non-default, and come from their own retimed files;

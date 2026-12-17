@@ -1,12 +1,12 @@
 """A/V origin convention and cross-method agreement (owner decision 2026-11-21, finding 0001).
 
 Convention
-    Windowed correlations are referenced at the **window centre**. A start-referenced pair
+    Windowed correlations are referenced at the **window center**. A start-referenced pair
     carries an origin bias of ≈ (rate − 1) × W/2 (+21.6 ms at 864 ppm for W = 50 s); the
     slope is unaffected. ``centre_pairs`` converts start-referenced measurements.
 
 Agreement gate
-    No single method defines the A/V origin. Independent estimates — the centre-referenced
+    No single method defines the A/V origin. Independent estimates — the center-referenced
     rate-fit intercept, the fade-midpoint fit intercept, and (no-DVD) the duration/PAD identity —
     must agree within ``ORIGIN_AGREEMENT_S`` before an origin may be committed. When they do not,
     the result says so and the review clips decide; nothing picks one silently.
@@ -34,10 +34,10 @@ CONVENTION = "window-centre"
 
 def centre_pairs(x_start: np.ndarray, y_start: np.ndarray, *, window_s: float = WINDOW,
                  y_map_slope: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
-    """Convert start-referenced pairs to centre-referenced pairs.
+    """Convert start-referenced pairs to center-referenced pairs.
 
     ``y_map_slope`` is d(y)/d(matched-reference time) — e.g. the picture map's master-per-DVD
-    slope when y is a master-equivalent time. When the exact centre of the matched window can be
+    slope when y is a master-equivalent time. When the exact center of the matched window can be
     mapped directly (preferred), do that instead and pass the result as ``y`` with slope 1.
     """
     x = np.asarray(x_start, dtype=np.float64)

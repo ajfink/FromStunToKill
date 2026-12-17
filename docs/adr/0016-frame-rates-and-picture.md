@@ -5,7 +5,7 @@ Date: 2026-12-10 · Status: accepted (owner, 2026-12-10)
 ## Context
 Every stage assumed NTSC film: a 30000/1001 stack master, inverse-telecined to 24000/1001. The constant appeared in
 about thirty places (descriptors, trim, the audio budget, the encode and QC checks, stream titles). Phase 2 of
-`PLAN-ANY-LASERDISC.md` (project doc) adds PAL discs and programmes shot on video. Owner decisions (2026-12-10):
+`PLAN-ANY-LASERDISC.md` (project doc) adds PAL discs and programs shot on video. Owner decisions (2026-12-10):
 - PAL film keeps its original rate and speed ("Keep the original framerates"): 25p, nothing slowed to 23.976;
 - video-native output defaults to every field a frame (59.94p), with interlaced (29.97i) as the option;
 - the order is: rates from the project, PAL, video-native, multi-side join, several episodes per side,
@@ -30,7 +30,7 @@ about thirty places (descriptors, trim, the audio budget, the encode and QC chec
    frames by arithmetic (``(TRIM_START + i) // PER_MASTER``), so the probe needs no frame tags.
 4. PAL: Orc's project says `video_format: PAL` with the Transform 3D chroma decoder (`transform3d`, NTSC phase
    compensation off); `cadence-evidence` records that there is no 3:2 pulldown (empty repair map, no TFM run; the TFM
-   measurements stay unset because they were not made); colour is signalled BT.470BG; QC reads the delivered raster
+   measurements stay unset because they were not made); color is signaled BT.470BG; QC reads the delivered raster
    from the PAL stack master (Orc's NTSC raster, 768×484, is kept for NTSC).
 5. The DVD route (alignment, DVD-referenced audio, retime, DVD frame borrowing) stays NTSC film only: `video-trim`
    refuses it for anything else, with "choose no DVD".
@@ -39,7 +39,7 @@ about thirty places (descriptors, trim, the audio budget, the encode and QC chec
 
 7. **Who decides the picture** (CP179): a project that is not Star Trek and has no DVD gets a `picture` step after
    `cadence-evidence`. NTSC inside the Star Trek ranges: film, recorded without asking. Otherwise it asks, recommending
-   every field a frame when the steady film pattern covers less than half the programme, else film. PAL: film,
+   every field a frame when the steady film pattern covers less than half the program, else film. PAL: film,
    recorded without asking (nothing measures it); Episode › Picture… changes it. Such a project is not held for the
    cadence review (the picture step asks instead); Star Trek is. The choice file is a `video-trim` input.
 
@@ -60,4 +60,4 @@ about thirty places (descriptors, trim, the audio budget, the encode and QC chec
   per master frame) and on the delivered picture through the encode's chain (`frame_probe`, shared with
   `episode-splits`); `remux` writes them. The chapter in effect at the first delivered frame starts at 0. A joined
   film keeps one chapter per side; the split episodes carry none.
-- PAL colour tags are checked as BT.470BG in the episode report.
+- PAL color tags are checked as BT.470BG in the episode report.

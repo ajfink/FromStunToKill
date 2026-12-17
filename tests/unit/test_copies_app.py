@@ -95,7 +95,7 @@ def test_the_episode_report_says_which_copies_and_warns_for_one():
             return 1
 
     row = copies.report_row(M(["P1"]), {"copies": [{}, {}, {}], "predicted_noise": 1.0})
-    assert row["check"] == "copies stacked" and row["detail"].startswith("Warning: 1 copy, no stacking")
+    assert row["check"] == "captures stacked" and row["detail"].startswith("Warning: 1 capture, no stacking")
     assert "best 1 of 3" in row["detail"]
     row = copies.report_row(M(["P1", "P2", "L1"]), {"copies": [{}] * 5, "predicted_noise": 0.66})
     assert "best 3 of 5" in row["detail"] and "0.66" in row["detail"] and "Warning" not in row["detail"]
@@ -218,19 +218,19 @@ def test_the_download_step_menu_offers_more_copies(svc, qtbot):
                       {"id": "inventory", "stage": "capture-inventory", "params": {}, "after": ["download"]}]}
     t = ProgressTracker(plan)
     panel.set_tracker(t)
-    act = next(a for a in panel.row_menu(0).actions() if a.text() == "Use more copies…")
+    act = next(a for a in panel.row_menu(0).actions() if a.text() == "Use more captures…")
     assert not act.isEnabled()                                 # the window has not said the item has more
     panel.set_more_copies(True)                                # 5 of 6, even while the download runs (2026-12-11)
     t.on_event({"kind": "step-start", "step": "download"})
     panel.refresh()
-    act = next(a for a in panel.row_menu(0).actions() if a.text() == "Use more copies…")
+    act = next(a for a in panel.row_menu(0).actions() if a.text() == "Use more captures…")
     assert act.isEnabled()
     t.load_state({"steps": {"download": {"status": "passed"}, "inventory": {"status": "passed"}}})
     panel.refresh()
-    act = next(a for a in panel.row_menu(1).actions() if a.text() == "Use more copies…")
+    act = next(a for a in panel.row_menu(1).actions() if a.text() == "Use more captures…")
     assert act.isEnabled()
     panel.set_more_copies(False)                               # every copy in use
-    assert not next(a for a in panel.row_menu(1).actions() if a.text() == "Use more copies…").isEnabled()
+    assert not next(a for a in panel.row_menu(1).actions() if a.text() == "Use more captures…").isEnabled()
     fired = []
     panel.more_copies.connect(lambda: fired.append(1))
     act.trigger()

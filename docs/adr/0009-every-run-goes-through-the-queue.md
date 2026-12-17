@@ -12,7 +12,7 @@ from the queue. It stack-rendered for 5 h 54 min beside the queue job. When the 
 started its film-cadence step, which changed the cadence log the queue job's finished cadence step had made. On
 restart the queue job checked its finished steps, found cadence changed and started again from cadence. The
 Progress tab meanwhile showed the newer, dead job (it showed the newest job), the episode list showed the queue
-item's pre-restart 97 %, and "Already running" named the window's own process. S02E07's stack render, cancelled at
+item's pre-restart 97 %, and "Already running" named the window's own process. S02E07's stack render, canceled at
 the same close, had written straight to the master's name; every later run failed on the 7,685-frame file.
 
 ## Decision

@@ -73,7 +73,7 @@ class NameDialog(QDialog):
         intro.setWordWrap(True)
         lay.addWidget(intro)
 
-        self.film_btn, self.series_btn = QRadioButton("A film (or another one-off programme)"), \
+        self.film_btn, self.series_btn = QRadioButton("A film (or another one-off program)"), \
             QRadioButton("An episode of a series")
         self.kind = QButtonGroup(self)
         for i, b in enumerate((self.film_btn, self.series_btn)):

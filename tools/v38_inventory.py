@@ -7,7 +7,7 @@ Usage: python tools/v38_inventory.py <path-to-v38-tree> [--check]
 a file that no longer exists in the reference tree.
 
 Status values:
-  ported   – functionality exists in fstk with tests (behaviour may be improved)
+  ported   – functionality exists in fstk with tests (behavior may be improved)
   partial  – some of the file's responsibilities are ported
   planned  – not started; target module named
   retired  – intentionally not carried over (reason given)

@@ -720,7 +720,7 @@ def build_parser() -> argparse.ArgumentParser:
     ec.add_argument("--parallel", action="store_true",
                     help="create it even though another device is actively working on it")
     named = ec.add_argument_group("naming a --local folder whose file names do not say what it is (ADR 0015)")
-    named.add_argument("--film", metavar="TITLE", help="it is a film (or another one-off programme) with this title")
+    named.add_argument("--film", metavar="TITLE", help="it is a film (or another one-off program) with this title")
     named.add_argument("--year", type=int, help="the film's year")
     named.add_argument("--series", metavar="CODE", help="it is an episode of this series (2-8 letters/digits)")
     named.add_argument("--series-name", help='the series as written in file names, e.g. "Twin Peaks"')
@@ -795,7 +795,7 @@ def build_parser() -> argparse.ArgumentParser:
     kb.add_argument("--no-orc", action="store_true", help="do not download the Decode-Orc installer")
     kb.add_argument("--profile")
     kb.set_defaults(func=cmd_kit_build)
-    op = sub.add_parser("openings", help="DVD opening packs (programme start without the DVD)")
+    op = sub.add_parser("openings", help="DVD opening packs (program start without the DVD)")
     ops = op.add_subparsers(dest="sub", required=True)
     oe = ops.add_parser("export", help="make an opening pack from a DVD rip")
     oe.add_argument("episode")

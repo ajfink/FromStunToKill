@@ -135,10 +135,10 @@ def rows(summaries: Mapping[str, Any], *, labels: list[str], corrected: bool | N
 
     detail = "; ".join(snr(s) for s in have)
     if len(labels) == 1:
-        detail += ". One copy: this is the master's signal-to-noise (Orc decodes it, no noise reduction)"
+        detail += ". One capture: this is the master's signal-to-noise (Orc decodes it, no noise reduction)"
     elif stack_gain_db is not None:
         best = max((s["white_snr_db"]["median"] for s in have if s.get("white_snr_db")), default=None)
-        detail += f". Orc estimates the stack {stack_gain_db:.1f} dB cleaner than the best copy alone"
+        detail += f". Orc estimates the stack {stack_gain_db:.1f} dB cleaner than the best capture alone"
         if best is not None:
             detail += f" (about {best + stack_gain_db:.1f} dB white)"
     out.append({"area": "Source chain", "check": "capture signal-to-noise (ld-decode, VITS lines)", "status": "NOTE",
@@ -159,11 +159,11 @@ def rows(summaries: Mapping[str, Any], *, labels: list[str], corrected: bool | N
         else:
             status, how = "NOTE", "whether they were corrected is not recorded"
     else:
-        what = f"{in_pic:,} in the picture across the copies ({per}; {total:,} in all)"
+        what = f"{in_pic:,} in the picture across the captures ({per}; {total:,} in all)"
         status = "PASS"
-        how = "filled from the other copies by the stack"
-        how += ("; the few pixels no copy had clean were corrected by Orc's Dropout Correction" if corrected else
-                "; pixels no copy had clean are left (Dropout Correction for stacks is off in Settings › General)"
+        how = "filled from the other captures by the stack"
+        how += ("; the few pixels no capture had clean were corrected by Orc's Dropout Correction" if corrected else
+                "; pixels no capture had clean are left (Dropout Correction for stacks is off in Settings › General)"
                 if corrected is False else "")
     out.append({"area": "Dropouts", "check": "RF dropouts (ld-decode's flags)", "status": status,
                 "detail": f"{what}: {how}"})

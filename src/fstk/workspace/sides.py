@@ -10,7 +10,7 @@ from fstk.core.identity import FILM, EpisodeId
 
 
 def side_info(manifest) -> dict | None:
-    """``{"side", "sides", "programme", "title", "year"}`` for one side of a film on several sides, else None."""
+    """``{"side", "sides", "program", "title", "year"}`` for one side of a film on several sides, else None."""
     ident = (manifest.doc.get("sources") or {}).get("identity") or {}
     try:
         side, sides = int(ident.get("side") or 0), int(ident.get("sides") or 0)

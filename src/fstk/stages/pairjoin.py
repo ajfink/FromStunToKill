@@ -185,7 +185,7 @@ def concat_list(paths: list[Path], lengths: list[float] | None = None) -> str:
 
 #: delivered codecs whose encoder primes the stream (it starts before zero): such a track is not stream copied
 #: across the join (the second part's priming would overlap the first part's end) but made again for the whole
-#: joined programme from the lossless track it was made from, with the same settings
+#: joined program from the lossless track it was made from, with the same settings
 PRIMED_CODECS = {"aac", "mp3", "opus", "vorbis"}
 
 
@@ -227,7 +227,7 @@ class _Join(Stage):
 
     def _members(self, ctx) -> dict:
         """``{"parts": [(EpisodeId, Manifest)], "names": [chapter titles], "stem": file stem, "report": report name,
-        "title": programme title}``; the current project is one of them."""
+        "title": program title}``; the current project is one of them."""
         raise NotImplementedError
 
     def plan(self, ctx, params):

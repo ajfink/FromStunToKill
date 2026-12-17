@@ -132,7 +132,7 @@ def run_smoke(spec: SmokeSpec) -> dict:
             st = state["steps"][key]
             if st["status"] == "awaiting-review":
                 # Smoke only exercises the machinery: record an approval for exactly the evidence the
-                # stage produced, clearly labelled as automatic (never a human review), then resume.
+                # stage produced, clearly labeled as automatic (never a human review), then resume.
                 from fstk.stages.base import get_stage
                 review = get_stage(stage).review
                 evidence = [Path(fp["path"]) for fp in st.get("outputs", [])]

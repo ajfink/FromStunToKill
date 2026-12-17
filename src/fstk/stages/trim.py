@@ -1,13 +1,13 @@
 """``video-trim``: head/tail trims, ``video.delta_s``, output frame count and the encode script.
 
-Both routes. With a DVD, the head is the alignment's programme origin. Without one, it is the fade-up
+Both routes. With a DVD, the head is the alignment's program origin. Without one, it is the fade-up
 after the LD front matter that ``media.trim.no_dvd_programme_start`` finds from the first two
 minutes of the master (prior from 12 v38 episodes). Steps:
 
 1. Write the IVTC script untrimmed, in probe mode (``cadence_map.ivtc_vpy_script``):
    every source frame is tagged with its index before TFM/TDecimate. Evaluating it
    (``vspipe --info``) records the exact master frame of the head and tail output frames.
-2. Decide the trims (``fstk.media.trim.decide``) from the accepted DVD alignment (programme
+2. Decide the trims (``fstk.media.trim.decide``) from the accepted DVD alignment (program
    origin, LD-only tail) and the master descriptors (black around the fade-up).
 3. Write the final encode script with those trims and the expected frame count, and confirm with
    ``vspipe --info`` that it delivers exactly that many 24000/1001 frames.
@@ -30,7 +30,7 @@ from fstk.media.trim import decide, no_dvd_programme_start, tail_ld_only_start
 
 from .base import ArtifactExists, Custom, Stage, StepOutput, StepPlan, ValueSet, register
 
-PACK_SEARCH_S = 240.0         # no DVD, opening pack: where on the LD the programme may start
+PACK_SEARCH_S = 240.0         # no DVD, opening pack: where on the LD the program may start
 HEAD_PROBE_MARGIN = 600       # output frames beyond the expected head trim point
 TAIL_PROBE = 3000             # output frames probed at the tail
 
@@ -55,7 +55,7 @@ def _route(ctx, manifest):
 
 
 def automatic_start(ctx, master: Path) -> tuple[int, np.ndarray, list[str]]:
-    """Star Trek without a DVD: (programme start master frame, flat mask of the head read, notes), from the DVD
+    """Star Trek without a DVD: (program start master frame, flat mask of the head read, notes), from the DVD
     opening pack when one is packaged for the episode, else the fade-up rule. GateError when neither finds it."""
     from fstk.media import opening_pack as packs
 
@@ -72,11 +72,11 @@ def automatic_start(ctx, master: Path) -> tuple[int, np.ndarray, list[str]]:
     flat = al.flat_rows(head, al.DEFAULTS["flat_std"])
     pack_note: list[str] = []
     if pack is not None:
-        # the DVD's opening pictures from the packaged pack: the programme start is identified, not estimated
+        # the DVD's opening pictures from the packaged pack: the program start is identified, not estimated
         op = packs.find_start(head, pack, search_s=PACK_SEARCH_S)
         if op.get("found"):
             return int(op["master_frame"]), flat, [
-                f"programme start from the DVD opening pack {pack.meta['series']} {pack.meta['code']}: LD frame "
+                f"program start from the DVD opening pack {pack.meta['series']} {pack.meta['code']}: LD frame "
                 f"{op['master_frame']} matches DVD frame {op['dvd_frame']} (NCC {op['ncc']}, next best "
                 f"{op['runner_up_ncc']})"]
         best = max(op.get("tried") or [{}], key=lambda t: t.get("ncc", -1))
@@ -86,18 +86,18 @@ def automatic_start(ctx, master: Path) -> tuple[int, np.ndarray, list[str]]:
     try:
         start, notes = no_dvd_programme_start(flat[:int(120 * al.FPS)])
     except ValueError as exc:
-        raise GateError(f"no-DVD programme start: {exc}") from None
+        raise GateError(f"no-DVD program start: {exc}") from None
     return start, flat, [*pack_note, *notes]
 
 
 def _start_chosen(ctx, manifest):
-    """Not Star Trek and no DVD: the person chose where the programme starts (programme-start)."""
+    """Not Star Trek and no DVD: the person chose where the program starts (programme-start)."""
     from fstk.stages.programme_start import CHOICE_FILE, needs_choice
 
     if not needs_choice(ctx.episode, manifest):
         return True, "start found by the route's own rule"
     ok = manifest.is_set("video.programme_start") and (ctx.root("reports") / CHOICE_FILE).is_file()
-    return ok, "programme start chosen" if ok else "choose where the programme starts first (programme-start)"
+    return ok, "program start chosen" if ok else "choose where the program starts first (programme-start)"
 
 
 def _end_chosen(ctx, manifest):
@@ -149,10 +149,10 @@ def side_change_end(flat: np.ndarray) -> int | None:
 class VideoTrim(Stage):
     id = "video-trim"
     title = "Trims, DELTA and the encode script"
-    description = ("Exact IVTC frame map (tagged probe); head at the programme's fade-up (DVD origin, or the "
+    description = ("Exact IVTC frame map (tagged probe); head at the program's fade-up (DVD origin, or the "
                    "v38-prior fade-up without a DVD); tail only if the LD has picture the DVD lacks; writes "
                    "the verified encode script.")
-    requires = (Custom("route", _route), Custom("programme start", _start_chosen), Custom("picture", _picture_chosen),
+    requires = (Custom("route", _route), Custom("program start", _start_chosen), Custom("picture", _picture_chosen),
                 Custom("side end", _end_chosen), ValueSet("audio.pad_frames"),
                 ValueSet("stack.frames"),
                 ValueSet("video.repair_frames"), ValueSet("video.field_order"), ArtifactExists("stack_master"),
@@ -232,7 +232,7 @@ class VideoTrim(Stage):
                               "rates": {"system": rates.system, "picture": rates.picture}})
 
     def _origin(self, ctx, d, m) -> tuple[int, np.ndarray, int | None, list[str]]:
-        """(programme start master frame, flat mask, LD-only tail start, notes) for the episode's route."""
+        """(program start master frame, flat mask, LD-only tail start, notes) for the episode's route."""
         from fstk.media.rates import rates_for
 
         r = rates_for(**(d.get("rates") or {}))
@@ -263,7 +263,7 @@ class VideoTrim(Stage):
                                                                   "reading the master", frames=want,
                                                                   rate=r.master_fps))
             flat = al.flat_rows(head, al.DEFAULTS["flat_std"])
-            notes = [f"programme start chosen by {chosen.get('by') or 'the person'}: {describe(chosen)}"]
+            notes = [f"program start chosen by {chosen.get('by') or 'the person'}: {describe(chosen)}"]
             start = int(chosen["master_frame"])
             if chosen.get("start") == "auto":
                 start = side_change_start(flat, d["pad"])
@@ -280,7 +280,7 @@ class VideoTrim(Stage):
         try:
             start, flat, notes = automatic_start(ctx, Path(d["master"]))
         except GateError as exc:
-            raise GateError(f"{exc}: choose where the programme starts (Episode › Programme start…)") from None
+            raise GateError(f"{exc}: choose where the program starts (Episode › Program start…)") from None
         return start, flat, None, notes
 
     def run(self, ctx, plan):

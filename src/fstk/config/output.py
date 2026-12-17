@@ -3,7 +3,7 @@
 Owner decisions (2026-11-23):
 * six video encoders, all software: x265 10/12-bit, x264 10/8-bit, SVT-AV1 10-bit, FFV1 (lossless);
   hardware encoders and the older codecs are left out (quality first; CPU time is irrelevant);
-* ``-tune grain`` is permanent whenever x265 is used; colour range is always limited (LaserDisc);
+* ``-tune grain`` is permanent whenever x265 is used; color range is always limited (LaserDisc);
 * every encode is one fresh pass from the lossless master, so a settings change re-runs only
   encode → remux → QC;
 * audio: the LD stereo track (FLAC by default) is first and default; the retimed DVD 5.1 follows when
@@ -156,7 +156,7 @@ def override_lines(info: dict[str, Any]) -> list[str]:
     return lines
 
 
-#: x265/x264 option keys the free-text "extra" field may never set (colour signalling, tune, profile).
+#: x265/x264 option keys the free-text "extra" field may never set (color signaling, tune, profile).
 LOCKED_EXTRA_KEYS = ("colorprim", "transfer", "colormatrix", "range", "tune", "profile", "output-depth",
                      "film-grain", "input-depth", "pass", "stats")
 

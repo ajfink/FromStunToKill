@@ -41,7 +41,7 @@ from fstk.core.timeutil import utc_now_iso
 from fstk.core.tls import ssl_context
 
 ARCHIVE_HOSTS = ("archive.org", "www.archive.org")
-IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")  # leading alnum: rejects ".." (v38 relied on .NET Uri normalisation)
+IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")  # leading alnum: rejects ".." (v38 relied on .NET Uri normalization)
 SELECT_RE = re.compile(r"\.tbc(?:\.json)?$|\.efm(?:\.7z)?$", re.IGNORECASE)
 CHUNK = 4 * 1024 * 1024
 MANIFEST_FIELDS = ("Name", "Bytes", "MD5", "ArchiveId", "Status")
@@ -270,7 +270,7 @@ class ArchiveClient:
                     if checking:
                         checking(f.name, read, f.size)
                     if cancel is not None and cancel.is_set():
-                        raise ToolError(f"download cancelled; partial data retained for resume: {path}")
+                        raise ToolError(f"download canceled; partial data retained for resume: {path}")
         if have == f.size:
             got = digest.hexdigest()
             if got != f.md5:
@@ -283,7 +283,7 @@ class ArchiveClient:
         speed = _SlowSpeedMonitor(self.monotonic)
         while have < f.size:
             if cancel is not None and cancel.is_set():
-                raise ToolError(f"download cancelled; partial data retained for resume: {path}")
+                raise ToolError(f"download canceled; partial data retained for resume: {path}")
             headers = {"User-Agent": "fstk"}
             if have:
                 headers["Range"] = f"bytes={have}-"
@@ -299,7 +299,7 @@ class ArchiveClient:
                     with path.open("ab") as out:
                         while True:
                             if cancel is not None and cancel.is_set():
-                                raise ToolError(f"download cancelled; partial data retained for resume: {path}")
+                                raise ToolError(f"download canceled; partial data retained for resume: {path}")
                             read_started = self.monotonic()
                             block = resp.read(CHUNK)
                             read_elapsed = self.monotonic() - read_started

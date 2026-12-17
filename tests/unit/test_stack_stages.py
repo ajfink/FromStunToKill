@@ -236,7 +236,7 @@ def test_set_frame_map_replaces_or_adds_the_ranges():
 def test_unstable_recommendation_fails_without_writing(env):
     prof, ws, _ = env
     state = run(env, [REF], "ref2", orc=FakeOrc(flip_flop=True))
-    assert state["steps"]["ref"]["status"] == "failed" and "did not stabilise" in state["steps"]["ref"]["issues"][0]
+    assert state["steps"]["ref"]["status"] == "failed" and "did not stabilize" in state["steps"]["ref"]["issues"][0]
     assert not ws.store.load().is_set("stack.reference")
 
 
@@ -552,7 +552,7 @@ def test_a_render_project_for_another_project_is_refused(env):
 def test_a_master_an_earlier_run_already_migrated_is_recognised_not_migrated_twice(env):
     """PC-B 2026-11-24 14:23 (S02E02): CP53 removed the 83 PADs at 13:46 but left the render project listing them;
     CP55 then tried to remove them again and stopped ("not blank packets"). Nothing was touched, rightly; now the
-    finished migration is recognised and the render project brought up to date."""
+    finished migration is recognized and the render project brought up to date."""
     from fstk.stages.stack import StackRender
 
     prof, pads, master = _pc_a_cp53_state(env)

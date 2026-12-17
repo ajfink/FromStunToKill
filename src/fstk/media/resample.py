@@ -1,7 +1,7 @@
 """Exact-ratio LD audio rate correction and sample-accurate sync in one streaming pass.
 
 Replaces v38's ``aresample=88200 → asetrate=round(2×rate) → aresample=44100`` chain. FFmpeg's
-``asetrate`` only takes whole hertz, so v38 quantised the measured rate to 0.5 Hz: up to
+``asetrate`` only takes whole hertz, so v38 quantized the measured rate to 0.5 Hz: up to
 ±0.25 Hz ≈ 5.7 ppm, about 16 ms over a 46-minute episode. The owner asked for the best automatic
 solution (2026-11-21), so this uses libsoxr (python-soxr, "VHQ") at the exact float ratio.
 
@@ -12,7 +12,7 @@ One pass reads the native EFM WAV and resamples it from ``rate_hz`` to 44.1 kHz.
   silence before the WAV's first sample if the origin is negative and after its end.
 
 Both are 24-bit FLAC. Resampling produces more than 16 bits of precision, so the result is
-quantised to 24 bits with deterministic TPDF dither (same input → same bytes → same hashes),
+quantized to 24 bits with deterministic TPDF dither (same input → same bytes → same hashes),
 rather than truncated back to 16.
 """
 from __future__ import annotations

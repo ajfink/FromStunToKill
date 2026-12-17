@@ -574,8 +574,8 @@ class Services:
         if copies.in_use(m) or self._copies_on_disk(m):
             return None
         n = copies.profile_default(self.app_prefs())
-        with ws.store.transaction(by=actor, reason=f"intake started: {n} copies (the app's default now)") as mm:
-            mm.set("mode.copies", n, by=actor, note="taken from the app's copies setting when intake started")
+        with ws.store.transaction(by=actor, reason=f"intake started: {n} captures (the app's default now)") as mm:
+            mm.set("mode.copies", n, by=actor, note="taken from the app's captures setting when intake started")
         return n
 
     def copies_status(self, episode: str | EpisodeId) -> dict[str, Any]:
@@ -611,14 +611,14 @@ class Services:
             raise FstkError(str(exc)) from None
         st = self.copies_status(episode)
         if n < st["minimum"]:
-            raise FstkError(f"{episode} already has {st['minimum']} copies downloaded or in use; the count can only "
+            raise FstkError(f"{episode} already has {st['minimum']} captures downloaded or in use; the count can only "
                             f"be raised (to {st['minimum']}-{copies.MAX_COPIES})")
         if st["count"] == n:
             return False
         ws = self.workspace(episode)
-        with ws.store.transaction(by=actor, reason=f"copies: {n}") as mm:
+        with ws.store.transaction(by=actor, reason=f"captures: {n}") as mm:
             mm.set("mode.copies", n, by=actor,
-                   note="raised: more copies are downloaded and stacked" if st["started"] else "chosen before download")
+                   note="raised: more captures are downloaded and stacked" if st["started"] else "chosen before download")
         return True
 
     def write_delivery_plan(self, episode: str | EpisodeId) -> Path:
@@ -639,7 +639,7 @@ class Services:
         return path
 
     def programme_start_needed(self, episode: str | EpisodeId) -> bool:
-        """The person can choose where this project's programme starts (no DVD; for Star Trek it is asked only when
+        """The person can choose where this project's program starts (no DVD; for Star Trek it is asked only when
         the opening pack and the fade-up rule find no start)."""
         from fstk.stages.programme_start import offers_choice
 
@@ -654,7 +654,7 @@ class Services:
         return needs_choice(ws.episode, ws.store.load())
 
     def programme_start_view(self, episode: str | EpisodeId) -> dict[str, Any]:
-        """What the "Where does the programme start?" window shows: the thumbnails (``[{second, master_frame,
+        """What the "Where does the program start?" window shows: the thumbnails (``[{second, master_frame,
         path}]``, empty until the step has made them) and the choice on record (or None)."""
         from fstk.stages.programme_start import INDEX, THUMB_DIR
 
@@ -672,7 +672,7 @@ class Services:
                 "later_side": starts_at_a_side_change(m)}
 
     def write_programme_start_plan(self, episode: str | EpisodeId, start: str | int | None) -> Path:
-        """The delivery plan with the person's programme start on its ``programme-start`` step: it records the choice
+        """The delivery plan with the person's program start on its ``programme-start`` step: it records the choice
         and carries on with the delivery (finished steps of earlier delivery jobs are kept). ``start`` None: no
         choice, the step runs as planned (makes the thumbnails, or for Star Trek finds the start by its own rule),
         so the person is never shown an empty window."""
@@ -687,7 +687,7 @@ class Services:
         plan = delivery_plan(ws.store.load(), dropouts_every_episode=self.dropouts_every_episode())
         steps = [s for s in plan["steps"] if s["stage"] == "programme-start"]
         if not steps:
-            raise FstkError(f"{ws.episode}: its programme start is not chosen by hand (Star Trek, or a DVD finds it)")
+            raise FstkError(f"{ws.episode}: its program start is not chosen by hand (Star Trek, or a DVD finds it)")
         from fstk.core.timeutil import utc_now_iso
 
         steps[0]["params"] = {} if start is None else {"start": start, "chosen_utc": utc_now_iso()}
@@ -1626,7 +1626,7 @@ class Services:
         """Plan for an A/V-check rerun: av-correction → rebuild the LD audio (``dvd-ld-audio`` for DVD
         episodes, ``dvd-free-audio`` otherwise) → remux → QC.
 
-        ``verdicts``: ``[{"t_s": chunk centre, "verdict": "ok"|"early"|"late"}]`` from the delivery
+        ``verdicts``: ``[{"t_s": chunk center, "verdict": "ok"|"early"|"late"}]`` from the delivery
         review. The rebuilt deliverable is a new version; nothing is overwritten.
         """
         from fstk.core.fsio import atomic_write_json
@@ -1965,7 +1965,7 @@ class Services:
         if not isinstance(merged["developer_mode"], bool):
             raise FstkError("developer mode is on or off")
         if type(merged["copies_default"]) is not int or not (1 <= merged["copies_default"] <= 12):
-            raise FstkError("the copies setting must be a whole number from 1 to 12")
+            raise FstkError("the captures setting must be a whole number from 1 to 12")
         self.profile.ui = {k: merged[k] for k in self.APP_PREFS}
         self.profile.save()
         apply_app_prefs(self.profile)

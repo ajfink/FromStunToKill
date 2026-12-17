@@ -23,13 +23,13 @@ def _chroma_row(cd: dict) -> dict:
                     f"measured {cd.get('measured_chroma_std')} (trigger {cd.get('trigger')}); "
                     + ("denoise applied to chroma only, luma untouched" if applied else "no denoise"))
     if not applied:
-        return _row("Chroma", "chroma cleanup", "NOTE", f"off (mode {cd.get('mode')}); colour noise "
+        return _row("Chroma", "chroma cleanup", "NOTE", f"off (mode {cd.get('mode')}); color noise "
                                                        f"{cd.get('measured_chroma_std')}")
     if not eff:
         return _row("Chroma", "chroma cleanup", "NOTE", "MVTools Degrain2 on chroma, luma untouched; its effect "
                                                        "was not measured")
-    detail = (f"MVTools Degrain2 on chroma, luma untouched: colour noise {eff.get('noise_before')} → "
-              f"{eff.get('noise_after')} ({eff.get('noise_change_pct'):+}%), still-area colour flicker "
+    detail = (f"MVTools Degrain2 on chroma, luma untouched: color noise {eff.get('noise_before')} → "
+              f"{eff.get('noise_after')} ({eff.get('noise_change_pct'):+}%), still-area color flicker "
               f"{eff.get('flicker_before')} → {eff.get('flicker_after')}"
               + (f" ({eff.get('flicker_change_pct'):+}%)" if eff.get("flicker_change_pct") is not None else "")
               + f", on {eff.get('frames')} frames")
@@ -57,21 +57,21 @@ def _video_rows(v: dict) -> list[dict]:
     if cd:
         rows.append(_chroma_row(cd))
     if v.get("cross_colour_excess") is not None:
-        rows.append(_row("Chroma", "cross-colour (colour activity at luma detail, above the colour noise)", "NOTE",
+        rows.append(_row("Chroma", "cross-color (color activity at luma detail, above the color noise)", "NOTE",
                          f"{v['cross_colour_excess']} codes above flat areas (ratio {v.get('cross_colour_ratio')}, "
-                         "which falls as colour noise rises)"))
+                         "which falls as color noise rises)"))
     elif v.get("cross_colour_ratio") is not None:            # a report from before CP217
-        rows.append(_row("Chroma", "cross-colour ratio (detail to flat areas)", "NOTE",
-                         f"{v['cross_colour_ratio']} (falls as colour noise rises: compare only at equal noise)"))
+        rows.append(_row("Chroma", "cross-color ratio (detail to flat areas)", "NOTE",
+                         f"{v['cross_colour_ratio']} (falls as color noise rises: compare only at equal noise)"))
     dr = v.get("dropouts", {})
     if dr:
         # fstk's own detector, in the finished frames: not ld-decode's RF dropouts (those have their own row). Most
         # of what it finds is film dirt, sparkle and small motion, so what it leaves is a note, not a fault (CP217).
         resid = dr.get("residual_count", 0)
         rows.append(_row("Dropouts", "one-frame defects (fstk's detector, finished frames)", "NOTE",
-                         f"{dr.get('found', 0):,} found where a pixel differs from both neighbouring frames while they "
+                         f"{dr.get('found', 0):,} found where a pixel differs from both neighboring frames while they "
                          f"agree (dropouts, film dirt, sparkle, some motion); {dr.get('concealed', 0):,} concealed from "
-                         f"a neighbouring frame, {resid:,} left as they are"))
+                         f"a neighboring frame, {resid:,} left as they are"))
     gr = v.get("grain", {})
     if gr:
         rows.append(_row("Grain", "grain texture (residual std, flat areas)", "NOTE",
@@ -103,7 +103,7 @@ def _audio_rows(a: dict) -> list[dict]:
             defects = left - prog                     # long gaps and the rest: what a person should hear
             detail = (f"{ld.get('events_found', 0):,} sudden jumps found by the click detector (any jump the "
                       f"prediction misses, drum hits and consonants included); {ld.get('repaired', 0):,} repaired "
-                      f"by prediction; {prog:,} left as programme material; defects left: "
+                      f"by prediction; {prog:,} left as program material; defects left: "
                       f"{ld.get('left_long_gaps', 0)} gaps too long to fill, {ld.get('left_other', 0)} other")
         else:                                         # reports before CP192 kept only up to 300 examples
             defects = left = len(ld.get("left_as_captured", []))
@@ -115,7 +115,7 @@ def _audio_rows(a: dict) -> list[dict]:
         if lo:
             lra = lo.get("lra_lu", lo.get("lra"))
             peak = lo.get("true_peak_dbfs", lo.get("true_peak_dbtp"))
-            rows.append(_row("Audio", "loudness (R128, not normalised)", "NOTE",
+            rows.append(_row("Audio", "loudness (R128, not normalized)", "NOTE",
                              f"{lo.get('integrated_lufs')} LUFS, LRA {lra} LU, true peak {peak} dBTP"))
     for f in a.get("flags", []):
         rows.append(_row("Audio", f.get("check", "channel/phase"), "FLAG", str(f.get("detail", f))))
@@ -144,8 +144,8 @@ def efm_row(selection: dict | None) -> dict | None:
     detail = (f"{cap}: {c2:,} uncorrectable C2 frames, {muted:,} samples muted by the decoder, {missing} "
               f"section{'s' if missing != 1 else ''} missing (decoder rating {q.get('assessment', '?')})")
     alternatives = len(selection.get("comparison") or []) - 1
-    detail += (f"; chosen from {alternatives + 1} copies decoded" if alternatives > 0 else
-               "; the only copy, so there is no other to take sound from")
+    detail += (f"; chosen from {alternatives + 1} captures decoded" if alternatives > 0 else
+               "; the only capture, so there is no other to take sound from")
     return _row("Audio", "digital sound errors on the disc (EFM decode)", "NOTE" if muted or missing else "PASS",
                 detail)
 
@@ -181,7 +181,7 @@ def pick_moments(video: dict | None, audio: dict | None, qc: dict | None, fixes:
     for iv in (qc or {}).get("review_intervals", []):
         cand.append((90.0, (iv["start_s"] + iv["end_s"]) / 2, f"QC: {iv.get('reason', iv.get('gate', ''))}"))
     for fx in fixes:
-        cand.append((50.0, fx["frame"] * spf, "one-frame defect concealed from LD neighbour frame"))
+        cand.append((50.0, fx["frame"] * spf, "one-frame defect concealed from LD neighbor frame"))
     for e in (audio or {}).get("ld", {}).get("left_as_captured", []):
         cand.append((40.0, float(e["time_s"]), f"audio {e['kind']} left as captured"))
     cand.sort(key=lambda c: (-c[0], c[1]))
@@ -212,9 +212,9 @@ def build(episode: str, title: str, *, video: dict | None, audio: dict | None, q
     rows += (_qc_rows(qc) if qc else [_row("Delivery", "QC gates", "FLAG", "qc-report has not run")])
     rows += _tag_rows(tags or [])
     for f in operator_fixes or []:
-        src = {"dvd": "DVD frames (operator choice)", "interpolate": "interpolated from LD neighbours",
-               "ld-patch": "region copied from the neighbouring LD frame", "leave": "left as captured"}.get(f["action"], f["action"])
-        grain = (f"; grain {f['grain_ratio_vs_neighbour']} of the neighbour's" if "grain_ratio_vs_neighbour" in f else "")
+        src = {"dvd": "DVD frames (operator choice)", "interpolate": "interpolated from LD neighbors",
+               "ld-patch": "region copied from the neighboring LD frame", "leave": "left as captured"}.get(f["action"], f["action"])
+        grain = (f"; grain {f['grain_ratio_vs_neighbour']} of the neighbor's" if "grain_ratio_vs_neighbour" in f else "")
         rows.append(_row("Operator fixes", f"frames {f['first']}..{f['last']}", "FLAG" if f.get("grain_flag") else "NOTE",
                          f"{src}{' in ' + 'x'.join(map(str, f['rect'][2:])) + ' area' if f.get('rect') else ''}{grain}: "
                          f"{f.get('note', '')}"))

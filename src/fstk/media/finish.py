@@ -2,7 +2,7 @@
 concealment.
 
 Stacked on that chain's text (``# fstk-finish-base-sha256`` guards staleness). Order is fixed and
-deliberate: chain → dropout concealment (needs the real neighbours) →
+deliberate: chain → dropout concealment (needs the real neighbors) →
 chroma cleanup (luma, i.e. grain, is never touched) → crop.
 
 The chroma cleanup (CP223, ADR 0025, owner 2026-12-15) is MVTools' motion-compensated Degrain2 on Cb/Cr of the
@@ -42,7 +42,7 @@ def finish_script(base_text: str, *, expected_frames: int, crop: dict | None = N
                 raise ArtifactError(f"dropout fix at frame {f[0]} touches the clip boundary")
             if f[1] not in (-1, 1) or any(v % 2 for v in (f[2], f[4], f[6])):
                 raise ArtifactError(f"dropout fix {f} must use src ±1 and even dx/x/w (chroma alignment)")
-        out += ["# --- dropout concealment from neighbouring LD frames (fstk.quality.conceal) ---",
+        out += ["# --- dropout concealment from neighboring LD frames (fstk.quality.conceal) ---",
                 f"DROPOUT_FIXES = {fixes!r}",
                 "_W, _H = out.width, out.height",
                 "_base = out",
@@ -81,7 +81,7 @@ def finish_script(base_text: str, *, expected_frames: int, crop: dict | None = N
         if blk not in (8, 16, 32) or not 0 <= ovl < blk or ovl % 2 or thsad <= 0 or thsadc <= 0:
             raise ArtifactError(f"chroma cleanup settings out of range: {c}")
         out += ["# --- chroma cleanup: MVTools motion-compensated Degrain2 on Cb/Cr (luma / grain untouched) ---",
-                "# ADR 0025. Motion is analysed on luma between consecutive film frames, two each way; only the",
+                "# ADR 0025. Motion is analyzed on luma between consecutive film frames, two each way; only the",
                 "# chroma planes are averaged along it, and luma is taken back from the frames as they were.",
                 "_sup = core.mv.Super(out, pel=2, sharp=2)",
                 f"_vec = {{(_b, _d): core.mv.Analyse(_sup, isb=_b, delta=_d, blksize={blk}, overlap={ovl}, "

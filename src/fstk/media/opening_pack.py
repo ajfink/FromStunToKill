@@ -1,7 +1,7 @@
 """DVD opening packs: the DVD's first seconds as alignment descriptors, for people who do not have the DVD.
 
-The programme start on the LD is found by searching for the DVD's opening pictures as one sequence
-(``alignment.find_opening``, ADR 0006). That needs only the DVD's first seconds, as 48×36 grey descriptors on the
+The program start on the LD is found by searching for the DVD's opening pictures as one sequence
+(``alignment.find_opening``, ADR 0006). That needs only the DVD's first seconds, as 48×36 gray descriptors on the
 30000/1001 grid (the alignment's own recipe), not the DVD itself and not viewable pictures. A pack holds those
 descriptors for one episode: the opening run itself (12 s for most episodes, longer when the opening shot is nearly
 still; ``alignment.opening_length``) plus ``SPARE_S``, where the opening starts on the DVD, and how the pack was made. Packs ship with the app under ``fstk/data/dvd_openings/<series>/<code>.npz``;
@@ -54,7 +54,7 @@ def first_textured(desc: np.ndarray, *, limit_s: float | None = None) -> int | N
 def distinctiveness(desc: np.ndarray, start: int, seconds_list=(2, 3, 4, 6, 8, 12), *,
                     stride: int = al.OPENING["stride"], exclude: int = al.OPENING["exclude_frames"]) -> dict:
     """How clearly the opening run beginning at ``start`` stands out from everything else in ``desc`` (the DVD's
-    own following minutes stand in for the LD, which holds the same programme): best NCC outside the run's own
+    own following minutes stand in for the LD, which holds the same program): best NCC outside the run's own
     peak, per length. Low is good; the real match on an LD is ≈ 0.97."""
     norm = al.normalize_rows(np.asarray(desc))
     flat = al.flat_rows(np.asarray(desc), al.DEFAULTS["flat_std"])

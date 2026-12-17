@@ -1,6 +1,6 @@
 """Lossless conversion between v38 episode manifests and the new manifest schema.
 
-``import_v38`` maps every declared field; anything it does not recognise is preserved
+``import_v38`` maps every declared field; anything it does not recognize is preserved
 verbatim under ``legacy.v38`` (dotted paths), so ``export_v38(import_v38(doc))`` is
 equivalent to ``doc``. Equivalence treats v38's null/empty placeholders (``null``, ``[]``,
 ``""``, ``{}`` where the template uses them for "unknown") as unset.

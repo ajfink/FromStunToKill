@@ -19,7 +19,7 @@ DVD_WINDOW = 15   # DVD grid frames either side of the aligned position
 def dvd_window_script(dvd: Path, first: int, last: int) -> str:
     """Progressive 23.976 window of the DVD between grid frames ``first``..``last``.
 
-    Grid frames are the alignment's: the DVD decoded at 30000/1001 with its pulldown flags honoured (FFmpeg,
+    Grid frames are the alignment's: the DVD decoded at 30000/1001 with its pulldown flags honored (FFmpeg,
     ``gray_thumbnails``). BestSource returns *coded* frames unless ``rff=True``; on a soft-telecined DVD that is
     ~4 frames per 5 (S01E20: the quality windows asked for frame 77954 of a clip that ended before it, and every
     earlier window showed the wrong moment). With ``rff=True`` frame n is the same 1/29.97 s as grid frame n."""
@@ -41,7 +41,7 @@ def ld_to_master_frame(out_frame: int, *, head_trim: int, pad: int) -> int:
 
 def dvd_borrow(ctx, work: Path, f: int, ld_prev, ld_next, gap: int, *, head: int, pad: int):
     """DVD frames standing in for delivered frames ``f``..``f+gap−1``, registered to the LD raster and
-    colour-matched to an LD neighbour → (Borrowed | None, reason)."""
+    color-matched to an LD neighbor → (Borrowed | None, reason)."""
     m = ctx.manifest
     rec = m.require("video.dvd_alignment")
     master = ld_to_master_frame(f, head_trim=head, pad=pad)
@@ -59,4 +59,4 @@ def dvd_borrow(ctx, work: Path, f: int, ld_prev, ld_next, gap: int, *, head: int
     frames = vs.frames(win, 0, info["frames"] - 1, width=int(info["width"]), height=int(info["height"]))
     got = fr.borrow_dvd_frame(ld_prev, ld_next, frames, gap)
     return got, ("" if got else f"flank frames not found {gap + 1} apart in the aligned DVD window, or the "
-                                "registered DVD frames do not reproduce the LD neighbour")
+                                "registered DVD frames do not reproduce the LD neighbor")

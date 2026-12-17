@@ -90,7 +90,7 @@ class RemoveDialog(QDialog):
         line.setFrameShape(QFrame.Shape.HLine)
         lay.addWidget(line)
         self.everything = QCheckBox("Everything")
-        self.everything.setToolTip("All of the above that this episode has. The choices above are greyed out while "
+        self.everything.setToolTip("All of the above that this episode has. The choices above are grayed out while "
                                    "this is ticked.")
         self.everything.toggled.connect(self._everything)
         lay.addWidget(self.everything)

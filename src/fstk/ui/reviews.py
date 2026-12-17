@@ -557,7 +557,7 @@ class DeliveryReview(QDialog):
         apply_tips(self, {
             "reports": "The QC reports for this episode, newest first.",
             "headline": "Where this delivery stands, in plain words.",
-            "timeline": "The whole episode. Markers are the chunks to watch (grey: not judged yet, green: in sync, "
+            "timeline": "The whole episode. Markers are the chunks to watch (gray: not judged yet, green: in sync, "
                         "orange: out of step); red stretches are places the checks want you to look at. Click to "
                         "play there.",
             "now_label": "The chunk you are judging.",
@@ -672,7 +672,7 @@ class DeliveryReview(QDialog):
             self.contact_image.setText("No contact sheet.")
 
     # ---------------------------------------------------------------- operator frame fixes
-    FIX_ACTIONS = (("interpolate", "Interpolate from LD neighbours (1–3 frames)"),
+    FIX_ACTIONS = (("interpolate", "Interpolate from LD neighbors (1–3 frames)"),
                    ("ld-patch", "Region patch from the clean LD frame next to it"),
                    ("dvd", "Use the DVD (whole frame, or region if a rectangle is given)"),
                    ("leave", "Leave as captured"))
@@ -691,7 +691,7 @@ class DeliveryReview(QDialog):
         self.fix_table.setHorizontalHeaderLabels(["First", "Last", "Action", "Rectangle", "From (±1)", "What is wrong"])
         self.fix_table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
         self.fix_table.verticalHeader().setVisible(False)
-        self.fix_table.setToolTip("Frame ranges to fix. Pick how each is fixed: interpolate from the LD neighbours, "
+        self.fix_table.setToolTip("Frame ranges to fix. Pick how each is fixed: interpolate from the LD neighbors, "
                                   "patch a region from a clean LD frame, use the DVD, or leave as captured.")
         lay.addWidget(self.fix_table, 2)
         row = QHBoxLayout()
@@ -760,7 +760,7 @@ class DeliveryReview(QDialog):
         self.fix_table.setItem(r, 0, QTableWidgetItem(str(first)))
         self.fix_table.setItem(r, 1, QTableWidgetItem(str(last)))
         box = QComboBox()
-        box.setToolTip("How to fix these frames: interpolate between good neighbours, patch a region from a clean "
+        box.setToolTip("How to fix these frames: interpolate between good neighbors, patch a region from a clean "
                        "LD frame, use the DVD (only if one is recorded), or leave them as captured.")
         for key, label in self.FIX_ACTIONS:
             if key == "dvd" and not self.fix_ctx.get("dvd"):
@@ -819,10 +819,10 @@ class DeliveryReview(QDialog):
         f, det = rep["fix"], rep.get("detail", {})
         bits = [f"{f['action']} {f['first']}..{f['last']}"]
         if "grain_ratio_vs_neighbour" in det:
-            bits.append(f"grain {det['grain_ratio_vs_neighbour']:.2f} of the neighbour's"
+            bits.append(f"grain {det['grain_ratio_vs_neighbour']:.2f} of the neighbor's"
                         + (" — smoother than the real frames" if det.get("grain_flag") else ""))
         if "post_ncc" in det:
-            bits.append(f"DVD match {det['post_ncc']:.3f} after registration and colour match")
+            bits.append(f"DVD match {det['post_ncc']:.3f} after registration and color match")
         self.fix_preview_text.setText("Top: as captured. Bottom: with the fix" + (" (DVD frames conformed to the LD)"
                                       if f["action"] == "dvd" else "") + ". " + "; ".join(bits))
         strips = rep.get("strips", {})

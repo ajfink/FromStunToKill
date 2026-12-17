@@ -2,7 +2,7 @@
 
 Carried verbatim from v38 (``encode_episode_mac.py`` / ``encode_episode.ps1`` /
 ``validate_encoded_video.py``): one single-pass x265 encode, CRF 14 / preset slow / tune grain /
-Main 10, SMPTE 170M colour signalling, limited range, video only. SAR is applied
+Main 10, SMPTE 170M color signaling, limited range, video only. SAR is applied
 as a DAR ``-aspect`` *output option*, never ``-vf setsar=n:d`` (inside a filtergraph ``:``
 separates options, so ``setsar=121:144`` silently set the wrong value — v38 V5 fix).
 """
@@ -17,7 +17,7 @@ from fstk.core.errors import ArtifactError
 X265_PARAMS = ("colorprim=smpte170m:transfer=smpte170m:colormatrix=smpte170m:"
                "range=limited:log-level=error:info=0")
 OUTPUT_RATE = Fraction(24000, 1001)
-#: Colour signalling (primaries, transfer, matrix) by system (ADR 0016). NTSC is v38's SMPTE 170M; PAL is BT.470BG
+#: Color signaling (primaries, transfer, matrix) by system (ADR 0016). NTSC is v38's SMPTE 170M; PAL is BT.470BG
 #: (the matrix is the same BT.601 one; the primaries and transfer are PAL's).
 COLOUR = {"NTSC": ("smpte170m", "smpte170m", "smpte170m"), "PAL": ("bt470bg", "gamma28", "bt470bg")}
 

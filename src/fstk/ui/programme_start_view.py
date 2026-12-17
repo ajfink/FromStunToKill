@@ -1,4 +1,4 @@
-""""Where does the programme start?": 120 thumbnails, one per second of the first two minutes, or Include everything.
+""""Where does the program start?": 120 thumbnails, one per second of the first two minutes, or Include everything.
 
 For projects without a DVD (``stages/programme_start.py``; owner, 2026-12-10); Star Trek only when its own rule
 finds no start, or to choose another. Picking a
@@ -36,7 +36,7 @@ class ProgrammeStartDialog(QDialog):
     def __init__(self, services, episode: str, parent=None):
         super().__init__(parent)
         self.services, self.episode = services, episode
-        self.setWindowTitle(f"{episode} — where does the programme start?")
+        self.setWindowTitle(f"{episode} — where does the program start?")
         self.resize(1240, 820)
         view = services.programme_start_view(episode)
         self.thumbs = view["thumbs"]
@@ -44,8 +44,8 @@ class ProgrammeStartDialog(QDialog):
         lay = QVBoxLayout(self)
         chosen = view.get("chosen")
         intro = QLabel(
-            "There is no DVD to say where this disc's programme begins. Each picture below is one second of the first "
-            "two minutes: pick the one where the programme starts (double-click, or select it and Start here). "
+            "There is no DVD to say where this disc's program begins. Each picture below is one second of the first "
+            "two minutes: pick the one where the program starts (double-click, or select it and Start here). "
             "Or Include everything to keep the disc from its very first frame."
             + (f"<br><b>Chosen now:</b> {describe(chosen)}." if chosen else ""))
         intro.setWordWrap(True)
@@ -116,7 +116,7 @@ class ProgrammeStartDialog(QDialog):
         try:
             path = self.services.write_programme_start_plan(self.episode, start)
         except FstkError as exc:
-            QMessageBox.warning(self, "Programme start not recorded", str(exc))
+            QMessageBox.warning(self, "Program start not recorded", str(exc))
             return
         self.plan_ready.emit(str(path))
         self.accept()

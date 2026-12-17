@@ -8,7 +8,7 @@ chosen from measurements and gated by grain retention — original grain is para
 * chroma-only temporal denoise — luma (where the grain lives) is never touched; applied only when the
   measured chroma noise exceeds a trigger; the stage proves the luma plane is bit-identical;
 * active-area crop and SAR/DAR lock — measured per episode, the DVD (when present) is the aspect reference;
-* levels / colour — measured and compared with the DVD; reported, never altered.
+* levels / color — measured and compared with the DVD; reported, never altered.
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ SCHEMA = "fstk-video-quality-v1"
 #: Chroma cleanup modes (ADR 0025): "auto" and "on" both clean every episode (the chroma test found it helped on
 #: every stretch of five episodes, stacked and single, so there is no threshold to decide on); "off" leaves chroma.
 CHROMA_MODES = ("auto", "on", "off")
-CHROMA_LITTLE_EFFECT = 0.10     # the report says so when the cleanup takes less than 10 % of the colour noise away
+CHROMA_LITTLE_EFFECT = 0.10     # the report says so when the cleanup takes less than 10 % of the color noise away
 FRAME_DEFECT_CAP = 0.02         # a frame with > 2 % flagged pixels is a flash/scene event, not a dropout
 MAX_DEFECT_HEIGHT = 14
 SAMPLE_COUNT = 36
@@ -142,7 +142,7 @@ class VideoQuality(Stage):
     title = "Picture quality: measure, conceal dropouts, crop/aspect lock, chroma cleanup"
     description = ("One sequential pass over the chain: levels, grain, chroma noise, dropouts, active "
                    "area. Builds the finishing script (LD-only dropout concealment, locked crop, MVTools chroma "
-                   "cleanup, ADR 0025) and measures colour noise and flicker before and after. Never alters luma "
+                   "cleanup, ADR 0025) and measures color noise and flicker before and after. Never alters luma "
                    "grain; the DVD is only a measuring reference.")
     requires = (ValueSet("video.frames"), ArtifactExists("encode_script"))
     writes = ("quality.crop", "quality.sar", "quality.dar", "quality.dropouts_found", "quality.dropouts_fixed",
@@ -543,7 +543,7 @@ class VideoQuality(Stage):
         fix_frames = sorted({f.frame for f in fixes})
         quiet = [n for n in (info["frames"] // 3, info["frames"] // 2, 2 * info["frames"] // 3) if n not in fix_frames]
         quiet = [n for n in quiet if n >= 1]
-        effect = {"before": [], "after": []}            # colour noise and still-area flicker, chain vs finished
+        effect = {"before": [], "after": []}            # color noise and still-area flicker, chain vs finished
         for n in fix_frames[:6] + quiet:
             if n in quiet:
                 pa = list(vs.iter_planes(base, n - 1, n))
@@ -598,7 +598,7 @@ def _crop_planes(planes: list, c: dict, info: dict) -> tuple:
 
 
 def _chroma_effect(effect: dict) -> dict | None:
-    """Colour noise (larger of Cb/Cr std in luma-flat areas) and still-area flicker, chain vs finished, on the same
+    """Color noise (larger of Cb/Cr std in luma-flat areas) and still-area flicker, chain vs finished, on the same
     frames; and whether the cleanup took little away (``CHROMA_LITTLE_EFFECT``)."""
     def mean(key, pick):
         vals = [pick(x) for x in effect[key] if pick(x) is not None]
@@ -635,7 +635,7 @@ def _boxes(mask: np.ndarray):
 
 
 def _closest(ld, candidates: list) -> int:
-    """Which of the DVD frames around the predicted one shows the same picture as the LD frame (small grey NCC): the
+    """Which of the DVD frames around the predicted one shows the same picture as the LD frame (small gray NCC): the
     registration and the level comparison want the very same picture, not its neighbour."""
     import cv2
     import numpy as np

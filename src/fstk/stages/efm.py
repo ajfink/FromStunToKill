@@ -1,7 +1,7 @@
 """EFM audio stages: decode every capture's raw EFM with Orc/EFMSink, then select one capture.
 
 ``efm-decode``
-    Ported behaviour of v38 ``decode_efm_captures.py`` + ``verify_efm_capture.py``. For each
+    Ported behavior of v38 ``decode_efm_captures.py`` + ``verify_efm_capture.py``. For each
     capture that has a raw EFM source (``.efm`` or ``.efm.7z``):
 
     1. verify the TBC/JSON/EFM against the inventoried sizes (and Archive MD5s when known);
@@ -19,10 +19,10 @@
     Every run writes into a new run folder (``audio/efm/<run>/``); nothing is overwritten or
     deleted. A capture whose latest recorded decode still verifies is kept unless
     ``redecode`` is set. The stage decodes captures in order and stops at the first failure
-    (v38 behaviour); successful decodes from a failed run stay on disk but are not recorded.
+    (v38 behavior); successful decodes from a failed run stay on disk but are not recorded.
 
 ``efm-select``
-    Ported behaviour of v38 ``record_efm_capture_selection.py`` + the app's unique-Pareto rule.
+    Ported behavior of v38 ``record_efm_capture_selection.py`` + the app's unique-Pareto rule.
     Every EFM-bearing capture must have a verified decode whose WAV/report still hash-match.
     If one capture is no worse on all six error-correction metrics and strictly better on one,
     it is selected automatically; otherwise ``tools.orc_efm.least_bad`` picks the capture with the
@@ -143,7 +143,7 @@ def _verify_source(path: Path, spec: dict, role: str, *, full_hash: bool, trust_
     if full_hash or want_md5:
         def stop(_done: int) -> None:
             if cancel is not None and cancel.is_set():
-                raise WorkflowError("cancelled by operator")
+                raise WorkflowError("canceled by operator")
 
         md5, sha = _hash_md5_sha256(path, on_chunk=stop)
         if want_md5 and md5 != want_md5:
@@ -549,7 +549,7 @@ class EfmDecode(Stage):
             except (ArtifactError, GateError, ToolError) as exc:
                 _discard_partial(it)
                 if ctx.cancel.is_set():       # stopped by the operator or a closing app: not a failed capture
-                    raise WorkflowError("cancelled by operator") from exc
+                    raise WorkflowError("canceled by operator") from exc
                 return label, exc
             except BaseException:
                 _discard_partial(it)

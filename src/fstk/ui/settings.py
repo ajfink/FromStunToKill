@@ -53,8 +53,8 @@ from fstk.core.errors import FstkError
 DROPOUT_TIP = ("Orc's Dropout Correction fills the specks and streaks where the disc's signal dropped out (ld-decode marks "
                "them) from the nearest clean lines of the same field.\n\n"
                "It always runs on an episode made from one capture and on discs that are not Star Trek, where nothing "
-               "else fills them. A stack fills them from the other copies; this setting also runs it after the stack, "
-               "for the few pixels no copy had clean.\n\n"
+               "else fills them. A stack fills them from the other captures; this setting also runs it after the stack, "
+               "for the few pixels no capture had clean.\n\n"
                "It takes effect when an episode's delivery is next planned. An episode whose master was rendered the "
                "other way renders it again (about 20-40 minutes) and keeps the old master beside it.")
 
@@ -140,9 +140,9 @@ class VideoPage(QWidget):
         self.tune = QComboBox()
         form.addRow("Encoder tune:", self.tune)
         self.extra = QLineEdit()
-        self.extra.setPlaceholderText("advanced: key=value:key=value (colour, range, tune and profile are fixed)")
+        self.extra.setPlaceholderText("advanced: key=value:key=value (color, range, tune and profile are fixed)")
         form.addRow("Extra options:", self.extra)
-        form.addRow("Colour range:", QLabel("Limited (LaserDisc video; fixed)"))
+        form.addRow("Color range:", QLabel("Limited (LaserDisc video; fixed)"))
         self.summary = _note("")
         form.addRow("Result:", self.summary)
 
@@ -153,7 +153,7 @@ class VideoPage(QWidget):
                             "settings (kept with the episode and shown by a flag on the main window).",
             "encoder": "The video codec for the final encode. x265 (HEVC) is the default and the only one that "
                        "keeps film grain well at sensible sizes; the others are for players that need them.",
-            "chroma": "How colour detail is stored. 4:2:2 keeps the LaserDisc's full colour resolution; 4:2:0 is more "
+            "chroma": "How color detail is stored. 4:2:2 keeps the LaserDisc's full color resolution; 4:2:0 is more "
                       "compatible and smaller.",
             "mode_quality": "Constant quality: the encoder spends as many bits as each frame needs. Best for grain "
                             "and the recommended mode.",
@@ -164,7 +164,7 @@ class VideoPage(QWidget):
             "preset": "Speed against compression efficiency. Slower presets make a smaller file at the same "
                       "quality; quality-first is the project's default, and CPU time is not a concern.",
             "tune": "Encoder tuning. For x265 this is always grain (permanent: it protects the film grain).",
-            "extra": "Advanced encoder options as key=value pairs separated by colons. Colour, range, tune and "
+            "extra": "Advanced encoder options as key=value pairs separated by colons. Color, range, tune and "
                      "profile are fixed and refused here.",
         })
         self.quality_value.setToolTip("The value of the quality slider.")
@@ -504,7 +504,7 @@ class SettingsDialog(QDialog):
             self.copies.addItem(f"{n} (no stacking)" if n == 1 else str(n), n)
         self.copies.setCurrentIndex(self.copies.findData(copies.profile_default(prefs)))
         self.copies.setToolTip(copies.tooltip())
-        form.addRow("Copies to download and stack:", self.copies)
+        form.addRow("Captures to download and stack:", self.copies)
         self.dropouts_all = QCheckBox("Correct dropouts on stacked episodes too")
         self.dropouts_all.setObjectName("dropout_correction")
         self.dropouts_all.setChecked(prefs.get("dropout_correction") == "all")

@@ -24,9 +24,9 @@ from fstk.tools import process
 from .base import ArtifactExists, Stage, StepOutput, StepPlan, ValueSet, register
 from .dvdborrow import dvd_borrow
 
-#: interpolated frames whose grain falls below this share of their neighbours' are flagged in the report
+#: interpolated frames whose grain falls below this share of their neighbors' are flagged in the report
 GRAIN_FLAG = 0.7
-#: neighbours either side of a fix less alike than this are a shot change: interpolation is refused
+#: neighbors either side of a fix less alike than this are a shot change: interpolation is refused
 MIN_NEIGHBOUR_NCC = 0.6
 
 
@@ -63,7 +63,7 @@ def _dvd_ok(m) -> bool:
 
 def prepare(ctx, base: Path, fixes: list[mf.Fix], work: Path, *, w: int, h: int, head: int, pad: int,
             dvd: bool) -> tuple[str | None, dict[int, int], list[dict]]:
-    """DVD payload (registered, colour-matched frames) and per-fix details. Raises GateError on a fix that
+    """DVD payload (registered, color-matched frames) and per-fix details. Raises GateError on a fix that
     cannot be built as asked (the operator chose it, so it is never silently swapped for something else)."""
     vs = ctx.tool("vapoursynth")
     images, slots, details = [], {}, []
@@ -111,7 +111,7 @@ def prepare(ctx, base: Path, fixes: list[mf.Fix], work: Path, *, w: int, h: int,
 
 
 def measure_grain(ctx, before: Path, after: Path, fixes: list[mf.Fix], details: list[dict], *, w: int, h: int) -> None:
-    """Grain of each rebuilt frame against the real neighbours' grain (whole-frame fixes only)."""
+    """Grain of each rebuilt frame against the real neighbors' grain (whole-frame fixes only)."""
     vs = ctx.tool("vapoursynth")
     for f, det in zip(fixes, details, strict=True):
         if f.action not in (mf.INTERPOLATE, mf.DVD) or f.rect is not None:
@@ -193,7 +193,7 @@ class FrameFixes(Stage):
         done = sum(1 for x in details if x["status"] == "applied")
         out.notes.append(f"{done} frame fix(es) applied" if done else
                          "no frame fixes chosen in the final review: the picture is passed on unchanged")
-        out.notes += [f"fix {x['first']}..{x['last']}: grain {x['grain_ratio_vs_neighbour']} of the neighbour's"
+        out.notes += [f"fix {x['first']}..{x['last']}: grain {x['grain_ratio_vs_neighbour']} of the neighbor's"
                       for x in details if x.get("grain_flag")]
         out.artifacts["manualfix_script"] = {"root": "scripts", "name": Path(d["script"]).name}
         out.artifacts["manualfix_report"] = {"root": "reports", "name": Path(d["report"]).name}
@@ -201,7 +201,7 @@ class FrameFixes(Stage):
 
 
 def _strip(images: list, labels: list[str], out: Path, *, thumb_w: int = 360) -> None:
-    """A labelled row of frames (uint16 or uint8 RGB) as one PNG."""
+    """A labeled row of frames (uint16 or uint8 RGB) as one PNG."""
     from PIL import Image, ImageDraw
 
     tiles = []

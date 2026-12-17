@@ -6,10 +6,10 @@ of the delivered file. If a chunk sounds wrong, the reviewer marks it *audio too
 
 Model: the delivered audio needs an extra delay
 
-    D(t) = offset_ms + drift_ppm · 1e-3 · t      (ms, t = programme seconds)
+    D(t) = offset_ms + drift_ppm · 1e-3 · t      (ms, t = program seconds)
 
 where a positive value plays the audio later. Each verdict is a constraint on the **true** D at
-the chunk's centre time, relative to the delay ``D_a(t)`` already applied when it was judged:
+the chunk's center time, relative to the delay ``D_a(t)`` already applied when it was judged:
 
 * ``early`` (audio leads picture)  → D(t) ≥ D_a(t) + NOTICE_MS
 * ``late``  (audio lags picture)   → D(t) ≤ D_a(t) − NOTICE_MS
@@ -17,7 +17,7 @@ the chunk's centre time, relative to the delay ``D_a(t)`` already applied when i
 
 The ``ok`` window is asymmetric (ITU-R BT.1359 detectability: audio ~45 ms early, ~125 ms late).
 Verdicts from every earlier round are kept, so the feasible region only shrinks. The next
-correction is the centre of the feasible region inside a trust box around the last applied
+correction is the center of the feasible region inside a trust box around the last applied
 correction. The box doubles each round that still pushes against it, which brackets the true
 value quickly and then bisects. Drift stays at zero until a round's verdicts disagree across the
 episode (for example early at the start and late at the end), or until no offset alone fits
@@ -84,7 +84,7 @@ def _mixed(rounds: list[dict]) -> bool:
 def next_correction(state: dict[str, Any] | None, verdicts: list[dict[str, Any]]) -> tuple[Correction, dict]:
     """Add one review round (verdicts on the current correction); return the next correction + state.
 
-    ``verdicts``: ``[{"t_s": chunk centre seconds, "verdict": "ok"|"early"|"late"}, ...]``.
+    ``verdicts``: ``[{"t_s": chunk center seconds, "verdict": "ok"|"early"|"late"}, ...]``.
     ``state`` is what this function returned last time (or None before the first rerun).
     """
     if not verdicts:

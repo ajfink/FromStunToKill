@@ -101,7 +101,7 @@ class DiscChapters(Stage):
         chapters = []
         for (k, ch), o in zip(placed, outs, strict=True):
             if o is None:
-                continue                            # after the programme's end
+                continue                            # after the program's end
             if o < 0:                               # before its start: the chapter in effect at its first frame
                 chapters = [{"chapter": ch, "master_frame": k, "frame": 0, "start_s": 0.0, "before_start": True}]
                 continue
@@ -113,6 +113,6 @@ class DiscChapters(Stage):
         doc["chapters"] = chapters
         atomic_write_json(d["report"], doc)
         out.notes.append(f"{len(chapters)} chapter(s) from the disc" if chapters else
-                         "the disc's chapters all fall outside the delivered programme")
+                         "the disc's chapters all fall outside the delivered program")
         out.artifacts["disc_chapters"] = {"root": "reports", "name": REPORT}
         return out

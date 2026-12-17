@@ -76,4 +76,4 @@ def test_programme_transient_is_not_mistaken_for_a_click():
     y[60000:60300] += 0.7 * np.exp(-k / 40) * np.sin(2 * np.pi * 900 * k / RATE)     # decaying hit: carries on
     hit = qa.Event(0, 60000, 3, "click", 30.0)
     _fixed, done, left = qa.repair(y, [hit], RATE)
-    assert not done and "programme material" in left[0][1]
+    assert not done and "program material" in left[0][1]

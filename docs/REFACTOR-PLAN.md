@@ -79,7 +79,7 @@ Key design choices:
 This is a strangler-style rebuild, not a big-bang swap:
 
 - **v38 stays usable** until the new app reaches parity, but the in-flight episodes (S01E12/17/18/20) are imported into the new app after Phase 5 rather than finished on v38 (§7.4).
-- **Characterization first.** The 109 v38 test files (~520+ tests) are the behavioural spec. Port them first, against v38's code, and then point them at the new modules.
+- **Characterization first.** The 109 v38 test files (~520+ tests) are the behavioral spec. Port them first, against v38's code, and then point them at the new modules.
 - **Golden fixtures** are taken from existing device data, read-only: S01E18/S01E20 manifests, plans, Orc logs, EFM provenance and the TFM/descriptor reports. They are copied into `tests/fixtures` with paths redacted.
 - **Manifest importer:** `fstk manifest import <v38.json>` converts to the new schema with a lossless round-trip check. The new app never edits v38 files in place.
 - **Plan parity check:** for the same episode state, new `fstk plan` vs v38 `run_workflow` should produce equivalent stage sequences and gates.
@@ -120,10 +120,10 @@ Increments within each phase stay small and reviewable. You commit; I'll hand ov
 
 ## 8. Risks
 
-- **Silent behavioural drift in measurement code.** Mitigation: characterization tests and golden fixtures before any rewrite of `media/`.
-- **Windows-specific process behaviour** (stderr, encodings, child-tree kill). Mitigation: port these into the process runner with explicit tests.
+- **Silent behavioral drift in measurement code.** Mitigation: characterization tests and golden fixtures before any rewrite of `media/`.
+- **Windows-specific process behavior** (stderr, encodings, child-tree kill). Mitigation: port these into the process runner with explicit tests.
 - **Scope creep from new features during the rebuild.** Mitigation: feature freeze for the new tree until Phase 5; v38 keeps taking fixes, which are mirrored as tests.
-- **VapourSynth on Windows** is new ground for this pipeline: plugin availability (TFM-equivalent field matching, the source filter for Orc output), `vspipe` behaviour and performance. Mitigation: a Windows VapourSynth spike in Phase 2, before any stage depends on it; if a required plugin is missing, stop and decide rather than quietly keeping AviSynth.
+- **VapourSynth on Windows** is new ground for this pipeline: plugin availability (TFM-equivalent field matching, the source filter for Orc output), `vspipe` behavior and performance. Mitigation: a Windows VapourSynth spike in Phase 2, before any stage depends on it; if a required plugin is missing, stop and decide rather than quietly keeping AviSynth.
 - **PySide6 packaging** (Qt Multimedia codecs differ by platform). Mitigation: review clips are generated in a codec Qt plays everywhere (H.264/AAC in MP4), with a fallback that opens them in the system player.
 - **Importing approvals made under v38.** Mitigation: they are imported as historical and must be re-confirmed (§7.4).
 - **Shared-tree compatibility with the Mac.** Mitigation: the new app reads and writes the shared tree only through `workspace/`, with v38-compatible manifests until both machines move.

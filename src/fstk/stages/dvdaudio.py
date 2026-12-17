@@ -6,7 +6,7 @@ DVD episode.
 
 1. **Measure the LD audio clock** (``fstk.media.dvd_audio.measure_clock``). Windows of the native
    EFM audio are matched against the DVD stereo track, mapped to master time through the
-   accepted picture alignment's act curves, and fitted (centre-referenced, robust) to give
+   accepted picture alignment's act curves, and fitted (center-referenced, robust) to give
    ``master = intercept + slope·wav``. ``rate = 44100 / slope``; ``intercept`` is the master time
    of WAV sample 0.
 2. **Accept automatically** only if the fit is precise: enough windows across the episode, origin

@@ -8,9 +8,9 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP235 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP236 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP234 (pushed 2026-12-17 on the
-owner's word); CP235 is not pushed.
+owner's word); CP235–CP236 are not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-17 by Claude (session 01MFvbB3).
 
@@ -20,7 +20,7 @@ Push only when the owner says so.
 |---|---|---|---|---|
 | O1 | Re-render S04E04 and S04E15 with Orc's Dropout Correction (CP216) | owner (Legion) | S04E04 re-rendered (Legion 2026-12-14: Orc ran the `dropout_correct` node; 82,093 frames; old master kept); its QC failed on a QC bug fixed in CP220. S04E15 not yet | Restart the app (CP220), then run S04E04's delivery again: only QC and the episode report run. Check the report's "RF dropouts" row PASS. Then deliver S04E15 the same way. |
 | O2 | Chroma cleanup test | Claude | **done** on five episodes (CP221–CP222): S01E01/E02/E03 (stacks, DVD), S04E03/E04 (single, no DVD). No episode has measurable rainbow | Nothing owed. If an episode with obvious rainbows (stripes, grilles, small text) turns up, run the tool on it (README). |
-| O3 | MVTools chroma cleanup replaces the static-area filter (ADR 0025) | Claude | **built** (CP223) | Owner: next deliveries run it automatically (video-quality); check the episode report's "chroma cleanup" row (colour noise and flicker before → after). Episodes already finished keep their scripts until video-quality runs again. First real run of the `mv.Degrain2` lines is owed. |
+| O3 | MVTools chroma cleanup replaces the static-area filter (ADR 0025) | Claude | **built** (CP223) | Owner: next deliveries run it automatically (video-quality); check the episode report's "chroma cleanup" row (color noise and flicker before → after). Episodes already finished keep their scripts until video-quality runs again. First real run of the `mv.Degrain2` lines is owed. |
 | O4 | S04E03 after the "removed from list" mix-up (CP218) | owner (Legion) | intake done (Legion 2026-12-14 18:01; 1 capture) | Deliver it: dropout correction runs on it automatically (one capture). |
 | O11 | Emissary (S01E01/E02) join refused: parts cropped 748 and 746 wide | owner (Flex) | fixed in CP225 | Update the Flex, then press Run to delivery on S01E02 (or retry pair-join): its message names the part whose Video quality to run again ("Restart from here" on that step); that part takes the crop covering both, re-encodes, and the join follows. |
 | O5 | Mac: one-time manual step after CP211 | owner (Mac) | open | Start once with `FromStunToKill.command` on the share, or delete `~/Library/Application Support/FromStunToKill/app.new` and `app.old`. |
@@ -31,6 +31,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP236 run time line names what has no timing; "captures" instead of "copies"; US English everywhere
 - CP235 About: new thank-you text; tests no longer depend on the machine they run on (CI on Linux and macOS)
 - CP234 README screenshots; GitHub CI fixed (it had failed on every push: pytest-qt without a Qt binding)
 - CP233 README rewritten for the official FromStunToKill repository
@@ -53,7 +54,7 @@ Push only when the owner says so.
   SNR, RF dropouts and honest figures in the quality report · CP216 Orc dropout correction (single captures, other
   discs; setting for stacks) · CP213–CP215 download/transfer speeds and time estimates · CP212 opening packs
   S03E07/E11/E12 · CP211 local copy refresh, no restart loop · CP210 stack pair counts, A/V reference faults ·
-  CP209 (ajfink) Programme Start in Reviews · CP207 (ajfink) Archive reconnect on low speed.
+  CP209 (ajfink) Program Start in Reviews · CP207 (ajfink) Archive reconnect on low speed.
 
 ## Owner's standing rules for agents (short; AGENTS.md has the rest)
 - Never rewrite history; v38 is read-only; push to GitHub only when told.
@@ -75,7 +76,7 @@ Push only when the owner says so.
   check. **EFM choice is automatic** — when no capture wins on every measure, fstk picks the
   least-bad one by a declared rule. **Encode needs no review** (x265 Main 10, CRF 14, grain tune).
 - **DVD picture alignment:** automate as much as possible.
-- **Porting order** accepted: alignment → DVD audio rate (centre-referenced origin) → retime →
+- **Porting order** accepted: alignment → DVD audio rate (center-referenced origin) → retime →
   PAD audit/repair; import S01E12/17/18/20 once alignment exists; per-capture EFM; head+tail
   output fingerprints; H.264 proxy only as a fallback. Validation data: S01E20 and S01E19
   (captures and DVD rips on the owner's drives).
@@ -90,9 +91,9 @@ Owner's order: alignment → DVD audio rate/origin → retime → PAD; only huma
 | P1 | DVD picture alignment, automatic acceptance (`dvd-alignment`) | **done**, validated on S01E20 (CP3–CP4) |
 | P2 | A/V check as the only review + self-correcting reruns (`av-correction`) | **done** (CP5); DVD episodes need P5 |
 | P3 | Exact-ratio resampling: python-soxr VHQ, 24-bit FLAC, one pass (`media/resample.py`, `stages/ldaudio_build.py`) | **done** (CP6) |
-| P4 | `dvd-free-audio` on the exact resampler (retire the 0.5 Hz `asetrate` quantisation); QC accepts 24-bit | **done** (CP6) |
-| P5 | `dvd-ld-audio`: DVD-referenced LD rate + origin (windows of LD vs DVD stereo, mapped to master through the act curves, centre-referenced robust fit, cross-checks vs duration model + picture slope), builds corrected/synced, applies A/V corrections | **done** (CP7), validated on S01E20 M1+P2 |
-| P6 | `video-trim` (DVD episodes): head at the DVD programme's fade-up, tail only for LD-only picture, exact `video.delta_s` via a tagged IVTC probe, verified encode script | **done** (CP9) — needs a first real run on Windows (VapourSynth) |
+| P4 | `dvd-free-audio` on the exact resampler (retire the 0.5 Hz `asetrate` quantization); QC accepts 24-bit | **done** (CP6) |
+| P5 | `dvd-ld-audio`: DVD-referenced LD rate + origin (windows of LD vs DVD stereo, mapped to master through the act curves, center-referenced robust fit, cross-checks vs duration model + picture slope), builds corrected/synced, applies A/V corrections | **done** (CP7), validated on S01E20 M1+P2 |
+| P6 | `video-trim` (DVD episodes): head at the DVD program's fade-up, tail only for LD-only picture, exact `video.delta_s` via a tagged IVTC probe, verified encode script | **done** (CP9) — needs a first real run on Windows (VapourSynth) |
 | P7 | Rerun plan for DVD episodes (A/V check → av-correction → dvd-ld-audio → remux → QC) | **done** (CP7) |
 | P8 | Retime DVD 5.1 + SRT onto the LD timeline by **audio** (`dvd-retime`, `media/retime_map.py`, `media/retime_render.py`) | **done** (CP8), map verified on real S01E20 audio |
 | P9 | PAD audit/repair port | todo |
@@ -137,7 +138,7 @@ validated by the owner running the app.
   session's safety layer. 287 tests.
 - **S3-CP4 — alignment validated on real S01E20; act model (finding 0005).** The owner granted
   `Z:\` and `X:\`. On S01E20's real descriptors the DVD−LD offset drifts within acts (common
-  slope −988 ppm ≈ 1000:1001, plus wander), and soft-telecine duplicates tie neighbouring
+  slope −988 ppm ≈ 1000:1001, plus wander), and soft-telecine duplicates tie neighboring
   offsets. Alignment now fits a continuous curve per act (30 s knots, robust, smoothed) between
   refined breaks. Acceptance is the frame-by-frame consistency of the curves plus the reverse
   path.
@@ -171,7 +172,7 @@ validated by the owner running the app.
   silence as needed; a negative origin is allowed) as 24-bit FLAC with deterministic TPDF dither,
   so rebuilds are byte-identical.
 
-  This retires v38's `aresample 88200 → asetrate round(2×rate)` chain, which quantised the rate
+  This retires v38's `aresample 88200 → asetrate round(2×rate)` chain, which quantized the rate
   to 0.5 Hz (≈ ±5.7 ppm, ≈ 16 ms over an episode). Test: a 44144.37 Hz clock is restored to
   within 10 mHz at 1 kHz. `dvd-free-audio` uses it through `stages/ldaudio_build.py`, and so
   will `dvd-ld-audio`. `audio.intermediate_asetrate_hz` is no longer written, and
@@ -183,7 +184,7 @@ validated by the owner running the app.
   envelopes within ±8 s, then 5 ms envelopes with a parabolic peak. The search is bootstrapped
   by one 60 s window against the whole DVD, so no origin is guessed. Each match is mapped to
   master time through the accepted act curves (`ActMap`), and master = intercept + slope·wav is
-  fitted centre-referenced and robustly (Huber; outliers beyond max(4·MAD, 20 ms) dropped).
+  fitted center-referenced and robustly (Huber; outliers beyond max(4·MAD, 20 ms) dropped).
   Windows over act breaks, near-silent windows and weak peaks are rejected. A bug fix along the
   way: window starts are snapped to the envelope grids; `int()` truncation had biased the rate
   by 10 ppm in the synthetic test.
@@ -284,7 +285,7 @@ validated by the owner running the app.
     45–58 s. If there are none or several, it widens to 30–90 s, takes the one nearest 50.6 s,
     and records a note.
   - **Real-data check:** on S01E20's master the only candidate in the window is frame 1515
-    (50.55 s), exactly the DVD-measured programme start. The others are front matter (2.1 s) and
+    (50.55 s), exactly the DVD-measured program start. The others are front matter (2.1 s) and
     the main titles (109.6 s).
   - `delivery_plan`'s no-DVD route now includes `video-trim`, so both routes run start to finish.
 - **S3-CP12 — EFM robustness (P12).** `efm-decode` now attempts every capture.
@@ -313,7 +314,7 @@ validated by the owner running the app.
 
 - **S3-CP14 — PAD audit and repair (P9b).** Owner rules (2026-11-21): RIFE midpoint for a PAD
   that is not on a shot cut; on a cut with a DVD the correct frame is **borrowed from the DVD**,
-  scaled to the LD raster and colour-matched to the neighbouring LD frame; on a cut without a
+  scaled to the LD raster and color-matched to the neighboring LD frame; on a cut without a
   DVD the previous frame is held one more frame. New: `media/pads.py` (audit math: blackdetect
   blips ≤ 0.050 s, v38 `(m−pad)*4//5−head` projection, ±2-frame greedy matching, full accounting
   trimmed/inside-break/never-rendered/orphans, flank score `1−NCC(i−1,i+1)` on 48×36 descriptors,
@@ -364,11 +365,11 @@ and the two review windows exist. Nothing committed; v38 untouched.
 
 ### Checkpoints
 - **S2-CP1 — findings applied.**
-  - fstk: `media/audio_origin.py` — window-centre convention, centre-referenced fit, and the
+  - fstk: `media/audio_origin.py` — window-centre convention, center-referenced fit, and the
     cross-method origin agreement gate; `ORIGIN_AGREEMENT_S` = ¼ output frame ≈ 10.4 ms,
     **provisional until calibrated** on S01E20 saved windows + E07 (no saved audio-rate TSV exists
     on the device yet). Findings 0001/0002 updated with the decisions.
-  - v38: patch prepared in `docs/v38-patches/2026-11-21-findings-0001-0002/` (centre-referenced
+  - v38: patch prepared in `docs/v38-patches/2026-11-21-findings-0001-0002/` (center-referenced
     block in `measure_audio_rate.py` reports + explicit tail-trim/assert in `build_map.ps1` + a new
     v38 test + a `Versioning/` change note). Verified: applies cleanly; v38 non-GUI suite 515 passed
     (512 + 3 new). **Writing into the live v38 tree was denied by the session's safety layer**, so
@@ -385,14 +386,14 @@ and the two review windows exist. Nothing committed; v38 untouched.
     continued over streamed bytes; retry on dropped connections/5xx/429, immediate failure on other 4xx;
     v38-compatible `download-manifest.csv`, `download-verified.csv`, `download-status.json`,
     `SOURCE-ITEM.txt`). Tested against a local fake Archive incl. a mid-stream disconnect. Tightened the
-    identifier rule (`..` matched v38's regex; .NET had normalised it away).
+    identifier rule (`..` matched v38's regex; .NET had normalized it away).
   - `workspace/local_source.py` (v38 verbatim), `workspace/episodes.py` (workspace from a catalog entry or
     a local folder), stages `archive-download` (space gate on bytes still missing; new `SpaceNeed.target`)
     and `capture-inventory` (identity check, download-manifest cross-check, MD5s carried into the
     manifest's captures); engine: stages may propose declared `sources` updates.
   - `workflow/plans.py` intake template; CLI `fstk catalog search|coverage`, `fstk episode create
     --catalog|--local`, `fstk plan intake`; profile `catalog_path` (optional refreshed snapshot).
-  - PySide6 `ui/picker.py` (Series→Season→Episode tree, search, filter, local-state colours, details,
+  - PySide6 `ui/picker.py` (Series→Season→Episode tree, search, filter, local-state colors, details,
     create/open/local-folder) wired into the main window with "Episodes…" and "Run intake".
     Screenshot `docs/screenshots/episode-picker.png`.
 - **S2-CP3 — EFM audio decode + capture selection.**
@@ -438,7 +439,7 @@ and the two review windows exist. Nothing committed; v38 untouched.
     audition that keeps the playback position when you switch rows, "Go to" time, required note.
     "Choose selected capture" / "Accept automatic choice" write an `efm-select` plan that the main
     window runs (the stage re-verifies every WAV/report before recording anything).
-  - `DeliveryReview`: QC report picker, colour-coded gates, flagged intervals (double-click plays the
+  - `DeliveryReview`: QC report picker, color-coded gates, flagged intervals (double-click plays the
     deliverable from that point), standing warnings; Approve only for a QC report the engine is
     holding for review *and* with no failing/unverified gate; Reject whenever one is pending.
   - Main window: "EFM capture…" and "Delivery review…" buttons; delivery decisions in the Reviews tab
@@ -446,7 +447,7 @@ and the two review windows exist. Nothing committed; v38 untouched.
     backend). Screenshots: `docs/screenshots/efm-capture-review.png`, `delivery-review.png`.
 - **S2-CP6 — three more QC gates ported (only DVD-free sync remains).**
   - `qc/identity.py`: replacement identity for **every** repaired PAD (v38 sampled three) from one
-    sequential 48×36 grey thumbnail decode (`FFmpeg.gray_thumbnails`, exact frame index, no seeking);
+    sequential 48×36 gray thumbnail decode (`FFmpeg.gray_thumbnails`, exact frame index, no seeking);
     v38 descriptors/thresholds (OpenCV INTER_AREA for the images, own ≥ 0.99, separation ≥ 0.10);
     reads v38's `rife-pad-replacements-local.tsv` layout (or artifact `pad_replacements`). Failing PADs
     become review intervals.
@@ -522,7 +523,7 @@ and the two review windows exist. Nothing committed; v38 untouched.
 
 **State at hand-off:** 191 tests pass, ruff clean. Developed in a Linux container (Python 3.13,
 ffmpeg with libx265; no vspipe/Orc/Windows), synced to `Z:\FromStunToKill` with checksum
-verification. v38 untouched. No git repository was initialised and nothing was committed.
+verification. v38 untouched. No git repository was initialized and nothing was committed.
 
 **Built:** core (identity, fingerprints compatible with v38, atomic IO, locks, redaction) · typed
 machine profile + v38 converter · declared manifest registry, journaled store, lossless v38
@@ -674,7 +675,7 @@ without owner input. v38 treated as read-only reference.
     synthetic log with an interlaced insert, the 65–80 mic band and an unmatched frame;
     `ivtc_vpy_script` = v38 `build_map_vpy.render` with an optional in-script assertion against a
     *measured* frame count. I deliberately did **not** add a TDecimate frame-count formula
-    (partial-cycle behaviour unverified → would be an invented convention).
+    (partial-cycle behavior unverified → would be an invented convention).
   - **Finding 0002** (`docs/findings/0002-avisynth-negative-trim.md`): v38's Windows AVS line
     `Trim(start, -tail)` returns *tail* frames (AviSynth negative = frame count, confirmed in the
     AviSynth+ docs), so the Windows path cannot complete an episode with `tail_trim > 0` (QC gates
@@ -725,7 +726,7 @@ without owner input. v38 treated as read-only reference.
 
 ## CP16 — 2026-11-22 S01E20 smoke run (unattended)
 Full no-DVD chain passed on a 100 s real excerpt (4:2:2 10-bit HEVC out). Fixed: PAD payload fps made output variable-rate
-(real bug); QTempGaussMC option spelling is version dependent; smoke auto-approves review gates (labelled) and gained
+(real bug); QTempGaussMC option spelling is version dependent; smoke auto-approves review gates (labeled) and gained
 `--repair pp2` / `--rife-standin`. Missing on the device VM: `resize2` plugin, RIFE. See `docs/smoke/SMOKE-2026-11-22-S01E20.md`.
 
 ## CP17 — 2026-11-22 tool requirements: ranges + probes, not exact pins
@@ -737,18 +738,18 @@ No binaries are vendored (size, GPL redistribution for x265 builds, per-OS build
 ## CP18 — 2026-11-22 quality layer (video-quality, audio-quality, episode-report)
 Owner list implemented under the rule *grain is paramount, DVD is never a pixel source (only cut-PAD frames, crop/aspect locking)*.
 - `video-quality` (after pad-repair; encode follows): levels vs DVD (black/white/mid) + clipping, active-area crop and SAR/DAR lock,
-  chroma-noise / cross-colour metrics with **metric-gated chroma-only denoise** (luma bit-identical, proved), dropout map with
-  concealment **only from LD neighbour frames** (real pixel patches, integer even MVs, accepted only if ring match ≤ grain-expected
+  chroma-noise / cross-color metrics with **metric-gated chroma-only denoise** (luma bit-identical, proved), dropout map with
+  concealment **only from LD neighbor frames** (real pixel patches, integer even MVs, accepted only if ring match ≤ grain-expected
   cost and patch/ring grain ratio in (0.7, 1.4)), hybrid-cadence plan (advisory; timecodes file when video-origin stretches exist).
   Output: `finish_script` (stale-guarded) which `encode-final` prefers; `quality.dar` becomes the encode `-aspect`.
 - `audio-quality` (before remux): click/gap detection per channel, **short** defects only filled by least-squares LPC (order 32),
   longer/ambiguous reported; bit-identical elsewhere (`ld_audio_finished` FLAC only if repaired); channel/phase/LFE/swap checks,
-  R128 loudness + true peak (reported, never normalised), DVD 5.1 lossless-path record, subtitle timing vs speech envelope.
+  R128 loudness + true peak (reported, never normalized), DVD 5.1 lossless-path record, subtitle timing vs speech envelope.
 - `episode-report` (after qc-report): one JSON/markdown report (verdict CLEAN / REVIEW / FAIL), written next to the deliverable
   (`<name>.quality.md`) and to `reports/`, plus a contact sheet of the worst moments (leftover dropouts, QC intervals, concealed
   dropouts, audio defects left). Shown in the delivery review dialog as the "Episode quality report" tab.
 - Not done: hybrid *delivery* (59.94p/29.97p segments + Matroska timecodes) — needs mkvmerge and Windows validation; QC gates assume CFR.
-  Encoded-stream colour-tag check (`geometry.check_colour_tags` on the delivered file) is not yet wired into QC.
+  Encoded-stream color-tag check (`geometry.check_colour_tags` on the delivered file) is not yet wired into QC.
 
 ## CP19 — 2026-11-22 lossless stack master
 - The Orc stack master was ProRes HQ (`mov-prores`). It is not a QA-only copy: cadence, trim, PAD repair, quality and
@@ -772,8 +773,8 @@ only as a reviewed, opt-in source with side-by-side and in-context previews.
   identity, film cycles untouched, probe tags). `video.hybrid_choices` per stretch; `stretch-preview` renders
   side-by-side clips; GUI tab "Video-origin stretches" records the choice and plans a fresh encode.
 - `frame-fixes` (after pad-repair; chain = encode script → PAD splice → operator fixes → finishing):
-  interpolate (1–3 frames, refused across a cut), ld-patch (region from the neighbouring clean LD frame), dvd
-  (whole frame or region; PAD-borrow registration + colour match), leave. Grain of rebuilt frames is measured
+  interpolate (1–3 frames, refused across a cut), ld-patch (region from the neighboring clean LD frame), dvd
+  (whole frame or region; PAD-borrow registration + color match), leave. Grain of rebuilt frames is measured
   and flagged. `fix-preview` renders captured/fixed strips (DVD conformed beside LD) and, up to 2 s, in-context
   clips. GUI tab "Frame fixes". Verified on real VapourSynth (untouched frames identical, region bounds exact).
 - `encode-final` numbers re-encodes (`-r2`, …) instead of refusing; nothing is overwritten.
@@ -864,7 +865,7 @@ only as a reviewed, opt-in source with side-by-side and in-context previews.
 
 ## CP29 — Settings window, output settings (defaults + per episode)
 - `fstk.config.output`: six software encoders (x265 10/12-bit, x264 10/8-bit, SVT-AV1 10-bit, FFV1). x265 always
-  `-tune grain`; colour range always limited; average-bitrate mode = two passes (x26x only). Audio: LD stereo
+  `-tune grain`; color range always limited; average-bitrate mode = two passes (x26x only). Audio: LD stereo
   (FLAC default) · DVD 5.1 when present (FLAC default) · lossy compatibility stereo (AAC 256 default, owner: on).
 - Defaults in the profile (`output`), per-episode groups in the manifest (`settings.output`, whole-group override).
 - `encode-final` uses the effective settings, records `deliverable.video_encoding` (QC checks codec/profile/pix_fmt
@@ -927,7 +928,7 @@ dependencies are checked, installation prompts run, work can begin.
   `FromStunToKill.cmd` + `tools/launch.ps1`, `FromStunToKill.command`, `FromStunToKill.sh` + `tools/launch.sh`; each finds
   Python 3.12–3.15 or offers a sha256-verified python-build-standalone 3.12 under the machine folder.
 - VapourSynth on Mac: GitHub search showed the plugin work already exists upstream (community build repos archived in
-  favour of PyPI; upstream publishes macOS arm64 wheels, including TIVTC v4). Earlier "no mac wheel" claim was wrong
+  favor of PyPI; upstream publishes macOS arm64 wheels, including TIVTC v4). Earlier "no mac wheel" claim was wrong
   (checked the wrong platform tag). Decision: **no source builds**; the tested set is pinned for all platforms in
   `vendor/vapoursynth-plugins/LOCK.json` and the ten unmodified macOS arm64 wheels (~49 MB) are vendored with sha256s
   and provenance (README there). Needs macOS ≥ 15.
@@ -966,7 +967,7 @@ macOS arm64 wheels load on macOS 27. Causes and fixes for the four warnings:
   folder and the exact model.
 
 Tests: `tests/unit/test_install.py` 24 → 32, plus a retired-tool test in `tests/unit/test_profile.py`. Verified on
-Linux only; the macOS behaviour (Homebrew install offer, shared-folder pickup) is still owed a real run.
+Linux only; the macOS behavior (Homebrew install offer, shared-folder pickup) is still owed a real run.
 
 ## CP34 — first real Mac run (debug bundle `fstk-debug-20261123-122450`): vspipe, downloads folder, state in the app folder
 
@@ -1172,7 +1173,7 @@ names that no longer exist; required tools never found) and, if any, lists them 
   job (seen on the Mac). 
 - New `media/alignment_visual.py`: after the alignment the stage re-checks real pictures at up to 14 spots (the flagged
   stretches first, then each act's quarters/middle, first and last matched picture). At each spot the LD frame is
-  compared (160×120 grey, normalised correlation) with the DVD frames ±3 around the predicted one: *agrees* (best is
+  compared (160×120 gray, normalized correlation) with the DVD frames ±3 around the predicted one: *agrees* (best is
   the predicted frame ±1 and alike ≥0.80), *off by frames*, or *no similar picture* (<0.60). Frames come from
   `FFmpeg.frames_by_index` (sequential `select=eq(n,…)` chunks, never seeking). The result is `picture_check`,
   `picture_sheet` and a plain-language `review_summary` in the report, plus a PNG sheet (LD | DVD | difference, per
@@ -1211,14 +1212,14 @@ names that no longer exist; required tools never found) and, if any, lists them 
 - Approval points audited: engine reviews `dvd-alignment`, `cadence-review`, `delivery`; the EFM capture choice
   (window); the delivery window's rerun / stretch / frame-fix decisions. (The DVD file choice is a source choice,
   not a review; unchanged.)
-- New `ui/visual.py`: `TimelineBar` (programme bar, coloured stretches, clickable markers), `WaveStrip` (waveform +
+- New `ui/visual.py`: `TimelineBar` (program bar, colored stretches, clickable markers), `WaveStrip` (waveform +
   drop-out marks), `SpotViewer` (thumbnails, large view, view buttons, **Blink** between the first two views),
   `DetailsToggle` (numbers hidden unless asked), `headline_html`.
 - Stages describe what to show in a `review_view` block in their JSON report (verdict, tone, headline, timeline,
   sheet, spots with `views[].rect` into the sheet, how-to-look). `alignment_visual.review_view` (LaserDisc / DVD /
   Difference per spot). New `media/cadence_visual.py` + `cadence-evidence` writes `reports/cadence-sheet.png`
   (artifact `cadence_sheet`): when held, the flagged places at their most combed frame — close-up ×2 of the most
-  combed area (nearest-neighbour, fields stay visible), the next frame at the same place, the whole frame — plus two
+  combed area (nearest-neighbor, fields stay visible), the next frame at the same place, the whole frame — plus two
   clean places for comparison; plain-language reasons (`cadence_issues_plain`). Frames come from one sequential
   `frames_by_index` pass at native size, only when held. Best effort: a failure leaves a note picture.
 - Reviews tab: headline, timeline, spot viewer, how-to-look; the evidence list moved behind "Show the numbers";
@@ -1234,7 +1235,7 @@ names that no longer exist; required tools never found) and, if any, lists them 
   behind "Show the decoder's measurements".
 - Continuation: `MainWindow.start_plan` queues a plan while another run is going (started from `_done`) instead of
   dropping it; `continue_job` says when the running job picks the approval up itself; work started from a review
-  window closes it and raises the main window (`run_from_window`); a coloured banner above the tabs says what is
+  window closes it and raises the main window (`run_from_window`); a colored banner above the tabs says what is
   happening ("… approved — continuing: <steps>. Follow it on the Progress tab", queued, rejected, finished, stopped);
   when a run ends waiting for a review the app switches to the Reviews tab with it selected.
 - Tests: cadence pictures (fake ffmpeg), audio overview (block boundaries, fades, cache), Reviews tab spot viewer +
@@ -1251,7 +1252,7 @@ names that no longer exist; required tools never found) and, if any, lists them 
   (`ImportError: change_sources`) with nothing shown; Orc's percentage restarted (65% → 10%) and the bar sat at 57%
   for over three hours.
 - `config.profile.Profile.tool("vspipe")`: follows the running fstk environment's vspipe *before* the existence check,
-  and recognises an older fstk environment by its path even after it was deleted (the CP-era rule only worked while
+  and recognizes an older fstk environment by its path even after it was deleted (the CP-era rule only worked while
   the old one still existed).
 - New `workflow/preflight.py`, run by `Engine.run` before anything starts: the tools the plan's stages use
   (`ctx.tool("…")` found per stage module, or a stage's `tools`) must resolve, and ffmpeg/ffprobe/vspipe must answer
@@ -1382,7 +1383,7 @@ names that no longer exist; required tools never found) and, if any, lists them 
   with the filter's own error. Verified: without zsmooth it reports exactly PC-A's error.
 - Full suite 609 passed, 1 skipped (the real-QTGMC probe test needs VapourSynth; run by hand in the venv: PASS); the requirements hash changes, so each machine's launcher updates its environment.
 
-## CP56 — a finished PAD migration is recognised; a step's own input rewrite is not "a change" (PC-B bundle 2026-11-24 14:30)
+## CP56 — a finished PAD migration is recognized; a step's own input rewrite is not "a change" (PC-B bundle 2026-11-24 14:30)
 
 - S02E02 on PC-B: at 13:46 (CP53/54 code) stack-render removed the 83 PADs (83,229 → 83,146 frames, 6.5 min
   stream copy, original kept). Two faults followed:
@@ -1459,7 +1460,7 @@ names that no longer exist; required tools never found) and, if any, lists them 
 - Tests: `tests/unit/test_resume.py` (13 scenarios counting real step runs: failure, app closed mid-step, finished
   job, new job with added step and moved estimates, changed source, replaced value, changed params, redo plans,
   opt-out stages, same-result and different-result upstream re-runs, upstream failing then passing). One existing
-  test now asserts the new behaviour (a second delivery job keeps the first's finished step).
+  test now asserts the new behavior (a second delivery job keeps the first's finished step).
 - Full suite 636 passed, 1 skipped.
 
 ## CP61 — the video-origin stretches explained (owner, 2026-11-24)
@@ -1476,7 +1477,7 @@ names that no longer exist; required tools never found) and, if any, lists them 
 ## CP62 — 16:57 bundles (PC-A S01E20, PC-B S02E02): resume confirmed; two fixes; one open item
 
 - Resume worked on both: PC-A's job ran only stretch-preview (passed, 22 min, no retry needed) and
-  video-quality; PC-B kept stack-render (36 s check, migration recognised) and re-ran cadence (queued stale
+  video-quality; PC-B kept stack-render (36 s check, migration recognized) and re-ran cadence (queued stale
   since 14:20, before CP56/CP60), then DVD alignment, which restarted after the app was closed mid-step.
 - Fix 1: a 35 GB input was fully hashed on every resume when its stage named no scope (cadence's master: PC-B
   1 min 49 s of silence after Run, PC-A ~50 s). Inputs ≥ 1 GiB now default to size + head/tail, like large
@@ -1487,10 +1488,10 @@ names that no longer exist; required tools never found) and, if any, lists them 
   isolated QTGMC repair ranges (1 per ~55 frames; S01E20 has 1,497 ranges, 3,075 frames): the chain runs ~3× slower
   than without them (16 vs 49 fps), i.e. each isolated repair pays QTGMC's start-up. PC-A is slower still than
   this container, so something machine-side adds to it (not yet measured). Options for the owner: render the
-  finished chain once to a lossless intermediate both steps read, and/or batch neighbouring repair ranges.
+  finished chain once to a lossless intermediate both steps read, and/or batch neighboring repair ranges.
 - Tests: large-input scope, verifying note. Full suite 638 passed.
 
-## CP63 — the programme start is found positively: the DVD's opening pictures on the LD (PC-B bundle 2026-11-24 17:19)
+## CP63 — the program start is found positively: the DVD's opening pictures on the LD (PC-B bundle 2026-11-24 17:19)
 
 - S02E02 (PC-B): the alignment review showed spot checks on the LD's warning cards and "Feature Presentation".
   Report: an "act 1" at 4.0–40.0 s whose matches hopped across the DVD (offsets +566 → +54, RMS **52 frames**; real
@@ -1500,7 +1501,7 @@ names that no longer exist; required tools never found) and, if any, lists them 
 - Fix (owner's idea, made the primary rule): `alignment.find_opening` slides the DVD's first ~12 s of textured
   picture, as one sequence, over the first 15 min of the LD; found only with mean NCC ≥ 0.80 and ≥ 0.15 above any
   place more than 45 frames away. A DVD-only logo is skipped by trying the next stretch after a black gap (up to 4).
-  Found: that LD frame is the frame-exact programme origin and every LD sample before it is set aside as LD-only
+  Found: that LD frame is the frame-exact program origin and every LD sample before it is set aside as LD-only
   (`ld_only_edges` in the report). Not found, or the first act disagrees with it by > 2 frames: NEEDS-REVIEW with the
   reason. Second safety net: a short edge act whose samples scatter > 5 frames RMS from its own line is LD-only.
 - Real data, S01E20 (PC-A descriptors): opening found at LD 1514, NCC 0.974 vs runner-up 0.52, 0.5 s; full
@@ -1510,11 +1511,11 @@ names that no longer exist; required tools never found) and, if any, lists them 
 - Still open for S02E02: a 4.9 s stretch at 19:03.8–19:08.7 where the best DVD picture is 3 frames from the act line
   (NCC 0.93 vs 0.85). Real, not caused by the lead-in; it keeps the review for the owner to look at with Blink.
 
-## CP64 — DVD opening packs: the programme start without the DVD (ADR 0006)
+## CP64 — DVD opening packs: the program start without the DVD (ADR 0006)
 
 - Owner: package the first frames of the DVD releases so people without the DVDs still get the DVD start → LD
   post-title-card alignment; build the feature and package the episodes on hand (`Z:\Video\DS9S1D1`…`DS9S2D1`).
-- `fstk.media.opening_pack`: a pack is the DVD's opening run as alignment descriptors (48×36 grey, 30000/1001 grid,
+- `fstk.media.opening_pack`: a pack is the DVD's opening run as alignment descriptors (48×36 gray, 30000/1001 grid,
   no viewable pictures), the DVD frame where it starts, the run's length, the ffmpeg that made it, and how distinct
   the run is within the DVD's own first 200 s. Shipped under `src/fstk/data/dvd_openings/DS9/<code>.npz` + `index.json`
   (package data). `fstk openings export|list|check`; export refuses a non-distinctive run unless `--force`.
@@ -1558,7 +1559,7 @@ names that no longer exist; required tools never found) and, if any, lists them 
 
 - **S01E20 encode failed after finishing.** vspipe printed "Output 65392 frames", FFmpeg wrote and closed all 65392,
   the stream verified (null decode, frame count) — then vspipe's exit status was 0xC000013A (STATUS_CONTROL_C_EXIT,
-  a console control event). fstk had not stopped it (not cancelled). The same status hit `ffprobe -version` twice
+  a console control event). fstk had not stopped it (not canceled). The same status hit `ffprobe -version` twice
   that day (0.4 s). Cause outside fstk not found. Now: `process.run` repeats once a run under 30 s that ended so
   without fstk stopping it (not one whose stdout was streamed); `encode` accepts it only when vspipe reported serving
   every expected frame, FFmpeg exited 0 and the stream verifies — said in the report's `notes`.
@@ -1576,7 +1577,7 @@ names that no longer exist; required tools never found) and, if any, lists them 
 - **Redo after a rejected review re-decoded everything** (master descriptors 14 min each time): a held run records
   no artifacts. `_reusable` now also takes the newest descriptor file in the probe folder whose metadata names the
   same source.
-- **Start spot check** is 3 s into the programme instead of on the fade-up frame (S02E02: "no similar picture" at
+- **Start spot check** is 3 s into the program instead of on the fade-up frame (S02E02: "no similar picture" at
   NCC 0.63 on a near-black frame).
 - Not changed: the spot check still decodes the whole master once for its 13 pictures (PC-B: 14 min).
 - Tests: retry/no-retry cases, encode acceptance only after all frames, window script `rff=True`, held-run rerun
@@ -1648,19 +1649,19 @@ names that no longer exist; required tools never found) and, if any, lists them 
 ## CP72 — UI clean-up: menus, one Run button, banner, Progress as the run's home, DS9 palette (ADR 0007)
 
 - Owner: "Implement them all" (every recommendation in the project doc UI-ASSESSMENT), then the DS9 palette
-  (#513037 plum, #a2afdb periwinkle, #7d86a7 slate, #54585b grey, #462224 maroon) as accents on a light base.
+  (#513037 plum, #a2afdb periwinkle, #7d86a7 slate, #54585b gray, #462224 maroon) as accents on a light base.
 - Main window (`ui/app.py`): menu bar; one primary Run button (intake until the stack reference exists, then delivery;
   `Services.intake_done`); notifications bell; `Banner` with action buttons and standing "needs you" messages
   (`_needs_you`); tabs Progress · Reviews · Queue · Details (Jobs folded into the run picker, Manifest → Details);
   episode list with title and status (`Services.episode_status`); log strip collapsed by default, opens on failure,
-  warnings/errors coloured, "Only problems"; *Restart the app* after an update (`restart_app`).
+  warnings/errors colored, "Only problems"; *Restart the app* after an update (`restart_app`).
 - Progress (`ui/progress_panel.py`, `workflow/progress.py`): headline names the most serious problem (fixes S02E02's
   "ld-audio" for a failed retime); `STATUS_WORDS`; short step names (`step_help.STEP_NAMES`); bar only while running;
   saved durations (`StepProgress.took`); "not started" (`shown_status`); Pause/Cancel beside the bar; run picker
   (`Services.runs`); row right-click menu and double-click message; idle line shows machine time instead of "elapsed 0s".
 - Details (`ui/details.py`), DVD dialog leads with the recorded file (reachable? size, opening pack) and opens the
   search on "Change DVD…"; Queue empty hint; picker season rows show counts; Settings nav with icons and spacing;
-  `ui/theme.py` and `ui/colours.py` (palette-aware status colours).
+  `ui/theme.py` and `ui/colours.py` (palette-aware status colors).
 - Correction to the assessment: `FoldersDialog` is not a duplicate — Settings › Folders opens it for "Change…". Only
   the main window's never-shown Folders button and its handler were removed.
 - Tests: `tests/unit/test_ui_cleanup.py` (headline order, durations, not started, panel names/bars/menus/run picker,
@@ -1674,7 +1675,7 @@ names that no longer exist; required tools never found) and, if any, lists them 
   visible Settings › General setting that states its extra storage. Not implemented yet.
 - `docs/specs/hardware-encoding.md`: the warning text and every place it shows; the encoder suite (NVENC HEVC/AV1/H.264,
   Quick Sync HEVC/AV1, AMF HEVC/AV1, VideoToolbox HEVC/ProRes HQ, VA-API HEVC) with chroma/bit-depth limits;
-  detection by probe encode; quality scales; chroma refusal; colour-tag and grain-retention checks; fail closed (no
+  detection by probe encode; quality scales; chroma refusal; color-tag and grain-retention checks; fail closed (no
   silent software fallback); `gpu` resource; §7 the `finish-render` intermediate (FFV1 10-bit, ~33 GB per episode
   estimated from the 520 KB/frame figure, measured after the first one; default off; delete or keep after approval).
 - Owner follow-up: a hardware encode may be the only delivered copy — a global and per-episode setting (spec §8;
@@ -1732,7 +1733,7 @@ names that no longer exist; required tools never found) and, if any, lists them 
   it started (`describe_process`), and says to close it if no window is running that job.
 - Owner: **Remove episode…** is now checkboxes: *Just the episode entry in the app* · *Project (manifest, jobs,
   approvals, logs)* · *Working files* · *LaserDisc captures archive* (each with its folders and sizes) · *Everything*
-  (greys the others out). Ticking the project ticks (and locks) the entry; nothing is ticked at first and Remove stays
+  (grays the others out). Ticking the project ticks (and locks) the entry; nothing is ticked at first and Remove stays
   off until something is; total to free shown. `removal.PARTS`/`parts_of` (the old scope names still work). Removing
   only the entry writes `removed-from-list.json` (the episode leaves the list, its project and files stay); adding the
   episode again (catalog or local folder) brings it back. Captures from a folder the person chose are shown with path
@@ -1775,7 +1776,7 @@ After the frozen window (CP79) was force-closed, every Run intake on S02E01 refu
 
 "From local folder…" on S01E19 failed with "DS9:S01E19 already has a workspace". Owner: either overwrite the previous manifest or inherit it.
 
-- `workspace/episodes.py`: `existing_for_local(profile, folder)`; `create_from_local(..., existing="error"|"inherit"|"replace")`. `inherit` keeps the project (work, approvals, settings), un-hides it, and sets `sources.downloads_override` to the chosen folder in one manifest transaction (journalled). `replace` deletes the old project record through `remove_episode({"project"})` (refuses while a job runs; media untouched) and creates a fresh manifest. The CLI keeps the old refusal.
+- `workspace/episodes.py`: `existing_for_local(profile, folder)`; `create_from_local(..., existing="error"|"inherit"|"replace")`. `inherit` keeps the project (work, approvals, settings), un-hides it, and sets `sources.downloads_override` to the chosen folder in one manifest transaction (journaled). `replace` deletes the old project record through `remove_episode({"project"})` (refuses while a job runs; media untouched) and creates a fresh manifest. The CLI keeps the old refusal.
 - `ui/picker.py`: when the episode has a project, a dialog offers Keep the project / Replace it / Cancel, with what each does. `ui/services.py`: `existing_for_local`, `existing=` passthrough.
 - Tests: inherit re-points the sources and keeps the work; replace gives a new manifest and keeps media. Suite 702 passed, 1 skipped.
 
@@ -1809,13 +1810,13 @@ S02E02 delivery QC failed "retime output gaps" (edit@1863.1s) although the curre
 Creating a workspace (the step that starts a download) stopped with "Cannot create workspace: …\device.json belongs to machine 'LENOVO-LEGION-5', this profile is 'Lenovo-Legion-5'; profiles and identities are never copied between machines". It is the same PC.
 
 - Cause: `device.json` was written on 2026-11-24 from the v38-imported profile, whose `machine` was upper-case. `fstk setup` later rewrote `machine.json` from `socket.gethostname()` (`Lenovo-Legion-5`). `workspace/device.py` compared the two names exactly, so the machine-local identity (and, next, the shared `devices/<NAME>-<ID>/device.json` marker) looked like another computer's file. Host names are case-insensitive on Windows and macOS.
-- `core/fsio.py`: new `same_host(a, b)` (trim + casefold). `workspace/device.py` uses it for `device.json` and the shared device marker; `LockInfo.local_process_alive` uses it so an old lock written with the other spelling is still recognised as this host's (otherwise it would count as another machine's and never be cleared); `workspace/space.py` uses it when pruning dead reservations (a stale row under the other spelling would otherwise keep counting against free space).
+- `core/fsio.py`: new `same_host(a, b)` (trim + casefold). `workspace/device.py` uses it for `device.json` and the shared device marker; `LockInfo.local_process_alive` uses it so an old lock written with the other spelling is still recognized as this host's (otherwise it would count as another machine's and never be cleared); `workspace/space.py` uses it when pruning dead reservations (a stale row under the other spelling would otherwise keep counting against free space).
 - Also normalized the two existing markers on this PC to the profile's spelling (`%APPDATA%\FromStunToKill\device.json` and `W:\FSTK Shared\devices\LENOVO-LEGION-5-4623C9A8\device.json`; same instance id `4623C9A8`, folder name unchanged), so the running app — which still holds the old code — unblocks without a restart.
 - Tests: identity and shared marker match the same host in any case; a lock naming this host in upper case is still local; a dead reservation from this host in upper case is pruned. Subset 41 passed; the one failure (`test_presence_handoff_adopt_and_freeze`, symlinked volume path) is the pre-existing Windows symlink-resolution difference, unrelated to this change.
 
 ## CP86 - Run intake for another episode while one is running (2026-11-28)
 
-While one episode's plan ran in the window, selecting another episode greyed out Run intake: the gate was "this
+While one episode's plan ran in the window, selecting another episode grayed out Run intake: the gate was "this
 window has a run", not "this episode has a run". The owner wants a download to start while processing carries on.
 
 - `ui/app.py`: `set_run_enabled` still reflects the window's own run, but `_allow_intake_beside_run` re-enables Run
@@ -1911,7 +1912,7 @@ Progress tab for that episode showed an old/interrupted job. Two causes, both in
 - The 1 s timer now runs while a queue item runs too (`_tick`): it refreshes the labels of running episodes
   once a second (a 4 MB download block is not a reason to re-read every job), while the panel follows the
   queue's events directly. `_done` keeps the timer going when a queue item is still running; the queue going
-  idle stops it. A waiting item's saved result is labelled "waiting in the queue", so an old finished run is
+  idle stops it. A waiting item's saved result is labeled "waiting in the queue", so an old finished run is
   not mistaken for work that is going on.
 - Tests: `test_ui.py::test_episode_status_follows_the_queue` (waiting → running 42% → failed → stopped →
   waiting) and `::test_the_progress_tab_follows_a_queue_run_live` (the queue's tracker is shown, 42% → 75%
@@ -1990,7 +1991,7 @@ Progress tab for that episode showed an old/interrupted job. Two causes, both in
 - **Edits made of two steps.** The S02E08 failures were real: out 19:45–19:55 measured −60 ms (an ordinary chunk
   too), and the 10 s before 4:21 −300 ms; the steps after both edits were right. The windows `dvd-ld-audio` matches
   are 12 s apart and both lay between the last window and the edit. `retime_map.refine_gaps` scans every gap between
-  segments (3 s windows, 0.25 s, ±0.5 s lag against both neighbours) and inserts a segment where ≥ 1.5 s sits at a
+  segments (3 s windows, 0.25 s, ±0.5 s lag against both neighbors) and inserts a segment where ≥ 1.5 s sits at a
   steady third offset; `build_map` then places two switches. Listed as `sub_segments` in the retime map.
 - **LD-only fills started late.** For an LD-only edit the stretch neither line matches is the LD-only material
   itself; the score difference there is noise, and the cut landed anywhere in it (2.25 s late for a 2.8 s fill in
@@ -2014,9 +2015,9 @@ Progress tab for that episode showed an old/interrupted job. Two causes, both in
 - Debug bundles are named `fstk-debug-<machine>-<time>.zip` (`diagnostics.bundle_name`; app and `fstk bundle`).
 - Fresh S02E08 retime with CP94: PASS, median −5.5 ms, 100 % within 20 ms, all 7 edits line up; refine_gaps found the
   −55 ms step before 19:57 (sub-segment 1237.25–1246.75 s wav) and the LD-only fill moved from 4:20.6 to 4:18.1.
-- Flex S02E05 analysed (see the session reply / next CP): a window run of the same episode, started before the
+- Flex S02E05 analyzed (see the session reply / next CP): a window run of the same episode, started before the
   duplicate-run guard reached Flex, invalidated the queue job's cadence output at close; on restart the queue job
-  started again from cadence. S02E07's cancelled stack render left a partial master under the final name.
+  started again from cadence. S02E07's canceled stack render left a partial master under the final name.
 
 ## CP97 — every run through the queue; one job per episode; Progress tab follows the live job (ADR 0009)
 - Owner, after the Flex S02E05 restart (a window run of the episode beside the queue's job changed the queue job's
@@ -2056,7 +2057,7 @@ Progress tab for that episode showed an old/interrupted job. Two causes, both in
   the LD: `edge_band` cuts leading rows that are black, data (line-21 captions) or the half-line (each row against
   the row two away, per half, over the frames); `side_edges` finds each side's edge as the first column holding 90 %
   of the plateau against the column 4 further in (median over frames with picture beside that edge; stretches widen
-  it only for a ≥3-column shift); all rounded to even towards the band/bar. 120 sampled frames for geometry (the
+  it only for a ≥3-column shift); all rounded to even toward the band/bar. 120 sampled frames for geometry (the
   36 for levels and the DVD unchanged). With a DVD: each sample's DVD frame is the best match in its ±4 window,
   `register` (OpenCV ECC) places the DVD on the LD, `lock_geometry` takes the SAR from the registration (DVD SAR ×
   sy / sx) instead of forcing the DVD's DAR, and `dvd_cross_check` flags a trim that cuts picture the DVD shows.
@@ -2076,7 +2077,7 @@ Progress tab for that episode showed an old/interrupted job. Two causes, both in
 
 ## CP100 — Episode picker: Begin download
 - "Use the app's folder" is now "Download to default".
-- New "Begin download" button, right of "Download to…" and "Download to default"; greyed until an episode is selected (for a linked pair, until a valid pair is). It creates or opens the workspace and starts that episode's intake through the queue.
+- New "Begin download" button, right of "Download to…" and "Download to default"; grayed until an episode is selected (for a linked pair, until a valid pair is). It creates or opens the workspace and starts that episode's intake through the queue.
 - Tests: `test_begin_download_needs_a_selection_and_asks_the_app_to_start_intake`.
 
 ## CP101 — Resumed download: progress and time left match what is happening
@@ -2154,10 +2155,10 @@ Owner: "Let's do it" — render the same short stretch with several comb setting
 
 Checked first, from the stage manuals shipped with the installed Decode-Orc (Legion): the Video Sink's only noise reduction (`noise_reduction`) is off by default and the template does not set it, so masters have no decoder NR. The template's `adapt_threshold: 0.1` / `chroma_weight: 2` (Orc defaults 1.0 / 1.0) came from the earlier runbook's "sink baseline", unmeasured. Frame Map ranges are stored 0-based (every capture map starts `0-…`).
 
-- `quality/comb_test.py`: for an episode whose captures are on disk, its own stack project (time-code PADs out, as for the master) is rendered once per setting with a **Frame Map between the Stacker and the Video Sink** limited to three 120-frame windows (20/50/80 % of the stack, or `--at` starts); Orc builds only the frames asked for. Settings: template 0.1/2, Orc default 1/1, 0.1/1, 1/2, 3/1 (`noise_reduction: 0` set explicitly in each). Every 3rd frame (4 frames at each window edge skipped: their 3D-comb neighbours are another window) is measured with the video-quality metrics: cross-colour ratio, dot crawl in luma and chroma, Cb/Cr noise, luma grain, and the luma change against the template's render. Suggestion: lowest mean of the five cleanliness metrics relative to the template's, excluding any setting that lowers luma grain by more than 3 %. Report: `report.json` + `report.html` (table, and for each window's middle frame a picture and a Cb/Cr ×4 view per setting) in `<reports>/comb-test-<time>/`.
+- `quality/comb_test.py`: for an episode whose captures are on disk, its own stack project (time-code PADs out, as for the master) is rendered once per setting with a **Frame Map between the Stacker and the Video Sink** limited to three 120-frame windows (20/50/80 % of the stack, or `--at` starts); Orc builds only the frames asked for. Settings: template 0.1/2, Orc default 1/1, 0.1/1, 1/2, 3/1 (`noise_reduction: 0` set explicitly in each). Every 3rd frame (4 frames at each window edge skipped: their 3D-comb neighbors are another window) is measured with the video-quality metrics: cross-color ratio, dot crawl in luma and chroma, Cb/Cr noise, luma grain, and the luma change against the template's render. Suggestion: lowest mean of the five cleanliness metrics relative to the template's, excluding any setting that lowers luma grain by more than 3 %. Report: `report.json` + `report.html` (table, and for each window's middle frame a picture and a Cb/Cr ×4 view per setting) in `<reports>/comb-test-<time>/`.
 - `FFmpeg.planes()`: chosen frames as Y/Cb/Cr planes (10-bit 4:2:2, for measuring).
 - `Services.comb_test_ready` / `Services.comb_test`; CLI `fstk episode comb-test EPISODE [--at FRAME …]`; Episode › **Compare comb-filter settings…** (background, banner with Stop, opens the report when done).
-- Tests: `test_comb_test` (the test project: Frame Map wired in, settings set, PADs as the master's; windows; suggestion keeps grain; a full run with a stand-in Orc writing synthetic FFV1 → measured, suggested, report and stills written). Still colour conversion checked against FFmpeg's own render of a test pattern.
+- Tests: `test_comb_test` (the test project: Frame Map wired in, settings set, PADs as the master's; windows; suggestion keeps grain; a full run with a stand-in Orc writing synthetic FFV1 → measured, suggested, report and stills written). Still color conversion checked against FFmpeg's own render of a test pattern.
 - Next: the owner runs it on an episode with captures on disk; the winner (confirmed by eye) goes into `templates/stack_template.orcprj` with `noise_reduction: 0`, and the reason into this log and the finding doc.
 - CP108 follow-up (owner: "Not possible for S02E09 — the captures were deleted after the stack"): `comb_test_ready` no longer refuses a handed-off episode — the test only reads its captures and stack project and writes its own report folder — so Flex can run it on an episode it handed off before the stack while its captures are still there. Readiness still needs the stack project, `stack.frames` and the captures on this machine; after "Delete the captures" it says so. For a new episode: choose "Don't delete yet" at the prompt after its stack, run the comparison, then Episode › Delete the captures….
 
@@ -2187,7 +2188,7 @@ Owner: "When a handoff is prompted from one machine, have a popup on the target 
 
 ## CP111 — Comb-filter setting kept (0.1 / 2); Orc noise reduction pinned off; comparison tool removed (2026-12-01)
 
-- Result of the CP108 comparison on S02E11 (three 120-frame windows, NR 0 for every setting; score = mean of five cleanliness metrics relative to the template, lower is cleaner): template 0.1/2 = 1.000; Orc default 1/1 = 1.020; 1/2 = 1.022; 3/1 = 1.022; 0.1/1 = 0.995. Every setting with threshold ≥ 1 is essentially the same and slightly worse. 0.1/1 trades ~5 % less Cb/Cr noise for ~2.5 % more cross-colour and ~3 % more luma dot crawl. Grain is within 1 % across all of them. Stills (picture and Cb/Cr views, including the gold brocade costume) show no visible difference. Owner: keep 0.1/2. The comb filter is not the lever for colour noise; the chroma denoise after stacking is (claude/FINDING-CHROMA-DENOISE-AND-TOPAZ.md, B4).
+- Result of the CP108 comparison on S02E11 (three 120-frame windows, NR 0 for every setting; score = mean of five cleanliness metrics relative to the template, lower is cleaner): template 0.1/2 = 1.000; Orc default 1/1 = 1.020; 1/2 = 1.022; 3/1 = 1.022; 0.1/1 = 0.995. Every setting with threshold ≥ 1 is essentially the same and slightly worse. 0.1/1 trades ~5 % less Cb/Cr noise for ~2.5 % more cross-color and ~3 % more luma dot crawl. Grain is within 1 % across all of them. Stills (picture and Cb/Cr views, including the gold brocade costume) show no visible difference. Owner: keep 0.1/2. The comb filter is not the lever for color noise; the chroma denoise after stacking is (claude/FINDING-CHROMA-DENOISE-AND-TOPAZ.md, B4).
 - `templates/stack_template.orcprj`: Video Sink `noise_reduction: 0` set explicitly (already Orc's default, i.e. off). New stack projects now match what was measured and stay without decoder NR if Orc's default ever changes. Existing episodes' stack projects are unchanged (same result).
 - Removed, at the owner's request now that the question is answered: `quality/comb_test.py`, `FFmpeg.planes()`, `Services.comb_test_ready` / `comb_test`, CLI `fstk episode comb-test`, Episode › Compare comb-filter settings…, `tests/integration/test_comb_test.py`. It is still in history (CP108 and follow-ups) if the question ever comes back. The CP109 follow-up's ffprobe cancel (`_probe_json(..., cancel)`, `count_frames(cancel=)`) stays; it is general.
 
@@ -2376,7 +2377,7 @@ from before the overnight crash was "interrupted", and the wait never replaced i
   saved interrupted/failed status; the headline reads "Waiting to start <step> (one heavy job at a time)". Not a
   problem, so no banner.
 - Queue: a live `Item.waiting_turn` (running, no step executing, a step waiting for the heavy slot) follows the
-  engine's events. `queue.status_text()` gives "Waiting" for it. Used by the Queue tab's Status column and colour, its
+  engine's events. `queue.status_text()` gives "Waiting" for it. Used by the Queue tab's Status column and color, its
   summary counts ("1 running · 2 waiting"), the episode picker ("intake waiting"), the "already in the queue"
   message, and this machine's published status (listed as queued, not running, for the other machines).
 - A real block or failure is unchanged.
@@ -2436,7 +2437,7 @@ last 2–3 seconds — aren't errors"):
   heavy slot (still one prep step at a time per run).
 - `single_black_frames(..., end_s=)` marks a single black frame starting in the last `END_GRACE_S` = 3 s as
   `at_end`; QC does not count those as missing pictures and names them in the detail ("1 more in the last 3 s (end of
-  the programme, not counted: frame [65291])"). S02E12's only one was its last frame (65291 of 65292).
+  the program, not counted: frame [65291])"). S02E12's only one was its last frame (65291 of 65292).
 Suite 926 passed, 1 skipped.
 
 ## CP133 — downloads never wait for, or hold up, a restart; the queue says when it waits for one, and can start anyway (2026-12-02)
@@ -2452,7 +2453,7 @@ new queue item".
   `busy(ignore_downloads=True)` leaves out intakes still downloading; restart-when-idle, `restart_app` and closing for
   a restart use it, so a download never delays a restart, and the restart stops it without asking (it resumes from
   what is on disk; the item goes back to queued). A window run that is only downloading is treated the same.
-- Queue tab: a held item reads "Waiting for restart" (grey) with the reason in "Now"; a running item on its last step
+- Queue tab: a held item reads "Waiting for restart" (gray) with the reason in "Now"; a running item on its last step
   before the restart says so; the summary line says a restart is waiting. "Start anyway" (shown only then) releases
   the selected held item, or lets a running one carry on past its step: it runs to its end, the restart waits for
   it, and a second update does not stop it again (`start_despite_restart`, `restart_hold`).
@@ -2552,7 +2553,7 @@ stayed blocked: only the Queue tab's re-check put items back.
   (`Services.requeue_after_space(episode)`); the download they plan has shrunk to what is still missing.
 - The Progress tab's re-check: when every space-blocked step now fits and no engine runs, the job's queue item that
   stopped for space waits again, and the queue starts.
-- The log now says when a bring or send starts and ends (how much, and finished, cancelled or the error). Before, a
+- The log now says when a bring or send starts and ends (how much, and finished, canceled or the error). Before, a
   transfer showed only in the banner, which made this run hard to read.
 - Debug bundles carry an episode's `adopted.json` and `media.json` (keys naming a token, secret, password or key are
   hidden), so a stuck hand-off can be read from the bundle.
@@ -2788,7 +2789,7 @@ reading package versions at once (150 runs, Linux, Python 3.13) and got no hang.
 simultaneous version lookup, but it is not proven.
 
 **Changes**
-- **One version lookup at a time** (`tools/requirements.resolve_versions`): a lock serialises it, package versions
+- **One version lookup at a time** (`tools/requirements.resolve_versions`): a lock serializes it, package versions
   are read once per process, and each program's `-version` is run again only when its file changes (size or
   modified time). Two runs starting together no longer do the same lookups side by side, and a resume no longer
   runs the three programs a second time.
@@ -2809,7 +2810,7 @@ simultaneous version lookup, but it is not proven.
   - verifying and running are never called stuck;
   - the report names the waiting function;
   - the engine reports its phases;
-  - version lookups are serialised and cached, and re-run after a program update;
+  - version lookups are serialized and cached, and re-run after a program update;
   - the bundle carries `threads.txt`.
 - Test fix: the UI tests' `queue_idle` now lets the window take the run's last signals before the test looks. The
   quicker resume made "Reviews (1)" and the log line race the check, in 1 of 2 runs of `test_main_window_smoke` and
@@ -2903,7 +2904,7 @@ Voyager S01E01 (Caretaker, Part I): every 30 s window was flagged, so the window
 the whole episode, and the review showed one frame per interval — a single most-combed frame, no clean comparison
 (no window was clean). `choose_spots` now draws on the finer lists (unmatched runs, video-insert regions, combed runs
 of 10+ frames, short intervals) instead of a merged interval that spans many windows; it picks worst kind first,
-spread across the programme (minimum gap relaxes if there are too few), and when no clean sample exists it uses the
+spread across the program (minimum gap relaxes if there are too few), and when no clean sample exists it uses the
 two calmest windows ("calmest place, for comparison"). Unmatched runs always rank first. On the real report: 6 insert
 places from 0:06 to 32:16 plus 2 comparison frames. The hold itself (repair 7.88 % > 6 %, 17 inserts > 12) is unchanged.
 Tests: tests/unit/test_cadence_spots.py.
@@ -3014,7 +3015,7 @@ needs-you banners up that chance rarely came. Nothing was logged, so the miss le
 Tests: a step announced as passed is not busy (only that job's step); a declined offer says why in the log; the
 queue event asks at stack-render and video-quality with the job and step.
 
-## CP154 - QC's absolute A/V points fit a short programme (Flex, VOY S01E01 Caretaker Part I, 2026-12-05)
+## CP154 - QC's absolute A/V points fit a short program (Flex, VOY S01E01 Caretaker Part I, 2026-12-05)
 
 The delivery failed QC on one gate: `absolute A/V: ERROR requested master time 2650.951s is outside the sampled
 alignment range 51.552..2618.616s`. Every other gate passed (frame count 61612, between-track sync +5.0 ms rms
@@ -3023,11 +3024,11 @@ alignment range 51.552..2618.616s`. Every other gate passed (frame count 61612, 
 **Cause.** The gate measures at fixed output times `DEFAULT_POINTS = (100, 500, 900, 1400, 1900, 2400, 2600)`, each a
 60 s window. Part I's deliverable is 2569.8 s (a full-length episode is longer): the 2600 s window starts after the
 file ends, and its master time (delta 50.95 + 2600) is past the last alignment sample. One unfit point stopped the
-whole gate. It is a QC sampling fault, not a sync fault, and not specific to the pair as such: any programme shorter
+whole gate. It is a QC sampling fault, not a sync fault, and not specific to the pair as such: any program shorter
 than ~2660 s would hit it, and two-part halves are the first that are.
 
 **The two-part checks behind it (all as ADR 0008 expects).** The DVD is the combined feature (5516.5 s). Part I's
-alignment covers the whole programme in 5 acts (consistency 0.998, reverse agreement 0.991, auto-accepted); the
+alignment covers the whole program in 5 acts (consistency 0.998, reverse agreement 0.991, auto-accepted); the
 retime map's last DVD piece ends at DVD 2568.73 s, one frame from the deliverable's end, so the DVD carrying on
 into Part II did not leak into Part I's retime or audio (ADR 0008's "not yet checked"); the retime audio
 verification holds a steady ~-5 ms.
@@ -3038,7 +3039,7 @@ against that end so the last stretch is still measured. `absolute_av` uses it un
 the points it used. Caretaker Part I: 100, 500, 900, 1400, 1900, 2400, 2506. A full-length episode is unchanged.
 
 Tests: the Caretaker numbers give those points; a full episode keeps the defaults; nothing is placed before the
-alignment starts; a 900 s programme with the DVD running on past it measures and passes with the default points.
+alignment starts; a 900 s program with the DVD running on past it measures and passes with the default points.
 
 ## CP155 - the Progress tab's space Refresh works on a queue run (Flex, VOY S01E02, 2026-12-07)
 
@@ -3130,8 +3131,8 @@ retime, the less there was to measure. DS9 episodes so far all had switches (LD 
 is no rms or slope error) and otherwise adds windows spread through the clear segments (`more_sync_points`) up to
 `SYNC_MAX_WINDOWS` (7). Parallax: 35, 455, 875, 1295, 1377, 1855, 2275 s.
 
-Tests: a retime with no switches gives 7 non-overlapping windows spread over the programme and clear of the LD tail;
-v38's three-midpoint characterisation is unchanged.
+Tests: a retime with no switches gives 7 non-overlapping windows spread over the program and clear of the LD tail;
+v38's three-midpoint characterization is unchanged.
 
 ## CP160 - a two-part story is also delivered as one joined file (Flex, VOY S01E01+E02 Caretaker, 2026-12-08)
 
@@ -3143,7 +3144,7 @@ that stage, and the ADR is amended.
 Part II's delivery review). It needs Part I's delivery approved too (`qc.video_md5` committed, file size equal to its
 `qc.delivered_bytes`) and both files on this machine; otherwise it is blocked and says which.
 - Joins by stream copy (ffmpeg concat demuxer), never re-encoding. It first compares the parts' streams: order,
-  codecs, picture size, pixel format, frame rate, colour, the video's parameter sets (`extradata_hash`: x265 writes
+  codecs, picture size, pixel format, frame rate, color, the video's parameter sets (`extradata_hash`: x265 writes
   them once in the header, so a Part II with different ones would not decode after the join), and the audio formats.
   A mismatch stops the step naming each difference.
 - Chapters "Part I" and "Part II", the story's title in the file. Name: `<Series> - S01E01-E02 - <pair title> - LD.mkv`
@@ -3276,7 +3277,7 @@ Part II's priming packets also overlapped the end of Part I's AAC track.
 - The concat list gives each part `inpoint 0` and Part I a `duration` of exactly its pictures (frames x 1001/24000),
   and ffmpeg runs with `-copyts`, so the parts' own times go through unchanged.
 - A primed track (AAC, MP3, Opus, Vorbis) is not stream copied across the join: it is made again for the whole joined
-  programme from the lossless track it was made from (`deliverable.audio_layout`: compatibility ← LD audio), with the
+  program from the lossless track it was made from (`deliverable.audio_layout`: compatibility ← LD audio), with the
   same codec, bitrate and channels. The parts must have been delivered with the same audio layout.
 - Every stream's title, language and default flag are set from Part I explicitly (a re-made track would otherwise
   carry its source's title); Part II's chapter starts at Part I's picture length, not its container length.
@@ -3337,7 +3338,7 @@ deletion is on deck following a successful stack render."
 
 - `ProgressPanel`: every Stack render row has a **Delete** button in the icon column (beside Restart from here),
   always shown. It is usable only when the row's step has passed and the window says the captures can be deleted
-  now (`set_captures_deletable`); otherwise it is greyed out and its tooltip says why ("the stack render has not
+  now (`set_captures_deletable`); otherwise it is grayed out and its tooltip says why ("the stack render has not
   passed yet", "they are still needed: the EFM audio is not decoded and chosen yet", "there are no captures of this
   episode on this machine", "this episode is being worked on elsewhere", …). The icon column widens to fit it
   without being remembered as the person's width.
@@ -3347,8 +3348,8 @@ deletion is on deck following a successful stack render."
   listing the files and size, then the deletion and its record.
 - "Don't delete yet" leaves the button usable: it only stops the prompt.
 
-Tests: only the Stack render row has it; greyed before the step passes, usable once it has and deletion is on offer,
-greyed for a frozen episode and once the captures are gone; clicking asks to confirm.
+Tests: only the Stack render row has it; grayed before the step passes, usable once it has and deletion is on offer,
+grayed for a frozen episode and once the captures are gone; clicking asks to confirm.
 
 ## CP169 - a hand-off reaches the other machine in about 2 s: the doorbell (owner request, 2026-12-09)
 
@@ -3430,7 +3431,7 @@ start phase 1 with naming. This is phase 1, step 1 (A1 + B1 + B3 of the finding)
 Tests: tests/integration/test_any_laserdisc.py (8), test_core identity tests; test_intake_flow's "multiple codes"
 case now states the ADR 0015 change.
 
-Next (phase 1): A4 programme start as a choice (a non-Trek disc stops at video-trim today: the fade-up rule is DS9's),
+Next (phase 1): A4 program start as a choice (a non-Trek disc stops at video-trim today: the fade-up rule is DS9's),
 A2 single capture, A3 analogue sound + track choice, capture labels from any file names (`ALIENS_A.tbc` is refused
 by CAPTURE_RE today).
 
@@ -3464,7 +3465,7 @@ The exit-1s are `orc-cli --version` (known).
 Tests: tests/unit/test_catalog_integrity.py (8); test_catalog_index counts S03E04 as not startable;
 test_intake_flow's wrong-folder case reads the new message.
 
-## CP174 - you choose where a disc's programme starts; capture labels from any file names (owner, 2026-12-10)
+## CP174 - you choose where a disc's program starts; capture labels from any file names (owner, 2026-12-10)
 
 Phase 1 of making fstk usable for any LaserDisc (project doc PLAN-ANY-LASERDISC.md), steps 4 and 6 of the plan. Owner:
 "Offer a thumbnail for each second of material from the first two minutes of material (so, 120) for the user to
@@ -3474,17 +3475,17 @@ pick a starting point. Also offer here, 'Include everything' so they don't need 
   Star Trek and has no DVD (`needs_choice`; DS9/VOY/TNG and every DVD route unchanged), after stack-render and
   before video-trim. Without a choice it writes 120 thumbnails (192×144 JPEG; the first master frame at or after
   each whole second: 0, 30, 60, … 3567) and an index to evidence/programme-start/, then stops: "choose where the
-  programme starts". The choice (`start`: "all" or a second 0-119) is recorded in `video.programme_start` (new
+  program starts". The choice (`start`: "all" or a second 0-119) is recorded in `video.programme_start` (new
   choice field) and reports/programme-start-choice.json. A choice carries `chosen_utc`: an older job resumed later
   never puts back a choice a newer one replaced. A plain Run keeps the recorded choice.
 - `video-trim`: for such a project, requires the choice, takes the choice file as an input (a new choice makes the
   trim out of date by itself) and starts the output exactly at the chosen master frame (`decide(..., exact=True)`:
   no fade-up search, no black lead). "Include everything" starts at master frame 0.
-- App: the window "Where does the programme start?" (ui/programme_start_view.py): 120 thumbnails labelled m:ss,
+- App: the window "Where does the program start?" (ui/programme_start_view.py): 120 thumbnails labeled m:ss,
   double-click or select + "Start at 0:42", or "Include everything". It writes the delivery plan with the choice
   on its programme-start step (`Services.write_programme_start_plan`), so the delivery carries on by itself. The
-  banner says "Choose where the programme starts…" with "Choose the start…" and "Include everything" (no review
-  needed); Episode › Programme start… (shown only for such projects). Step help, overview group, timing default.
+  banner says "Choose where the program starts…" with "Choose the start…" and "Include everything" (no review
+  needed); Episode › Program start… (shown only for such projects). Step help, overview group, timing default.
 - Capture labels (ported local_source, deliberate change): when every TBC name ends in a unique "-L1"-style tag,
   those are the labels as before; otherwise the captures are numbered C1, C2, … in name order (`capture_labels`)
   instead of "cannot derive a safe capture label" (ALIENS_A.tbc, side1.tbc).
@@ -3535,7 +3536,7 @@ or to include them all as separate tracks in the output." This completes phase 1
   not Star Trek or whose captures carry analogue sound (a Star Trek episode with only digital sound: unchanged, no
   step, its "LD 2.0 (original Dolby Surround)" title). One kind of sound: it is the track. Both: the step stops
   ("choose the sound") until `choice` is digital, analogue or all (both; digital first), with `chosen_utc` as for
-  the programme start. Analogue sound comes from the EFM-chosen capture if it has it, else the stack reference,
+  the program start. Analogue sound comes from the EFM-chosen capture if it has it, else the stack reference,
   else the first with it, and is made into a 44.1 kHz 16-bit stereo WAV (`ld_analogue_native`); its origin is its
   capture's lead-in in the Orc alignment map. Titles from 12 measured 5-s windows: "LD digital stereo", "LD
   analogue mono", "LD analogue (left channel only)". Recorded in `audio.sound_tracks` (new choice field). With no
@@ -3594,16 +3595,16 @@ built now, tested afterwards; "Be mindful not to break existing functionality."
   from the master and output rates; the DVD route refuses anything but NTSC film ("choose no DVD").
 - No-DVD sound: duration model, AudioSkip and the exact sample budget from the rates (`summarize_timing(master_fps)`,
   `expected_skip(…, master_fps)`, `target_samples(frames, rates)`), and the QC DVD-free check likewise.
-- Encode/remux: stream titles ("fields matched, original speed, 25p", "every field a frame, 59.94p"), BT.470BG colour
+- Encode/remux: stream titles ("fields matched, original speed, 25p", "every field a frame, 59.94p"), BT.470BG color
   for PAL (x265, x264 and the container), interlaced output flagged top field first; the encode check expects the
   project's rate. QC: rate and label, single-black-frame timing, and the PAL raster read from the stack master.
-- Programme start (thumbnails per second), frame-fix preview clips, the frame-fix tab's moments and the delivery
+- Program start (thumbnails per second), frame-fix preview clips, the frame-fix tab's moments and the delivery
   plan's size estimate use the rates.
 - ruff's import order in install/wizard.py (the committed file did not pass `ruff check` here).
 
 Tests: tests/unit/test_rates_and_pal.py (24): the rate table, unset = NTSC film, the system from a large JSON and
 the older flag, mixed systems refused, the PAL Orc template (three lines), the IVTC script unchanged and the three
-other chains, the 25 fps trim decision, sample budgets and skips, encode/remux titles and colour, programme-start
+other chains, the 25 fps trim decision, sample budgets and skips, encode/remux titles and color, programme-start
 seconds, the PAL cadence step (no TFM run), a PAL video-trim through the engine (25p script, exact delta), the DVD
 route refused, the plan estimate. Full suite 1122 passed.
 
@@ -3772,18 +3773,18 @@ blocked by it). Full suite 1176 passed.
 
 ## CP187 — Star Trek without a DVD: when the start rule finds nothing, the person chooses (2026-12-10)
 
-Legion, DS9 S04E15 without a DVD: video-trim blocked with "no-DVD programme start: no fade-up from black between 30
+Legion, DS9 S04E15 without a DVD: video-trim blocked with "no-DVD program start: no fade-up from black between 30
 and 90 s". There is no DVD opening pack for any S04 episode, and this LD has no fade-up in that window, so the Star
 Trek route had no start and nothing to fall back on.
 
 - `stages/trim.py`: the Star Trek no-DVD start (opening pack, then the fade-up rule) is now `automatic_start`. When it
-  finds nothing, the trim's block says to choose the start (Episode › Programme start…).
+  finds nothing, the trim's block says to choose the start (Episode › Program start…).
 - `stages/programme_start.py`: `offers_choice` (any project without a DVD). For Star Trek the step tries
   `automatic_start` first and passes without making thumbnails when it finds the start; otherwise it makes the 120
   thumbnails and waits, with the rule's reason in the message. A choice recorded for a Star Trek episode wins over
   the rule (the trim reads the choice file when it exists). Not Star Trek is unchanged (`needs_choice`, always asks).
 - `workflow/plans.py`: the delivery has programme-start for every no-DVD project. Services `programme_start_needed`
-  uses `offers_choice`, so Episode › Programme start… shows for Star Trek without a DVD; the letterbox crop offer
+  uses `offers_choice`, so Episode › Program start… shows for Star Trek without a DVD; the letterbox crop offer
   keeps the old rule (new `letterbox_offered`).
 - Looked ahead through the rest of the no-DVD delivery against S04E15's manifest (L1 EFM, pad 0, no
   deliverable.tracks): dvd-free-audio (endpoint residual +0.10 frames against ±2), stretch-preview (hybrid_plan is
@@ -3792,22 +3793,22 @@ Trek route had no start and nothing to fall back on.
   requirement.
 
 Tests: test_programme_start + 2 (Star Trek passes on its own rule with no thumbnails; with no fade-up it asks, the
-trim alone points to Programme start…, and a chosen second starts the output there); the delivery-plan orders updated.
+trim alone points to Program start…, and a chosen second starts the output there); the delivery-plan orders updated.
 Full suite 1178 passed.
 
-## CP188 — No empty "Where does the programme start?" window (2026-12-10)
+## CP188 — No empty "Where does the program start?" window (2026-12-10)
 
 Legion, S04E15 after CP187: the owner restarted the old delivery job from video-trim. That job has no programme-start
-step, so no thumbnails were ever made; the trim pointed to Episode › Programme start…, which opened with nothing to
+step, so no thumbnails were ever made; the trim pointed to Episode › Program start…, which opened with nothing to
 pick, and "Include everything" was the only way on. Owner: "If there's nothing to choose from the program start, just
 progress the step; a user shouldn't have to review nothing."
 
-- `ui/app.py` `_nothing_to_choose`: Episode › Programme start… (and Side end…) with no thumbnails does not open the
+- `ui/app.py` `_nothing_to_choose`: Episode › Program start… (and Side end…) with no thumbnails does not open the
   window. It writes the delivery plan with the step un-chosen and runs it: the step makes the thumbnails, or (Star
   Trek) finds the start by its own rule and passes with nothing asked. When the step then waits for a choice, the
   window opens by itself with the pictures.
 - Services `write_programme_start_plan` / `write_programme_end_plan` take None for "no choice, run the step".
-- The banner for a video-trim blocked by "Programme start" (an older job) offers "Choose the start…" and "Include
+- The banner for a video-trim blocked by "Program start" (an older job) offers "Choose the start…" and "Include
   everything", as the programme-start banner does.
 
 Tests: test_programme_start + 1. Full suite 1179 passed.
@@ -3815,7 +3816,7 @@ Tests: test_programme_start + 1. Full suite 1179 passed.
 ## CP189 — A start chosen without pictures can still be changed (2026-12-10)
 
 Follow-on to CP188: S04E15's start was recorded as "Include everything" from the banner before any thumbnails existed.
-With CP188 alone, Episode › Programme start… would run the step, which kept the choice and still made no pictures, so
+With CP188 alone, Episode › Program start… would run the step, which kept the choice and still made no pictures, so
 nothing opened.
 
 - programme-start / programme-end: a plain run with a choice on record makes the thumbnails when they are missing,
@@ -3827,7 +3828,7 @@ Tests: test_programme_start + 1. Full suite 1180 passed.
 
 ## CP190 — A choice made while the episode runs is no longer dropped; dark scenes are not missing pictures (2026-12-10)
 
-**Legion, S04E15:** Programme start… and the restart did "nothing". The menu wrote a new delivery plan, but S04E15's
+**Legion, S04E15:** Program start… and the restart did "nothing". The menu wrote a new delivery plan, but S04E15's
 delivery was already running, and the queue keeps the running item and returns it rather than adding a second
 one. So the new plan (and with it the thumbnails) never ran; the log only said "already in the queue". The
 restarted old job then trimmed from the "Include everything" choice recorded at 15:04 (master frame 0). The fade-up
@@ -3835,26 +3836,26 @@ rule did not find the start.
 
 - `ui/app.py` `_supersede` (every review window's work goes through `run_from_window`): when the episode's queue
   item is waiting with another plan, it takes the new plan (`QueueStore.replace_plan`). When it is running, the
-  person is asked to stop it. On yes it is cancelled and, once it has stopped, removed and the new plan started;
+  person is asked to stop it. On yes it is canceled and, once it has stopped, removed and the new plan started;
   finished steps are carried over. On no, the banner says nothing was started.
 
-**Mac, S03E03:** QC flagged frame 48826 as a picture missing from every capture; the owner says it is programme
+**Mac, S03E03:** QC flagged frame 48826 as a picture missing from every capture; the owner says it is program
 material, a dark scene.
 
-- `qc/gates.split_dark_programme`: each single black frame's luma and its two neighbours' are read from the
-  deliverable. A frame whose neighbours are within `DARK_SCENE_STEP` (12 codes of mean luma) is a dark programme
+- `qc/gates.split_dark_programme`: each single black frame's luma and its two neighbors' are read from the
+  deliverable. A frame whose neighbors are within `DARK_SCENE_STEP` (12 codes of mean luma) is a dark program
   frame: noted in the gate's detail, not counted, no review interval. Black between ordinary pictures is still
   flagged. Grain was tried first and rejected: the encode rings a flat black frame cut in hard (std ≈ 5 codes).
   When the frames cannot be read, all stay flagged.
 
 Tests: test_programme_start + 1 (a waiting item takes the plan; a running one is stopped with a yes and the plan
-starts after); test_qc_stage + 2 (black in a dark scene passes; the neighbour rule). Full suite 1183 passed.
+starts after); test_qc_stage + 2 (black in a dark scene passes; the neighbor rule). Full suite 1183 passed.
 
-## CP191 — The choice really runs; a cancelled scan never passes (2026-12-10)
+## CP191 — The choice really runs; a canceled scan never passes (2026-12-10)
 
 Legion, S04E15 on CP190, two problems in one bundle.
 
-**Programme start… still did not run.** The queue held two deliveries for S04E15: the old job (running) and the
+**Program start… still did not run.** The queue held two deliveries for S04E15: the old job (running) and the
 15:04 "Include everything" job (stopped earlier, then waiting behind it). CP190 stopped the running one and
 removed it, but the new plan was then handed to `add_plan`, which found the other waiting delivery and returned
 it. That one ran (Include everything again), and the new plan never did.
@@ -3870,7 +3871,7 @@ it. That one ran (Include everything again), and the new plan never did.
 the cancel, the scan took the frames so far for the whole episode, and the step went on to "levels, geometry,
 decisions" and passed.
 
-- `tools/vapoursynth.iter_planes` raises WorkflowError("cancelled by operator") on a cancel, instead of ending.
+- `tools/vapoursynth.iter_planes` raises WorkflowError("canceled by operator") on a cancel, instead of ending.
   encode's fidelity read re-raises it instead of retrying.
 - `VideoQuality._scan_frames` checks the cancel and that the last frame read is the chain's last; otherwise
   ArtifactError, never a pass.
@@ -3886,9 +3887,9 @@ From the Mac's S03E03 bundle (CP188):
   A DAR measured from the DVD (189857:145760) goes out through ffmpeg's `-aspect`, whose terms are at most 255,
   as 155:119, 8 ppm apart; the exact comparison failed every such episode. 4:3 against it still fails.
 - **"300 left as captured":** that was the length of the example list. audio-quality now records `left_count`,
-  `left_programme_material` (the detector's catches the prediction check says are programme: a drum hit, a
+  `left_programme_material` (the detector's catches the prediction check says are program: a drum hit, a
   consonant), `left_long_gaps` and `left_other`, and keeps up to 300 examples, defects first. The report's
-  "LD clicks/gaps" row gives the counts and flags only what is not programme material. Reports from before CP192
+  "LD clicks/gaps" row gives the counts and flags only what is not program material. Reports from before CP192
   read as before, marked "examples only".
 - **Loudness "LRA None, true peak None":** the report read `lra` / `true_peak_dbtp`; the audio report has
   `lra_lu` / `true_peak_dbfs` (both read now).
@@ -3962,7 +3963,7 @@ the click and the short gap differ). It fails without the fix ("48000" for "4410
 For S04E15: restart the delivery from audio-quality (its inputs have not changed, so it would not run again by
 itself); remux and QC follow.
 
-## CP196 — ADR 0020: no colour, brightness or saturation correction (2026-12-11)
+## CP196 — ADR 0020: no color, brightness or saturation correction (2026-12-11)
 
 Documentation only; no code changed. The owner asked whether to grade the LD picture to the DVDs (a DVD-grade
 match, a borrowed season grade for episodes without a DVD, and a "standard video ranges" option). A measurement-only
@@ -3977,7 +3978,7 @@ What it found:
 - fstk's midtones match the DVD. The DVD is slightly darker in the blacks, a little brighter near white, and about
   20% more saturated.
 
-Owner decision: drop all colour, brightness and saturation correction. ADR 0020 records the decision. It also says
+Owner decision: drop all color, brightness and saturation correction. ADR 0020 records the decision. It also says
 to keep the NTSC decoder settings, not to use VIRS as a hue correction, and that level differences against the DVD
 are information, not defects.
 
@@ -4049,7 +4050,7 @@ Still owed:
 
 ## CP199 — Use more copies… while the download runs (2026-12-11)
 
-Legion, S01E03: set to 5 of 6 copies, download running. Right-click › Use more copies… was greyed out: it was
+Legion, S01E03: set to 5 of 6 copies, download running. Right-click › Use more copies… was grayed out: it was
 enabled only once the Download step had passed.
 
 - The item is now enabled whenever the episode's Archive item has more copies than the episode uses or is set to
@@ -4206,10 +4207,10 @@ No app code changed.
 
 - `tools/chroma_test/` (outside the app): `cut_clips.py` (stretches of a stack master + aligned DVD windows),
   `measure.py` (candidates base / fstk static filter / Bifrost / MVTools chroma Degrain2 on fields / both; luma
-  checked bit-identical; DVD colour error, and DVD-free measures), `README.md` (when and how to run).
-- S01E03 result (24 stretches): little rainbow (excess fine colour detail even across flat and detailed areas:
-  colour noise); Bifrost changes almost nothing; MVTools cleanup lowers colour noise by about a third and still-area
-  flicker by 60%, with DVD colour error slightly lower (moving areas too) and better colour/luma edge agreement
+  checked bit-identical; DVD color error, and DVD-free measures), `README.md` (when and how to run).
+- S01E03 result (24 stretches): little rainbow (excess fine color detail even across flat and detailed areas:
+  color noise); Bifrost changes almost nothing; MVTools cleanup lowers color noise by about a third and still-area
+  flicker by 60%, with DVD color error slightly lower (moving areas too) and better colour/luma edge agreement
   in motion. fstk's cross_colour_ratio rises when flat-area noise falls: not a decision measure on its own.
 - Next (owner): run it on two or three more episodes, one with obvious rainbows, to set the thresholds of a
   DVD-free rule; then decide on replacing the static-area chroma filter with the MVTools cleanup.
@@ -4251,21 +4252,21 @@ Owner: two Mac bundles (CP207): S03E09 delivered with the field-order fixes; S03
 Mac: after taking CP208, the next restart (or a start through the launcher) runs from the local copy.
 
 
-## CP209 - Programme Start is a choice in Reviews (2026-12-13)
+## CP209 - Program Start is a choice in Reviews (2026-12-13)
 
-No-DVD delivery for DS9:S04E04 made the 120 Programme Start thumbnails, then marked the step blocked because no
+No-DVD delivery for DS9:S04E04 made the 120 Program Start thumbnails, then marked the step blocked because no
 automatic fade-up was found. Reviews did not list it, so the existing chooser was only reachable through the episode
 menu; the banner could name a downstream blocked step instead of the choice it was waiting for.
 
 - `stages/programme_start.py`: when no automatic start exists, save the thumbnail index as optional evidence and
   finish as an `awaiting-review` choice. The review summary explains the missing fade-up and available choices.
   Automatic starts and recorded choices still pass without binary approval.
-- `ui/app.py`: Reviews names the item Programme start and offers `Choose start...`, opening the existing thumbnail
+- `ui/app.py`: Reviews names the item Program start and offers `Choose start...`, opening the existing thumbnail
   chooser. Choosing a thumbnail or `Include everything` continues through the existing plan-writing and
   queue-supersede flow; it does not record APPROVED/REJECTED.
 - `workflow/progress.py`: a blocked downstream branch is not headlined as a failure when all its unfinished
   dependencies trace to a waiting review. A separate failing branch remains visible.
-- Tests: Programme Start evidence/listing and queue outcome; the Reviews action and choice-only controls; downstream
+- Tests: Program Start evidence/listing and queue outcome; the Reviews action and choice-only controls; downstream
   blocker headlines, including a merge with an independent blocked branch. Focused UI/stage tests: 118 passed.
   Full suite: 1225 passed, 33 failed, 4 skipped (one Windows-incompatible shell-stub test deselected); failures were
   in other areas, including platform/external-tool assumptions and two opening-pack consistency checks against the
@@ -4283,10 +4284,10 @@ Owner: Legion bundles (CP209): S01E06 stack-render failed, S01E05 QC failed.
   the last 1,500 frames. A capture missing inside its stretch still fails. tests/unit/test_orc_block_pairs.py (4).
 - S01E05 QC "absolute A/V": constant -40.5 ms, rms 40.1 ms, slope +30.9 ppm over 9 windows; 6 within +-7 ms. The
   DVD alignment was NEEDS-REVIEW (19 acts, lines of +9,837 / -23,092 ppm, 11 of 14 spot checks to look at) and was
-  approved. At 108 s and 2637 s the picture match moved 1.4 and 3.9 frames while the DVD's sound lag equalled the
-  neighbouring window's within 2 ms. The gate's measured lag compares this file's sound with the DVD's sound (the
+  approved. At 108 s and 2637 s the picture match moved 1.4 and 3.9 frames while the DVD's sound lag equaled the
+  neighboring window's within 2 ms. The gate's measured lag compares this file's sound with the DVD's sound (the
   LD audio is the source's, by hash); only the expected lag comes from the picture alignment, so this pattern is a
-  reference fault. `qc/sync._reference_faults` leaves such windows out (sound lag within 15 ms of a good neighbour,
+  reference fault. `qc/sync._reference_faults` leaves such windows out (sound lag within 15 ms of a good neighbor,
   expected moved > 20 ms), reports them as review moments, and judges the rest; the gate is WARN, not PASS, when
   any are left out. With S01E05's rows: 7 judged, rms within 40 ms. A real fault moves the sound lag and is still
   judged. Checked (and not the cause): which act line a window at a jump uses; the alignment's local scatter.
@@ -4357,7 +4358,7 @@ a ~60 s window blended with the whole run). Part 1 of 3: the estimator and downl
 Owner: ETA plan part 2 of 3, transfers.
 
 - `move_media` (send to / bring from the shared folder) feeds a `RateEstimator`; "checking every byte" passes are
-  phase `check` (they do not count towards the speed). Banner: "Bringing over S01E03's media: 152.3 of 410.0 GiB ·
+  phase `check` (they do not count toward the speed). Banner: "Bringing over S01E03's media: 152.3 of 410.0 GiB ·
   46 MB/s · about 1 h 30 min left (file)". The estimate counts from this run, so a resumed copy is not flattered.
 - The Machines table's "receiving"/"sending" row shows the same speed, and its "until" is the banner's time left
   (the old elapsed-over-copied figure is gone), so the two never disagree.
@@ -4413,7 +4414,7 @@ project is TBC source → frame map → video sink, so ld-decode's 2,211 RF drop
 
 ## CP217 — Quality report: capture SNR, RF dropouts, and honest dropout/cross-colour/click figures (2026-12-14)
 
-Owner: add capture SNR to the quality report; make the dropout, cross-colour and click figures honest.
+Owner: add capture SNR to the quality report; make the dropout, cross-color and click figures honest.
 
 - `quality/sidecar.py`: per capture, from ld-decode's `.tbc.json`: white SNR and black PSNR (median, p10, p90) and
   RF dropouts (all, and in the picture: active samples and field lines, NTSC 20-259 / PAL 22-308 when the sidecar
@@ -4427,8 +4428,8 @@ Owner: add capture SNR to the quality report; make the dropout, cross-colour and
     the stack, and whether the pixels no copy had clean were corrected.
   - fstk's own detector is now "one-frame defects (fstk's detector, finished frames)", always a NOTE, worded for
     what it finds (dropouts, film dirt, sparkle, some motion). It no longer makes every episode REVIEW.
-  - Cross-colour: new `measure.cross_colour` gives the excess of colour activity at luma detail over flat areas
-    (codes), which does not move with colour noise; the ratio is kept beside it with that caveat.
+  - Cross-color: new `measure.cross_colour` gives the excess of color activity at luma detail over flat areas
+    (codes), which does not move with color noise; the ratio is kept beside it with that caveat.
   - Clicks: "N sudden jumps found by the click detector (…drum hits and consonants included)"; defects left
     counted separately (FLAG only for those).
   - New "digital sound errors on the disc (EFM decode)": C2 uncorrectable, muted samples, missing sections of the
@@ -4447,8 +4448,8 @@ called it a "workspace", so the picker "opened" it without bringing it back; the
 projects out) could not select it, and "Begin download" ran `run_intake` on the episode shown, S04E04.
 
 - `catalog.index.local_status`: a removed project is state "removed" ("adding the episode brings it back"). The
-  picker treats it like any entry to add: `create_from_catalog` brings the kept project back (existing behaviour).
-  Picker colour and the "on this computer" filters know the state.
+  picker treats it like any entry to add: `create_from_catalog` brings the kept project back (existing behavior).
+  Picker color and the "on this computer" filters know the state.
 - `MainWindow.open_picker`: if the list cannot show the episode the picker chose, nothing is started and the person
   is told (never the episode that happened to be shown).
 - Tests: `test_catalog_index` +1, `test_ui` +1. Full suite 1300 passed, 1 skipped (the lossless-segments flake
@@ -4458,21 +4459,21 @@ projects out) could not select it, and "Begin download" ran `run_intake` on the 
 ## CP219 — Chroma cleanup test without a DVD (2026-12-14)
 
 Owner: "build the no-DVD mode for the chroma test" (FINDING-SINGLE-CAPTURE-S04E04, lesson 3: single captures are
-where a colour cleanup should matter most, and S04E04/S04E15 have no DVD).
+where a color cleanup should matter most, and S04E04/S04E15 have no DVD).
 
 - `tools/chroma_test/cut_clips.py`: `cut_clips.py <master> <out>` cuts stretches spread over the master without its
   first and last 1,500 frames; ffmpeg's scdet/signalstats on the stretch itself move it on (by its own length, up
   to 8 times) when it holds a scene cut (score > 10) or is mostly black (luma < 24 in over half its frames). The
   DVD form is unchanged; one out folder is either with a DVD or without (refused otherwise). Resumable.
-- `tools/chroma_test/measure.py`: clips without a DVD get the measures that need none (fine colour detail in
+- `tools/chroma_test/measure.py`: clips without a DVD get the measures that need none (fine color detail in
   detailed and flat areas, still-area flicker, colour/luma edge agreement in motion, cross_colour ratio and the new
   excess); the still sheet leaves out the DVD column. `--summary <out>...`: per candidate the mean of each measure and
   its change from the master, and the master's detail/flat ratio; writes summary.json/.md. VapourSynth is needed only
   for measuring.
 - Checked on real data: 3 stretches of S04E04's present master cut on the Legion in 10 s (one moved off a cut),
-  measured here in 22 s. MVTools: fine colour in flat areas -39%, still-area flicker -62%, edge agreement +8%;
-  Bifrost changes nothing; master detail/flat 1.12 (colour noise, not rainbow). S01E03's m03000 measured again in
-  DVD mode gives its earlier figures (DVD colour error 3.487 against 3.489).
+  measured here in 22 s. MVTools: fine color in flat areas -39%, still-area flicker -62%, edge agreement +8%;
+  Bifrost changes nothing; master detail/flat 1.12 (color noise, not rainbow). S01E03's m03000 measured again in
+  DVD mode gives its earlier figures (DVD color error 3.487 against 3.489).
 - Tests: `test_chroma_test_tool` (3: cuts and black avoided on a synthetic master with real ffmpeg, the cutter's
   no-DVD run and resume, the summary).
 - The real run waits for S04E04's re-render with dropout correction (CP216), and S04E15's if its master is still
@@ -4498,7 +4499,7 @@ first delivery's QC recorded in `qc.video_md5`. QC compared any later deliverabl
 - Test: `test_qc_stage` +1 (a stale recorded hash with the encode present passes; a deliverable that is not its
   encode fails "!= encode").
 - Dropout correction on S04E04, as fstk's own detector saw it: 253,944 one-frame defects found (254,758 before),
-  25,566 concealed (26,227); grain 2.56 and colour noise 1.40 unchanged; cross-colour excess 0.31 codes. Sidecar
+  25,566 concealed (26,227); grain 2.56 and color noise 1.40 unchanged; cross-color excess 0.31 codes. Sidecar
   summary written by stack-render (`capture-sidecars.json`: 2,211 RF dropouts in the picture).
 - Owner: restart the app and run S04E04's delivery again (only QC and the episode report are left).
 
@@ -4509,11 +4510,11 @@ Owner: "S04E04's new master is now ready for the chroma cleanup test. Proceed."
 
 - 24 stretches of S04E04's dropout-corrected master cut on the Legion with CP219's no-DVD mode (3 moved off scene
   cuts), measured in the cloud workspace (VapourSynth R82 from pip; removed afterwards, see O2), pad 0.
-- MVTools chroma Degrain: colour noise in flat areas 1.79 → 1.07 (−40%), still-area flicker 1.69 → 0.68 (−60%),
-  colour/luma edge agreement in motion +16%, cross-colour excess −12%; Bifrost changes nothing; fstk's present filter
-  −14% / −31% and raises the cross-colour excess 20%. Detail/flat 1.16: colour noise, no rainbow. Stills of three
+- MVTools chroma Degrain: color noise in flat areas 1.79 → 1.07 (−40%), still-area flicker 1.69 → 0.68 (−60%),
+  colour/luma edge agreement in motion +16%, cross-color excess −12%; Bifrost changes nothing; fstk's present filter
+  −14% / −31% and raises the cross-color excess 20%. Detail/flat 1.16: color noise, no rainbow. Stills of three
   stretches (including the two where edge agreement fell by 0.003/0.006): no smear.
-- Against S01E03 (stack, DVD): the single capture is ~40% noisier in colour, the ranges do not overlap, and MVTools
+- Against S01E03 (stack, DVD): the single capture is ~40% noisier in color, the ranges do not overlap, and MVTools
   removes the same share on both; on S01E03 the DVD error in motion rose on 4 of 22 stretches by ≤ 0.02 codes, each
   with edge agreement rising: the planned edge-agreement guard does not predict it. Proposal in the project doc
   FINDING-CHROMA-CLEANUP-TEST (owner decision O3).
@@ -4533,7 +4534,7 @@ capture) in the Legion's working folder.
   sharing one DVD needs nothing more: each part's alignment is measured against the whole DVD (S01E02's offsets start
   at about +86,900). Test: `test_chroma_test_tool` +1.
 - 24 stretches each, cut on the Legion (about 1 min per part with the DVD), measured here (pads 28 / 5 / 0).
-  MVTools on every episode: colour noise −39%, still-area flicker −54…−63%, edge agreement +9…+21%; Bifrost nothing;
+  MVTools on every episode: color noise −39%, still-area flicker −54…−63%, edge agreement +9…+21%; Bifrost nothing;
   no measurable rainbow (master detail/flat 1.11–1.30, at or below each DVD's). S01E02's DVD error +0.08% overall,
   most of it from the scrolling end credits (one stretch +1%, invisible on the still sheet); S01E01 and S01E03 lower.
 - The proposal (O3) is final; results and the S01E02 still sheet on `W:\FSTK Shared\derainbow-test\`.
@@ -4556,7 +4557,7 @@ untracked as before).
   two frames each way) on Cb/Cr of the finished frames, luma from the frames as they were; after dropout
   concealment, before the crop. `chroma_denoise=` → `chroma_cleanup=`. Nothing upstream changes.
 - `stages/quality.py`: no trigger; `auto`/`on` clean, `off` leaves chroma (anything else is refused). The proof
-  measures colour noise (Cb/Cr std in luma-flat areas) and still-area flicker (`measure.still_flicker`) on the same
+  measures color noise (Cb/Cr std in luma-flat areas) and still-area flicker (`measure.still_flicker`) on the same
   quiet frames of the chain (cut to the finished raster) and the finished script: `chroma_decision.effect`, with
   `little_effect` under 10 %. `quality.chroma_denoise` = `mvtools-degrain2 thsadc 300` / `off`.
 - Episode report: "chroma cleanup" row with noise and flicker before → after (NOTE when it took little); reports
@@ -4569,9 +4570,9 @@ untracked as before).
 
 ## CP224 — Reviews and Progress agree on which run an episode is at; the local-copy setting says when it helps (2026-12-15)
 
-Legion bundle CP222 07:43: S04E03's Progress tab showed "Delivery · 14 Dec 20:38 … Waiting for you: Programme
+Legion bundle CP222 07:43: S04E03's Progress tab showed "Delivery · 14 Dec 20:38 … Waiting for you: Program
 start" while the banner and Reviews showed "Delivery A/V check is waiting for your review". The queue held two
-deliveries for the episode, both "needs review": the first (04:38 UTC) stopped at Programme start; choosing the
+deliveries for the episode, both "needs review": the first (04:38 UTC) stopped at Program start; choosing the
 start in Reviews wrote a new delivery job (05:23), which ran to QC. The old item stayed in the queue, and
 `Services.queue_item` gave the first attention item in queue order, the old one.
 
@@ -4619,7 +4620,7 @@ Owner: "add an option for a non-FLAC 5.1 compatibility audio track".
 - `stages/remux.py` encodes it from the retimed DVD 5.1 (the same lossless source as the 5.1 track); QC hashes it
   like the stereo compatibility track ("5.1 compatibility audio hash"); episode splits and the pair join make it
   again from the 5.1 track, as they do the stereo copy from the LD.
-- Settings › Audio: "Compatibility 5.1 (made from the DVD 5.1)" box with its tick box, codec and bitrate; greyed
+- Settings › Audio: "Compatibility 5.1 (made from the DVD 5.1)" box with its tick box, codec and bitrate; grayed
   while the DVD 5.1 track is not included.
 - Tests: `test_output_settings` +1, `test_remux_stage` +1. Full suite 1316 passed, 1 skipped.
 
@@ -4722,7 +4723,7 @@ reservation. Owner: "fix the space double count, and add the temporary-file clea
 - `workspace/space.py`: a reservation can name the folder it writes into (`grows_in`). The row records that
   folder's size when reserved (`grows_from`); checks count only what is still to come,
   `max(0, reserved − (size now − grows_from))` (`still_to_come`). A folder that cannot be read counts the whole
-  reservation (the old behaviour); rows without a folder are unchanged. `folder_bytes` sums file sizes (no links).
+  reservation (the old behavior); rows without a folder are unchanged. `folder_bytes` sums file sizes (no links).
 - `SpaceNeed.grows_in`; intake's download need sets it to the download folder; the engine passes it to the ledger.
 - `core/fsio.sweep_stale_temps`: removes the atomic-write temps `_temp_beside` names
   (`.<name>.<pid>.<12 hex>.tmp`) older than an hour; nothing else. `workspace/device.claim_folder` runs it on this
@@ -4746,7 +4747,7 @@ early-development rebuild whose production reference was the v38 tree, and most 
   the four steps of using it, documentation map, development, the v38 import in two lines (`docs/v38-reference.md`),
   and acknowledgements pointing to Help › About / `ui/about.py`. Every relative link checked to exist.
 - Not changed: `pyproject.toml` still says `license = "Proprietary"` and the repository has no LICENSE file; the
-  README names no licence until the owner picks one. The screenshots in `docs/screenshots/` (2026-11-21) predate the
+  README names no license until the owner picks one. The screenshots in `docs/screenshots/` (2026-11-21) predate the
   current window and are not linked.
 - The push clone's `origin` now points at `https://github.com/ajfink/FromStunToKill`.
 
@@ -4813,3 +4814,35 @@ Windows stopped at 90% with "There is not enough space on the disk"; macOS not f
 Not fixed, not reproducible here: `test_install::test_setup_prefers_the_install_kit_and_runs_a_local_copy` took
 FFmpeg from the machine instead of the install kit on macOS.
 Windows results are owed after the next push (its CP234 run stopped on the full disk).
+
+
+## CP236 — Time-left line, "captures", US English (2026-12-17)
+
+Owner (screenshots of S01E09's Progress tab and the episode picker): the line under the headline said "time left:
+not known yet (needs timings from earlier runs)" while Video trim's row showed "≈6m 58s left"; the copies tooltip
+repeats itself, and "copies" should be "captures"; "All documentation and app text should be in US English
+spellings, not UK English spellings."
+
+- **Time left.** `ProgressTracker.without_timing()` lists the unfinished steps with no basis for an estimate (no
+  rate of their own, no usual transfer speed, no earlier run of the stage on this machine). When the whole-run figure
+  is unknown, the line now gives the running step's own estimate and names those steps:
+  "Video trim: about 6m 58s left · whole run: not known yet (LD audio, Retime 5.1, Stretch previews … never timed on
+  this machine)". The old sentence remains only when nothing at all can be estimated. Tests in `test_progress.py`.
+- **Captures.** `copies.tooltip(note)` is the one text for the setting (Settings › General, the picker, Use more
+  captures…), each point said once; the picker adds only "A new episode starts at the number in Settings ›
+  General." Every visible "copy/copies" meaning a capture now says capture(s): picker choices ("6 captures"),
+  "Captures to use", Settings label, the right-click "Use more captures…" and its window, log lines, step help, the
+  episode report's "captures stacked" row and sidecar/EFM rows, the `mode.copies` description. Unchanged: the
+  setting keys (`mode.copies`, `copies_default`), `copy-ranking.json`, and "copy" where it means a file copy or the
+  local copy of the app. Test `test_copies::test_tooltip_says_captures_and_says_each_thing_once`.
+- **US English.** Prose in `src/` and `tools/` (strings with spaces, docstrings, comments), the launchers' messages,
+  README, INSTALL, AGENTS and every Markdown file under `docs/` (outside code spans and blocks): colour→color,
+  centre→center, programme→program, grey→gray, behaviour, neighbour, honour, favour, labelled, cancelled→canceled,
+  signalled, modelled, towards→toward, catalogue, licence, analyse, -ise→-ize, and a few hyphenated compounds
+  (cross-color, color-matched, center-referenced, nearest-neighbor …). The status shown for a canceled step now
+  reads "canceled". Not changed, because existing episodes, plans and reports use them: data keys and values
+  (`cancelled` status, `video.programme_start`, `grain_ratio_vs_neighbour`), stage ids (`programme-start`,
+  `programme-end`), schema and file names, Python identifiers, ADR file names (`0020-no-colour-correction.md`), and
+  the opening packs' recorded `descriptor` text. "Dialogue" (speech) is US usage and stays. Tests whose expected
+  text changed were updated the same way. AGENTS.md now states the rule.
+- Full suite: 1331 passed, 1 skipped (the two known `-n 2` flakes passed alone).

@@ -20,7 +20,7 @@ def choices(status: dict) -> list[tuple[int, str]]:
     out = []
     for n in range(current + 1, min(top, copies.MAX_COPIES) + 1):
         row = by_n.get(n)
-        bits = [f"{n} copies"]
+        bits = [f"{n} captures"]
         if row and row.get("noise") is not None:
             bits.append(f"noise {row['noise']:.2f}" + (f" (now {now:.2f})" if now is not None else ""))
             added = [lab for lab in row["labels"] if lab not in (status.get("chosen") or [])]
@@ -36,15 +36,15 @@ def choices(status: dict) -> list[tuple[int, str]]:
 class CopiesDialog(QDialog):
     def __init__(self, episode: str, status: dict, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(f"{episode} — use more copies")
+        self.setWindowTitle(f"{episode} — use more captures")
         self.status = status
         layout = QVBoxLayout(self)
         current = int(status.get("current") or status.get("minimum") or 1)
         item = status.get("in_item")
-        intro = QLabel(f"{episode} uses {current} {'copy' if current == 1 else 'copies'}"
+        intro = QLabel(f"{episode} uses {current} {'capture' if current == 1 else 'captures'}"
                        + (f" of the {item} its Archive item has." if item else ".")
-                       + " Raising the number downloads the next best copies (ranked from their sidecars), then the "
-                         "stack and every step after it run again. The copies already here are kept; the number "
+                       + " Raising the number downloads the next best captures (ranked from their sidecars), then the "
+                         "stack and every step after it run again. The captures already here are kept; the number "
                          "cannot be lowered.")
         intro.setWordWrap(True)
         layout.addWidget(intro)
@@ -57,16 +57,16 @@ class CopiesDialog(QDialog):
         form.addRow("Use:", self.count)
         layout.addLayout(form)
         if not status.get("curve"):
-            note = QLabel("No prediction yet: the copies' sidecars have not all been read. They are downloaded first "
-                          "when you continue, and the best copies are then chosen from them.")
+            note = QLabel("No prediction yet: the captures' sidecars have not all been read. They are downloaded first "
+                          "when you continue, and the best captures are then chosen from them.")
             note.setWordWrap(True)
             layout.addWidget(note)
         if not self.count.count():
-            layout.addWidget(QLabel("Every copy of this episode is already in use."))
+            layout.addWidget(QLabel("Every capture of this episode is already in use."))
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         ok = buttons.button(QDialogButtonBox.StandardButton.Ok)
         ok.setText("Download and restack")
-        ok.setToolTip("Record the new number and start this episode's intake: the extra copies are downloaded, then "
+        ok.setToolTip("Record the new number and start this episode's intake: the extra captures are downloaded, then "
                       "the stack is made again from all of them. Run the delivery afterwards for a new result.")
         ok.setEnabled(self.count.count() > 0)
         buttons.accepted.connect(self.accept)

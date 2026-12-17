@@ -1,4 +1,4 @@
-"""video-quality: measure, conceal a planted dropout from LD neighbours, lock crop/SAR; fake VapourSynth."""
+"""video-quality: measure, conceal a planted dropout from LD neighbors, lock crop/SAR; fake VapourSynth."""
 from __future__ import annotations
 
 import ast
@@ -306,5 +306,5 @@ def test_a_scan_that_ends_early_or_is_cancelled_never_passes(env):
         q.VideoQuality()._scan(ctx, Short(), script, d, info)
     ctx = StageContext(prof, EP, ws.store, "op", cancel=threading.Event())
     ctx.cancel.set()
-    with pytest.raises(WorkflowError, match="cancelled"):
+    with pytest.raises(WorkflowError, match="canceled"):
         q.VideoQuality()._scan(ctx, Short(), script, d, info)

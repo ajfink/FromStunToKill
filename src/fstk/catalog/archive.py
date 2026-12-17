@@ -1,5 +1,5 @@
 # Ported verbatim from v38 scripts/archive_catalog.py (tools/port_v38.py). Do not hand-edit ported logic
-# without a characterization test that states the intended behaviour change.
+# without a characterization test that states the intended behavior change.
 """Shared parsing and resolution logic for the included Archive.org item tree."""
 from __future__ import annotations
 

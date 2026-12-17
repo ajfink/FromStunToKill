@@ -179,7 +179,7 @@ class VapourSynth:
                         # (Legion 2026-12-10: video-quality passed on 1393 of 66178 frames when the app closed)
                         from fstk.core.errors import WorkflowError
 
-                        raise WorkflowError("cancelled by operator")
+                        raise WorkflowError("canceled by operator")
                 if proc.wait() != 0:
                     raise ToolError(f"vspipe failed reading {script}: {why()}")
             finally:
@@ -189,7 +189,7 @@ class VapourSynth:
 
     def scan(self, script: Path, *, width: int = 48, height: int = 36, name: str = "pad-scan",
              cancel=None, blackdetect: str = "blackdetect=d=0:pix_th=0.10:pic_th=0.98") -> ScriptScan:
-        """One sequential pass of ``script``: blackdetect events and grey ``width``×``height`` descriptors.
+        """One sequential pass of ``script``: blackdetect events and gray ``width``×``height`` descriptors.
 
         v38 ran FFmpeg's blackdetect and the descriptor extraction as two separate decodes of the
         same (slow) IVTC chain; both filters read the identical frames here, so one pass serves both.
@@ -300,7 +300,7 @@ def field_diff_script(source: Path, pad: int, ranges: list[tuple[int, int]], out
 
     For each range the frames are split into fields (in the master's measured order, ADR 0024) and field ``k`` is
     compared with field ``k+2``; every evaluated frame appends ``<global index> <PlaneStatsDiff>`` to ``out_txt``
-    (written from a callback, so lines may be out of order; the reader sorts). Luma only, normalised 0..1, on
+    (written from a callback, so lines may be out of order; the reader sorts). Luma only, normalized 0..1, on
     quarter-size fields so that grain and capture noise (identical-looking in a repeated and a new field) do not
     swamp the picture motion the test looks for.
     """

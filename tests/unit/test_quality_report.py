@@ -51,7 +51,7 @@ def test_equally_ranked_moments_are_spread_over_the_episode_not_the_opening():
 
 def test_audio_row_counts_everything_left_and_reads_the_loudness_it_was_given():
     """Mac 2026-12-10, S03E03: "300 left as captured" was the length of the example list (213,962 were left, nearly
-    all programme material the detector caught), and the loudness row read keys the report never had (LRA None)."""
+    all program material the detector caught), and the loudness row read keys the report never had (LRA None)."""
     from fstk.quality.report import _audio_rows
 
     ld = {"events_found": 219211, "repaired": 5249, "left_count": 213962, "left_programme_material": 213960,
@@ -59,10 +59,10 @@ def test_audio_row_counts_everything_left_and_reads_the_loudness_it_was_given():
           "loudness": {"integrated_lufs": -24.5, "lra_lu": 11.7, "true_peak_dbfs": -2.2}}
     rows = {r["check"]: r for r in _audio_rows({"ld": ld})}
     clicks = rows["LD clicks/gaps (sudden jumps in the waveform)"]
-    assert clicks["status"] == "FLAG" and "213,960 left as programme material; defects left: 2 gaps" \
+    assert clicks["status"] == "FLAG" and "213,960 left as program material; defects left: 2 gaps" \
         in clicks["detail"]
     assert clicks["detail"].startswith("219,211 sudden jumps found by the click detector")   # CP217: what it counts
-    assert rows["loudness (R128, not normalised)"]["detail"] == "-24.5 LUFS, LRA 11.7 LU, true peak -2.2 dBTP"
+    assert rows["loudness (R128, not normalized)"]["detail"] == "-24.5 LUFS, LRA 11.7 LU, true peak -2.2 dBTP"
     ld.update(left_count=5, left_programme_material=5, left_long_gaps=0)
     assert {r["check"]: r for r in _audio_rows({"ld": ld})}[
         "LD clicks/gaps (sudden jumps in the waveform)"]["status"] == "PASS"
@@ -86,8 +86,8 @@ def test_fstks_one_frame_detector_is_a_note_and_rf_dropouts_decide_the_flag():
     assert sidecar.rows(one, labels=["L1"], corrected=True, stack_gain_db=None)[1]["status"] == "PASS"
     two = {**one, "P1": {**one["L1"], "label": "P1", "white_snr_db": {"median": 41.6, "p10": 40.6, "p90": 42.5}}}
     snr, rf = sidecar.rows(two, labels=["P1", "L1"], corrected=False, stack_gain_db=4.4)
-    assert "stack 4.4 dB cleaner than the best copy alone (about 46.0 dB white)" in snr["detail"]
-    assert rf["status"] == "PASS" and "filled from the other copies" in rf["detail"]
+    assert "stack 4.4 dB cleaner than the best capture alone (about 46.0 dB white)" in snr["detail"]
+    assert rf["status"] == "PASS" and "filled from the other captures" in rf["detail"]
 
 
 def test_cross_colour_is_reported_as_an_excess_and_the_disc_sound_errors_get_a_row():
@@ -97,7 +97,7 @@ def test_cross_colour_is_reported_as_an_excess_and_the_disc_sound_errors_get_a_r
                                             "muted_samples": 2076, "missing_sections": 1}]}
     row = report.efm_row(sel)
     assert row["status"] == "NOTE" and "175 uncorrectable C2 frames, 2,076 samples muted" in row["detail"]
-    assert "the only copy" in row["detail"] and report.efm_row(None) is None
+    assert "the only capture" in row["detail"] and report.efm_row(None) is None
 
 
 def test_the_chroma_cleanup_row_gives_its_effect_before_and_after():
@@ -106,7 +106,7 @@ def test_the_chroma_cleanup_row_gives_its_effect_before_and_after():
           "effect": {"noise_before": 1.8, "noise_after": 1.1, "noise_change_pct": -38.9, "flicker_before": 1.7,
                      "flicker_after": 0.7, "flicker_change_pct": -58.8, "frames": 3, "little_effect": False}}
     row = report._chroma_row(cd)
-    assert row["status"] == "PASS" and "colour noise 1.8 → 1.1 (-38.9%)" in row["detail"]
+    assert row["status"] == "PASS" and "color noise 1.8 → 1.1 (-38.9%)" in row["detail"]
     little = report._chroma_row({**cd, "effect": {**cd["effect"], "noise_after": 1.75, "noise_change_pct": -2.8,
                                                   "little_effect": True}})
     assert little["status"] == "NOTE" and "took little away" in little["detail"]

@@ -102,3 +102,11 @@ def test_tooltip_carries_the_measured_baseline():
     text = copies.tooltip()
     for line in ("Best 3", "0.69", "Best 4", "0.65", "Best 5", "0.61", "All (up to 12)", "no stacking"):
         assert line in text
+
+
+def test_tooltip_says_captures_and_says_each_thing_once():
+    """Owner 2026-12-17: the intake window's tooltip repeated itself (its own lead-in, then the shared text), and the
+    app should say "captures", not "copies"."""
+    text = copies.tooltip("A new episode starts at the number in Settings › General.")
+    assert "cop" not in text.lower().replace("copy-ranking", "")
+    assert text.count("sidecar") == 1 and text.count("raise") == 1 and text.endswith("Settings › General.")

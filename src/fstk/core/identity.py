@@ -3,8 +3,8 @@
 Canonical identity is ``SERIES:CODE``:
 
 * a series episode, ``SERIES:SxxEyy`` (``DS9:S01E20``, ``TWINPEAKS:S02E104``): any series code of 2–8 letters/digits
-  starting with a letter. A bare ``SxxEyy`` means DS9, which keeps v38's historical behaviour;
-* a film or other one-off programme, ``FILM:<CODE>`` (``FILM:ALIENS-1986``), CODE made from its title and year.
+  starting with a letter. A bare ``SxxEyy`` means DS9, which keeps v38's historical behavior;
+* a film or other one-off program, ``FILM:<CODE>`` (``FILM:ALIENS-1986``), CODE made from its title and year.
 
 The registry names series (titles, DS9's legacy paths); it does not gate them, so a series named on one machine is
 readable on every other.

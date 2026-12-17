@@ -12,7 +12,7 @@ least-bad one automatically.
 Orc's audio stage (ld-decode's `efm-decoder-audio` lineage) handles samples that C1/C2 cannot
 correct in one of two ways:
 
-* **Concealed**: replaced by the average of the neighbouring good samples. An isolated
+* **Concealed**: replaced by the average of the neighboring good samples. An isolated
   interpolated sample is very rarely audible.
 * **Silenced ("muted")**: set to zero amplitude. A run of silenced samples is a dropout and is
   audible.
@@ -50,7 +50,7 @@ one.
 The counts can't show *where* the damage is. Two captures with similar totals can differ a lot
 in how audible they are: silence inside dialogue versus silence over a fade to black.
 `efm-decoder-audio` can write per-region flags of concealed and silenced samples
-(`--audacity-labels`). Given those flags and the 12 decodes of the same programme, fstk could:
+(`--audacity-labels`). Given those flags and the 12 decodes of the same program, fstk could:
 
 1. align every decode to the chosen one, sample-accurately by cross-correlation per chunk;
 2. for each flagged region in the chosen capture, substitute the samples from another capture

@@ -132,9 +132,9 @@ FIELDS: tuple[FieldDef, ...] = (
        "Video quality renders the finished chain once to a lossless FFV1 file that the encode reads (the app's "
        "setting when this episode's intake last started; later changes to the setting do not affect it)"),
     _F("mode.copies", "setting", "int",
-       "How many copies (captures) of the episode are downloaded and stacked: the best of every copy's sidecar "
+       "How many captures of the episode are downloaded and stacked: the best of every capture's sidecar "
        "ranking (ADR 0021). Taken from the app's default when the episode's download starts; it can be raised later, "
-       "never lowered. Unset on an episode downloaded before ADR 0021: every copy is used",
+       "never lowered. Unset on an episode downloaded before ADR 0021: every capture is used",
        choices=tuple(range(1, 13))),
     _F("mode.picture", "choice", "str",
        "How the picture is delivered (ADR 0016; unset = film): film = 3:2 pulldown removed (NTSC, 23.976p) or "
@@ -227,7 +227,7 @@ FIELDS: tuple[FieldDef, ...] = (
     _F("video.manual_fixes", "setting", "list",
        "Operator frame fixes from the final review [{first, last, action, rect?, src?, note}] (fstk.media.manual_fix)"),
     _F("video.programme_start", "choice", "dict",
-       "Where the programme starts, chosen from thumbnails (not Star Trek, no DVD; ADR 0015): "
+       "Where the program starts, chosen from thumbnails (not Star Trek, no DVD; ADR 0015): "
        "{start: 'all'|second, master_frame, seconds, by, chosen_utc}"),
     _F("audio.ac3", "measurement", "dict",
        "Dolby Digital decoded from NTSC raw RF (ADR 0019): {capture, source, channels, skip_s, samples, delivered, title}"),
@@ -245,7 +245,7 @@ FIELDS: tuple[FieldDef, ...] = (
     _F("quality.dar", "measurement", "str", "Locked display aspect ratio (num:den)"),
     _F("quality.dropouts_found", "measurement", "int", "Dropouts detected after stacking", "count", minimum=0),
     _F("quality.verdict", "measurement", "str", "Per-episode quality report verdict (CLEAN / REVIEW / FAIL)"),
-    _F("quality.dropouts_fixed", "measurement", "int", "Dropouts concealed from LD neighbours", "count", minimum=0),
+    _F("quality.dropouts_fixed", "measurement", "int", "Dropouts concealed from LD neighbors", "count", minimum=0),
     _F("quality.chroma_denoise", "measurement", "str",
        "Chroma cleanup in the finishing script: \"off\", \"mvtools-degrain2 thsadc N\" (ADR 0025, CP223) or, "
        "before CP223, the static-area filter's \"strength/limit\""),
@@ -337,7 +337,7 @@ FIELDS: tuple[FieldDef, ...] = (
     _F("video.dvd_alignment", "measurement", "dict",
        "DVD↔LD picture alignment: segments, origin, checks and the automatic decision"),
     _F("video.dvd_origin_master_frame", "measurement", "int",
-       "First stack-master frame matched to DVD picture (start of the DVD programme)", "frames", minimum=0),
+       "First stack-master frame matched to DVD picture (start of the DVD program)", "frames", minimum=0),
 )
 
 BY_KEY: dict[str, FieldDef] = {f.key: f for f in FIELDS}

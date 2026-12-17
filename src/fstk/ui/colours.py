@@ -1,7 +1,7 @@
-"""Status colours that follow the system palette (light, dark and high-contrast themes).
+"""Status colors that follow the system palette (light, dark and high-contrast themes).
 
-One place for the colours the app uses to say how a step or a review stands. On a dark window background the light
-variant is used so the text stays readable; under a high-contrast theme the palette's own text colour wins.
+One place for the colors the app uses to say how a step or a review stands. On a dark window background the light
+variant is used so the text stays readable; under a high-contrast theme the palette's own text color wins.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ TONES: dict[str, tuple[str, str]] = {
     "warn": ("#e65100", "#ffb74d"),
     "info": ("#513037", "#a2afdb"),             # DS9 plum / periwinkle (fstk.ui.theme)
     "busy": ("#5a6385", "#a2afdb"),             # DS9 slate, darkened for text on white
-    "quiet": ("#54585b", "#bdbdbd"),            # DS9 grey
+    "quiet": ("#54585b", "#bdbdbd"),            # DS9 gray
 }
 #: step status → tone
 STATUS_TONE: dict[str, str] = {
@@ -41,5 +41,5 @@ def status_colour(status: str) -> QColor:
 
 
 def quiet_css() -> str:
-    """CSS colour for secondary text (hints, explanations), readable in both themes."""
+    """CSS color for secondary text (hints, explanations), readable in both themes."""
     return tone("quiet").name()

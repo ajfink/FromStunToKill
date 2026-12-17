@@ -29,7 +29,7 @@ on one SMB share.
    `{root:<name>}` for media-root overrides, `{source:<name>}` for source roots, and
    `{volume:<name>}` for named volumes declared in each profile (`volumes`), e.g.
    `"media-hdd": "\\\\FILESERVER\\media"` on Windows and `"/Volumes/media"` on the Mac. Whole-path
-   string values in the manifest, journal and approvals are tokenised; a receiving device expands
+   string values in the manifest, journal and approvals are tokenized; a receiving device expands
    them with its own profile; tokens it cannot expand are listed. Reports and references travel
    byte for byte so approvals bound to them keep matching (the share is private to the owner's
    machines; process logs do not travel).

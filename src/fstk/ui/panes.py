@@ -9,7 +9,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QSplitter, QWidget
 
 HANDLE_PX = 7
-#: the handle's look: invisible at rest, a soft band with a centred grip line while the pointer is on it
+#: the handle's look: invisible at rest, a soft band with a centered grip line while the pointer is on it
 HANDLE_STYLE = """
 QSplitter::handle { background: transparent; }
 QSplitter::handle:hover { background: rgba(110, 125, 190, 0.28); }

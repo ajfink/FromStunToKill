@@ -1,13 +1,13 @@
 """``picture``: how the picture is delivered, for a disc that is not Star Trek (ADR 0016; owner, 2026-12-10).
 
 A film transferred to LaserDisc carries 3:2 pulldown (NTSC) or two fields a frame (PAL) and is delivered as film:
-23.976p or 25p. A programme shot on video (a concert, a TV special) has a new picture in every field; removing
+23.976p or 25p. A program shot on video (a concert, a TV special) has a new picture in every field; removing
 pulldown that is not there judders, so it is delivered with every field a frame (59.94p / 50p, the owner's default
 for video) or interlaced as on the disc (29.97i / 25i).
 
 * NTSC: ``cadence-evidence`` measures the film pattern. Inside the ranges of every finished Star Trek episode the
   picture is film and nothing is asked. Otherwise the step stops and asks, recommending **video** when the steady
-  film pattern covers less than ``VIDEO_BELOW`` of the programme, else **film**.
+  film pattern covers less than ``VIDEO_BELOW`` of the program, else **film**.
 * PAL: nothing measures it (there is no pulldown to find); film is recorded, and the person can change it
   (Episode › Picture…).
 * The choice carries ``chosen_utc`` (an older job never puts back a replaced choice) and is written to a file that
@@ -28,7 +28,7 @@ from .base import ArtifactExists, Stage, StepOutput, StepPlan, register
 
 TREK = ("DS9", "VOY", "TNG")
 CHOICE_FILE = "picture-choice.json"
-VIDEO_BELOW = 50.0          # % of steady film pattern below which the programme is taken for video
+VIDEO_BELOW = 50.0          # % of steady film pattern below which the program is taken for video
 
 
 def needs_picture_step(episode, manifest) -> bool:
@@ -54,9 +54,9 @@ def recommendation(system: str | None, cadence: dict | None) -> tuple[str, bool,
         return "film", True, "the film pattern was not measured"
     pct = float(analysis["period5_agreement_pct"])
     if not issues:
-        return "film", False, f"steady film pattern in {pct:.0f}% of the programme"
+        return "film", False, f"steady film pattern in {pct:.0f}% of the program"
     if pct < VIDEO_BELOW:
-        return "video", True, (f"the film pattern is steady in only {pct:.0f}% of the programme: it looks like "
+        return "video", True, (f"the film pattern is steady in only {pct:.0f}% of the program: it looks like "
                                "video")
     return "film", True, f"film, with places outside the usual ranges ({'; '.join(issues)})"
 

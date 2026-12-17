@@ -118,7 +118,7 @@ def loaded_label(line: str, labels: list[str]) -> str | None:
     return max(words, key=len) if words else None
 
 
-#: a capture may also end before the programme does: blocks this close to the end may miss it (frames)
+#: a capture may also end before the program does: blocks this close to the end may miss it (frames)
 TAIL_ALLOWANCE = 1500
 
 
@@ -154,7 +154,7 @@ def block_pair_issues(reports: list[dict], n: int, frames: int, pads: dict[int, 
             lead_in = lo is not None and lo - 1 < pads.get(i, 0)
             tail = hi is not None and hi > frames - TAIL_ALLOWANCE
             if not (lead_in or tail):
-                issues.append(f"capture {i} has no picture in {where}, inside its stretch of the programme")
+                issues.append(f"capture {i} has no picture in {where}, inside its stretch of the program")
         if present < 2:
             issues.append(f"fewer than two captures have picture in {where}")
     return issues

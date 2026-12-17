@@ -15,7 +15,7 @@ replacing or improving components (including Orc) is allowed.
    `035ecc6` on branch `fromstuntokill-v15-app` of `Z:\ld-pipeline` (worktree
    `Z:\fromstuntokill-v15-app`), plus the working-tree snapshot
    `.fstk-local/v38-now-20261121.tgz` (sha256 `8a010d58…7dac`). See `docs/v38-reference.md`.
-   Never modify, commit to, or attach either tree. Behaviour differences found later are judged
+   Never modify, commit to, or attach either tree. Behavior differences found later are judged
    against that reference, not against whatever the trees contain now.
 2. **Commits.** The main repository is `W:\FromStunToKill` (branch `main`; the same folder is what the launchers run
    from, see `INSTALL.md`). `Z:\FromStunToKill` is the **backup copy**: it receives `git push backup main` from W:
@@ -63,12 +63,16 @@ docs/  REFACTOR-PLAN.md, DEVLOG.md, adr/, v38-inventory.md
 
 - Python ≥ 3.12, `pip install -e .[dev]` (add `[gui]` for the app).
 - Run `ruff check src tests tools` and `pytest -q` before you hand off; both must be clean.
-- Characterization tests port v38 tests (or real v38 data) to pin behaviour **before** improving it.
-  When you deliberately change v38 behaviour, say so in the test name/docstring and in DEVLOG.
+- Characterization tests port v38 tests (or real v38 data) to pin behavior **before** improving it.
+  When you deliberately change v38 behavior, say so in the test name/docstring and in DEVLOG.
 - Every manifest field is declared in `fstk/manifest/registry.py`; never write ad hoc keys.
 - Keep `tools/v38_inventory.py` MAP statuses honest (`planned` → `partial` → `ported`), regenerate
   the inventory with `python tools/v38_inventory.py <v38-tree>`, and check with `--check`.
 - New architectural decisions get an ADR in `docs/adr/NNNN-title.md`.
+- **US English** in everything a person reads (app text, messages, docs, comments): color, center, program, gray,
+  behavior, canceled, analyze, -ize (owner, 2026-12-17). Data keys, stage ids, file and schema names that already
+  use UK spelling (`programme-start`, `video.programme_start`, status `cancelled`) stay as they are: renaming them
+  would break existing episodes.
 
 ## Logging
 
@@ -107,7 +111,7 @@ tarball. `.fstk-local/v38src.tar` is a read-only snapshot of the v38 tree for re
 ## Environment notes (from the first session)
 
 - Development so far ran in a Linux container (Python 3.13, ffmpeg present; no vspipe/orc/Windows).
-  Windows-specific behaviour (file sharing violations, process trees, UTF-16 logs) is covered by
+  Windows-specific behavior (file sharing violations, process trees, UTF-16 logs) is covered by
   tests that simulate it; real Windows runs are still owed.
 - The v38 suite baseline in that container: 512 passed, 11 skipped (13 Tkinter test modules
   cannot load without tkinter).

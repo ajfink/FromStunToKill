@@ -1,5 +1,5 @@
 # Ported verbatim from v38 scripts/cadence_analysis.py (tools/port_v38.py). Do not hand-edit ported logic
-# without a characterization test that states the intended behaviour change.
+# without a characterization test that states the intended behavior change.
 """Pure TFM-log parsing and machine-readable cadence metrics."""
 from __future__ import annotations
 

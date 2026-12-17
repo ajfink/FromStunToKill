@@ -10,7 +10,7 @@ Rules carried from v38 (PORTING §5), enforced here rather than in prose:
   ffmpeg decodes on every core and ffprobe on one (a 31.6 GiB lossless master took 46 minutes to count with
   ffprobe and 4.5 minutes to decode with ffmpeg, Legion 2026-12-03).
 * **select= expressions stay ≤ 32 terms** per call (``frame_selection_chunks``); longer chains
-  fail to initialise or silently mis-select.
+  fail to initialize or silently mis-select.
 """
 from __future__ import annotations
 
@@ -329,7 +329,7 @@ class FFmpeg:
 
     def gray_thumbnails(self, path: str | Path, width: int = 48, height: int = 36, *, cancel=None,
                         max_frames: int | None = None, progress=None):
-        """Decode frames of v:0 sequentially to ``width``×``height`` grey (area scaling).
+        """Decode frames of v:0 sequentially to ``width``×``height`` gray (area scaling).
 
         Returns a uint8 array (frames, width*height). Frames are indexed exactly; nothing seeks.
         ``max_frames`` stops after the first N frames (still sequential from frame 0). ``progress``: a line callback
@@ -375,7 +375,7 @@ class FFmpeg:
 
     def frame_at(self, path: str | Path, at_s: float, width: int, height: int, *, attempts: int = 3,
                  cancel=None):
-        """One grey frame at ``at_s`` by seeking. Only for a file whose packets were proven to be all keyframes
+        """One gray frame at ``at_s`` by seeking. Only for a file whose packets were proven to be all keyframes
         with rising timestamps (``packet_index``); everything else is read sequentially.
 
         A failed read (the drive returned an error, ffmpeg stopped, a short frame) is tried again up to
@@ -395,7 +395,7 @@ class FFmpeg:
                                f"scale={width}:{height}:flags=area,format=gray", "-f", "rawvideo", "-pix_fmt",
                                "gray", "-"], capture_stdout=True, log_path=self._log("frame-at"), cancel=cancel)
             if res.cancelled:
-                raise ToolError(f"reading {Path(path).name} at {at_s:.3f}s was cancelled")
+                raise ToolError(f"reading {Path(path).name} at {at_s:.3f}s was canceled")
             data = res.stdout or b""
             if res.returncode == 0 and len(data) == width * height:
                 return np.frombuffer(data, np.uint8).reshape(height, width)
@@ -425,7 +425,7 @@ class FFmpeg:
 
     def frames_by_index(self, path: str | Path, indices: list[int], width: int, height: int, *, cancel=None,
                         frame_count: int | None = None, grid: str = "descriptor"):
-        """Full-colour frames of v:0 by exact index, decoded sequentially (never seeked), scaled to
+        """Full-color frames of v:0 by exact index, decoded sequentially (never seeked), scaled to
         ``width``×``height`` (area scaling). Returns ``{index: uint8[h, w, 3] RGB}``; indices at or past the end
         (or ``frame_count``) are skipped.
 

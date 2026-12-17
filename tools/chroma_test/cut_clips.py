@@ -8,11 +8,11 @@ Usage:
 The master is cut by stream copy (FFV1, every frame a key frame).
 
 With a DVD, the DVD window (the aligned position, 12 frames before to 12 after the stretch) is decoded at 29.97 with
-its pulldown honoured and kept as FFV1; the stretches are spread over the aligned part of the master.
+its pulldown honored and kept as FFV1; the stretches are spread over the aligned part of the master.
 
 Without a DVD (CP219: single-capture and non-Trek discs), the stretches are spread over the master leaving out its
 first and last 1,500 frames (logos, titles, credits). A stretch is moved on (by its own length, up to 8 times) when
-it holds a scene cut or is mostly black: a cut makes every frame-to-frame measure jump, and black has no colour to
+it holds a scene cut or is mostly black: a cut makes every frame-to-frame measure jump, and black has no color to
 measure. ffmpeg's ``scdet`` and ``signalstats`` decide, on the stretch itself.
 
 Resumable: a stretch already in clips.json is skipped. Write to a local disk: a slow share makes this take minutes
@@ -49,7 +49,7 @@ def stretch_problem(master: Path, start: int, frames: int) -> str:
                           "scale=360:-2,signalstats,scdet=threshold=0,metadata=print:file=-",
                           "-f", "null", "-"], capture_output=True, text=True)
     text = res.stdout + res.stderr
-    cuts = [float(x) for x in re.findall(r"lavfi\.scd\.score=([\d.]+)", text)][1:]   # the first has no neighbour
+    cuts = [float(x) for x in re.findall(r"lavfi\.scd\.score=([\d.]+)", text)][1:]   # the first has no neighbor
     dark = [float(x) for x in re.findall(r"lavfi\.signalstats\.YAVG=([\d.]+)", text)]
     if res.returncode != 0 or not dark:
         return f"not readable (ffmpeg exit {res.returncode})"

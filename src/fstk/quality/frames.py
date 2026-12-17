@@ -46,7 +46,7 @@ def split_frames(buf: bytes, width: int, height: int, pix_fmt: str) -> list[Plan
 
 
 def upsample_chroma(p: Planes) -> tuple[np.ndarray, np.ndarray]:
-    """Nearest-neighbour chroma to luma size (measurement only; never used to build output)."""
+    """Nearest-neighbor chroma to luma size (measurement only; never used to build output)."""
     h, w = p.y.shape
     ry, rx = h // p.u.shape[0], w // p.u.shape[1]
     return (np.repeat(np.repeat(p.u, ry, 0), rx, 1), np.repeat(np.repeat(p.v, ry, 0), rx, 1))

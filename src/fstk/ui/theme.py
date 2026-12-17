@@ -8,7 +8,7 @@ Palette (sampled from the owner's swatch):
 * ``GREY``      #54585b  secondary text, borders
 * ``MAROON``    #462224  the primary Run button
 
-Status colours stay semantic (green done, red failed, amber blocked) so meaning never depends on the theme; the
+Status colors stay semantic (green done, red failed, amber blocked) so meaning never depends on the theme; the
 palette carries the chrome around them. Under a dark system theme the same accents are used and the base stays the
 system's own.
 """

@@ -36,7 +36,7 @@ RATE = 44100
 TREK = ("DS9", "VOY", "TNG")
 PROBE_WINDOWS, PROBE_S, PROBE_RATE = 12, 5.0, 11025
 SILENT_RMS = 10 ** (-60 / 20)          # −60 dBFS
-MONO_DIFF = 0.01                       # L−R at most 1 % of the louder channel: one programme in both
+MONO_DIFF = 0.01                       # L−R at most 1 % of the louder channel: one program in both
 
 
 def analogue_file(folder: Path, tbc_name: str) -> str:
@@ -75,7 +75,7 @@ def parse_choice(value) -> str:
 
 
 def channel_layout(samples: np.ndarray) -> str:
-    """``stereo``, ``mono`` (the same programme in both channels), ``left`` / ``right`` (one channel silent) or
+    """``stereo``, ``mono`` (the same program in both channels), ``left`` / ``right`` (one channel silent) or
     ``silent``, from float samples shaped (n, 2)."""
     if samples.size == 0:
         return "silent"

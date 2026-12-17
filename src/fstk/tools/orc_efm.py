@@ -269,7 +269,7 @@ def parse_efm_report(text: str) -> dict:
     if out["disc_duration"]:
         out["disc_duration"] = out["disc_duration"].split("(")[0].strip()
 
-    prog = re.search(r"Audio integrity \(programme area\)(.*?)(?:Audio integrity \(outside|PART [A-Z]|\Z)",
+    prog = re.search(r"Audio integrity \(program area\)(.*?)(?:Audio integrity \(outside|PART [A-Z]|\Z)",
                      text, re.DOTALL)
     body = prog.group(1) if prog else text
     out["concealed_samples"], out["concealed_pct"] = _pair(_field(body, "Concealed (interp)"))
@@ -397,7 +397,7 @@ def unique_pareto(quality: dict[str, dict]) -> AutoSelection | None:
 
 #: Audibility order for the least-bad rule (owner decision 2026-11-21: no human EFM choice).
 #: Orc's audio stage *silences* samples it cannot correct (zero amplitude: an audible dropout)
-#: and *conceals* isolated bad samples by averaging their neighbours (rarely audible). So:
+#: and *conceals* isolated bad samples by averaging their neighbors (rarely audible). So:
 #: silenced samples first, then whole missing sections, then interpolated samples, then the
 #: error-correction rates that predict hidden damage.
 LEAST_BAD_ORDER = ("muted_samples", "missing_sections", "concealed_samples", "post_c2_data_loss_pct",

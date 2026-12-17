@@ -9,7 +9,7 @@ Usage:
 
 ``tests`` keeps each unittest method whose body references only the allowed names
 (``--only-uses``) and none of ``--skip-uses``; imports are rewritten to the fstk module.
-Ported bodies are not edited by hand, so a behaviour change is always an explicit diff.
+Ported bodies are not edited by hand, so a behavior change is always an explicit diff.
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def port_module(tree: Path, src_rel: str, dest: Path, drop_main: bool) -> None:
             del lines[start - 1:end]
         src = "\n".join(lines).rstrip() + "\n"
     header = f"# Ported verbatim from v38 {src_rel} (tools/port_v38.py). Do not hand-edit ported logic\n" \
-             "# without a characterization test that states the intended behaviour change.\n"
+             "# without a characterization test that states the intended behavior change.\n"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(header + src, encoding="utf-8")
 

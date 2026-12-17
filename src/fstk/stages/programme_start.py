@@ -1,4 +1,4 @@
-"""``programme-start``: where a disc's programme starts, chosen by the person (owner, 2026-12-10).
+"""``programme-start``: where a disc's program starts, chosen by the person (owner, 2026-12-10).
 
 Only for a project that is not Star Trek and has no DVD (ADR 0015 phase 1): there is no DVD alignment and no opening
 pack to find the start, and the Star Trek fade-up rule (``media.trim.no_dvd_programme_start``) is a prior from 12 DS9
@@ -7,7 +7,7 @@ for the user to pick a starting point. Also offer here, 'Include everything' so 
 don't want to."
 
 * Without a choice, the step writes ``THUMBS`` thumbnails, one per second of the master's first two minutes (the
-  first master frame at or after each whole second), with an index, and stops: "choose where the programme starts".
+  first master frame at or after each whole second), with an index, and stops: "choose where the program starts".
 * The choice comes as the step's parameter ``start``: ``"all"`` (keep everything from the first frame) or a whole
   second 0–119. It is recorded in ``video.programme_start`` and in ``CHOICE_FILE``, which ``video-trim`` reads as an
   input, so changing the choice makes the trim out of date by itself.
@@ -92,9 +92,9 @@ def describe(choice: dict) -> str:
 @register
 class ProgrammeStart(Stage):
     id = "programme-start"
-    title = "Where the programme starts"
+    title = "Where the program starts"
     description = ("No DVD: 120 thumbnails, one per second of the first two minutes, for the person to pick where the "
-                   "programme starts, or 'Include everything'. Star Trek asks only when the opening pack and the "
+                   "program starts, or 'Include everything'. Star Trek asks only when the opening pack and the "
                    "fade-up rule find no start.")
     requires = (ArtifactExists("stack_master"), ValueSet("stack.frames"))
     writes = ("video.programme_start",)
@@ -120,9 +120,9 @@ class ProgrammeStart(Stage):
         if start is None and recorded and choice_file.is_file():
             summary = f"keep the chosen start: {describe(recorded)}"
         elif start is None:
-            summary = f"make {THUMBS} thumbnails of the first two minutes for you to choose where the programme starts"
+            summary = f"make {THUMBS} thumbnails of the first two minutes for you to choose where the program starts"
         else:
-            summary = (f"record the programme start: "
+            summary = (f"record the program start: "
                        f"{describe({'start': start, 'master_frame': choice_frame(start, rates.master)})}")
         return StepPlan(self.id, params, inputs=[master], outputs=[choice_file] if start is not None or recorded else [],
                         optional_outputs=[thumb_index] if start is None else [],
@@ -139,10 +139,10 @@ class ProgrammeStart(Stage):
             recorded = m.get("video.programme_start")
             if recorded and Path(d["choice_file"]).is_file():
                 out = StepOutput()
-                out.notes.append(f"programme start already chosen: {describe(recorded)}")
+                out.notes.append(f"program start already chosen: {describe(recorded)}")
                 if not (Path(d["thumbs"]) / INDEX).is_file():
                     # chosen without the pictures (Include everything from the banner): make them, so the choice
-                    # can be changed from Episode › Programme start…
+                    # can be changed from Episode › Program start…
                     self.thumbnails(ctx, d)
                 out.needs_review = False
                 return out
@@ -157,12 +157,12 @@ class ProgrammeStart(Stage):
                     why = f"{exc}; "
                 else:
                     out = StepOutput()
-                    out.notes += [f"programme start found by the Star Trek rule at master frame {start}", *notes,
-                                  "to choose another start: Episode › Programme start…"]
+                    out.notes += [f"program start found by the Star Trek rule at master frame {start}", *notes,
+                                  "to choose another start: Episode › Program start…"]
                     out.needs_review = False
                     return out
-            summary = (f"{why}choose where the programme starts: pick one of the 120 thumbnails of the first two "
-                       "minutes, or Include everything (Episode › Programme start…)")
+            summary = (f"{why}choose where the program starts: pick one of the 120 thumbnails of the first two "
+                       "minutes, or Include everything (Episode › Program start…)")
             self.thumbnails(ctx, d, review_summary=summary)
             out = StepOutput(report=Path(d["thumb_index"]))
             out.notes.append(summary)
@@ -183,7 +183,7 @@ class ProgrammeStart(Stage):
         out.measure("video.programme_start",
                     {k: choice[k] for k in ("start", "master_frame", "seconds", "by", "chosen_utc")},
                     note=f"chosen by {ctx.actor}: {describe(choice)}")
-        out.notes.append(f"programme start: {describe(choice)}")
+        out.notes.append(f"program start: {describe(choice)}")
         return out
 
     def thumbnails(self, ctx, d, *, review_summary: str | None = None) -> dict:
@@ -214,7 +214,7 @@ class ProgrammeStart(Stage):
         if review_summary:
             index["review_summary"] = review_summary
         atomic_write_json(folder / INDEX, index)
-        ctx.report(1.0, f"{len(rows)} thumbnails ready: choose where the programme starts")
+        ctx.report(1.0, f"{len(rows)} thumbnails ready: choose where the program starts")
         return index
 
     def verify(self, ctx, plan, output):

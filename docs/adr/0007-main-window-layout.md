@@ -23,13 +23,13 @@ an always-open log pane and empty states that still showed their controls.
 4. **Banner** — the one place that says what needs doing next, with buttons: review waiting → *Review now*; a step
    stopped the run → *Show details* and *Restart from here* (or *Run again*); the app was updated → *Restart the app*.
    Messages about what just happened use the same banner.
-5. **Reviews tab** is the front door: count and colour only when something waits, one sentence when nothing does, and
+5. **Reviews tab** is the front door: count and color only when something waits, one sentence when nothing does, and
    links to the EFM capture and delivery windows. **Details** replaces Manifest: grouped, searchable, empty fields
    hidden by default, readable names with the key in the tooltip, "Set by" with stage and time.
 6. **Episode list** shows the title and where each episode stands; **log** is a one-line strip that opens on demand
-   (remembered) or on a failure, with warnings/errors in colour and an "Only problems" filter.
+   (remembered) or on a failure, with warnings/errors in color and an "Only problems" filter.
 7. **Look** (`fstk.ui.theme`): light base with the DS9 palette as accents — plum menu bar and headings, periwinkle
-   progress fill, slate selection, maroon primary button, grey secondary text. Status colours stay semantic (green /
+   progress fill, slate selection, maroon primary button, gray secondary text. Status colors stay semantic (green /
    red / amber) and follow a dark system theme (`fstk.ui.colours`).
 
 ## Consequences

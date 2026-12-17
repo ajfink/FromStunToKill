@@ -1158,7 +1158,7 @@ _UNFINISHED = ("failed", "cancelled", "interrupted")
 
 
 def _prior_attempt(st: dict) -> dict | None:
-    """The step's last run, if it ended without passing (failed / cancelled / interrupted), as a stage may use it:
+    """The step's last run, if it ended without passing (failed / canceled / interrupted), as a stage may use it:
     taken before a new run overwrites ``started_utc`` and the rest."""
     last = next((v for v in (st.get("status"), st.get("previous_status"), st.get("restart_outcome"))
                  if v in _UNFINISHED), None)

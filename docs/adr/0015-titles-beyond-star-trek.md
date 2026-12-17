@@ -17,13 +17,13 @@ names.
 1. **Two kinds of project, one identity shape** `SERIES:CODE`:
    - **series episode**: `SERIES:SxxEyy` (episode may have three digits: `S01E104`), SERIES any code of 2–8
      letters/digits starting with a letter;
-   - **film** (or any one-off programme): `FILM:<CODE>`, CODE made from the title and year, upper case letters,
+   - **film** (or any one-off program): `FILM:<CODE>`, CODE made from the title and year, upper case letters,
      digits and single hyphens, at most 48 characters (`FILM:ALIENS-1986`, slug `film-aliens-1986`).
    Everything that keys on the identity (paths, the queue, the shared tree, hand-offs) is unchanged.
 2. **The series registry names series; it no longer gates them.** `EpisodeId.parse` accepts any well-formed series
    code, so a project of a series one machine invented is readable on every other machine (a hand-off, the shared
    status, a queue item) without that machine knowing the series. DS9, VOY and TNG stay registered (titles, DS9's
-   legacy paths); `FILM` is registered as the film kind. A bare `SxxExx` still means DS9 (v38 behaviour, CLI).
+   legacy paths); `FILM` is registered as the film kind. A bare `SxxExx` still means DS9 (v38 behavior, CLI).
 3. **The name travels with the project**, not with the machine: `sources.identity` in the manifest records the kind
    (`series` / `film`), the series' display name (e.g. "Twin Peaks") and, for a film, its title and year. Delivered
    file names are made from it: `<Series name> - S01E03 - <Title> - LD.mkv` and `<Title> (<Year>) - LD.mkv`. Trek

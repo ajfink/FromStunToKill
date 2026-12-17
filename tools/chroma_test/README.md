@@ -28,10 +28,10 @@ base (master), fstk (today's static-area filter), bifrost (temporal derainbow), 
 same-parity fields, chroma planes, thsadc 300), bif+mv.
 
 ## Measures
-With the DVD: colour error after a per-clip linear colour fit (all / still / moving areas).
-Without: fine colour detail in detailed and in flat areas (rainbow vs noise), still-area flicker, colour/luma edge
+With the DVD: color error after a per-clip linear color fit (all / still / moving areas).
+Without: fine color detail in detailed and in flat areas (rainbow vs noise), still-area flicker, colour/luma edge
 agreement in motion, fstk's cross_colour_ratio (not usable alone: it rises when flat-area noise falls) and its
-cross_colour excess (CP217: colour activity at luma detail above flat areas, in codes).
+cross_colour excess (CP217: color activity at luma detail above flat areas, in codes).
 
 ## Where to run it
 Cut on the machine that has the master (ffmpeg only); measure where VapourSynth with bestsource, bifrost and mvtools

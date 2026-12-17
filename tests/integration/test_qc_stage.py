@@ -27,7 +27,7 @@ BLEND = "[1:v]format=yuv420p[c];[0:v][c]blend=all_mode=average"
 
 def build(path, *, black_frame=None, audio=None, dark_scene=False):
     """x265 Main10 768×484 video + LD FLAC (a generated tone, or a stream copy of ``audio``). ``dark_scene``: the
-    black frame sits in a dark scene (its neighbours dimmed to just above black), as programme material does."""
+    black frame sits in a dark scene (its neighbors dimmed to just above black), as program material does."""
     vf = "format=yuv420p10le"
     if black_frame is not None:
         dim = (f"lutyuv=y='16+(val-16)/8':u=128:v=128:enable='between(n,{black_frame - 24},{black_frame + 24})',"
@@ -118,7 +118,7 @@ def test_single_black_frame_warns_with_a_review_interval(env):
 
 def test_a_black_frame_in_a_dark_scene_is_not_a_missing_picture(env):
     """Mac 2026-12-10: S03E03 frame 48826 was a dark scene, flagged as a picture missing from every capture. Black
-    among dark pictures is programme material; only black between ordinary pictures is flagged."""
+    among dark pictures is program material; only black between ordinary pictures is flagged."""
     prof, out = env
     d = out / "S01E20-23.976-padfixed.mkv"
     build(d, black_frame=BLACK, dark_scene=True)
@@ -127,7 +127,7 @@ def test_a_black_frame_in_a_dark_scene_is_not_a_missing_picture(env):
     rep = _report(prof)
     gate = next(r for r in rep["results"] if r["gate"] == "full decode + single black frames")
     assert gate["status"] == "PASS", json.dumps(rep["results"], indent=1)[:3000]
-    assert f"dark programme frame(s) not counted (in a dark scene, the neighbours nearly as dark): [{BLACK}]" \
+    assert f"dark program frame(s) not counted (in a dark scene, the neighbors nearly as dark): [{BLACK}]" \
         in gate["detail"]
     assert rep["review_intervals"] == []
 
@@ -145,7 +145,7 @@ def test_split_dark_programme_by_its_neighbours():
     missing, dark = split_dark_programme(blips, luma)
     assert [h["frame"] for h in missing] == [10, 30] and [h["frame"] for h in dark] == [20]
     assert dark[0]["neighbour_step"] == 8.0 and missing[0]["neighbour_step"] == 79.0
-    assert "neighbour_step" not in missing[1]             # a neighbour could not be read: stays flagged
+    assert "neighbour_step" not in missing[1]             # a neighbor could not be read: stays flagged
 
 
 def _no_dvd_episode(prof, out):

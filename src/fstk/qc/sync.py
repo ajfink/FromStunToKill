@@ -41,7 +41,7 @@ MIN_SUB_S = 8.0
 MIN_SPAN_S = 30.0
 DEFAULT_POINTS = (100.0, 500.0, 900.0, 1400.0, 1900.0, 2400.0, 2600.0)
 AV_GATE_CONST_MS, AV_GATE_SLOPE_PPM, AV_GATE_RMS_MS = 100.0, 30.0, 40.0
-#: a window whose sound lag matches a good neighbour's within this, while the DVD picture match moves by more than
+#: a window whose sound lag matches a good neighbor's within this, while the DVD picture match moves by more than
 #: REF_JUMP_MS between them, shows a fault in the reference, not in the file (CP210)
 REF_STEADY_MS, REF_JUMP_MS = 15.0, 20.0
 
@@ -139,7 +139,7 @@ def sync_sample_points(gaps: list[tuple[float, float]], duration_s: float) -> li
         pts = [pts[int(i * step)] for i in range(SYNC_MAX_WINDOWS)]
     pts = sorted(p for p in pts if 0 <= p <= duration_s - SYNC_WIN)
     if len(pts) < SYNC_MIN_WINDOWS:
-        # one midpoint per clear segment assumes act breaks cut the programme into several; a retime with no
+        # one midpoint per clear segment assumes act breaks cut the program into several; a retime with no
         # switches (the DVD covers the whole episode: VOY S01E03 Parallax, 2026-12-08) is one segment, one window,
         # and the drift fit cannot be made. More windows are spread through the segments instead (CP159).
         pts = sorted([*pts, *more_sync_points(gaps, duration_s, pts, want=SYNC_MAX_WINDOWS - len(pts))])
@@ -220,7 +220,7 @@ def more_sync_points(gaps: list[tuple[float, float]], duration_s: float, have: l
     """Extra 60 s windows inside the content segments, none overlapping a window already measured.
 
     Used to settle a marginal drift slope: the slope's uncertainty shrinks with more windows spread across the
-    programme, so the gate is decided on enough data instead of on seven points that happen to straddle the limit.
+    program, so the gate is decided on enough data instead of on seven points that happen to straddle the limit.
     """
     cursor, segs = 0.0, []
     for g0, g1 in sorted(gaps):
@@ -242,7 +242,7 @@ def more_sync_points(gaps: list[tuple[float, float]], duration_s: float, have: l
 
 # ---------------------------------------------------------------- absolute A/V
 def corr_peak(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """Normalised correlation of ``a`` against every aligned window of ``b`` (FFT, v38)."""
+    """Normalized correlation of ``a`` against every aligned window of ``b`` (FFT, v38)."""
     a = (a - a.mean()) / a.std()
     b = (b - b.mean()) / (b.std() + 1e-12)
     n, m = len(a), len(b)
@@ -374,11 +374,11 @@ def av_points(duration_s: float, sampled: tuple[float, float], delta_s: float,
               defaults=DEFAULT_POINTS, window_s: float = AV_WIN) -> list[float]:
     """The output times to measure A/V at, fitted to this deliverable.
 
-    The defaults assume a full-length episode. A shorter programme (VOY S01E01, Caretaker Part I: 2569.8 s, the
+    The defaults assume a full-length episode. A shorter program (VOY S01E01, Caretaker Part I: 2569.8 s, the
     first half of a feature-length DVD, 2026-12-05) put the 2600 s window past the end of the file and past the
     measured DVD alignment, and the whole gate errored. A default whose window does not fit between the start of
     the alignment and the end of the file (or of the alignment, whichever is first) is left out, and one window is
-    put against that end instead, so the last stretch of the programme is still measured."""
+    put against that end instead, so the last stretch of the program is still measured."""
     lo = max(0.0, float(sampled[0]) - delta_s)
     hi = min(float(duration_s), float(sampled[1]) - delta_s)
     kept = [float(p) for p in defaults if p >= lo and p + window_s <= hi]
@@ -395,9 +395,9 @@ def _reference_faults(rows: list[dict]) -> tuple[list[dict], list[dict]]:
     The measured lag compares this file's sound with the DVD's sound only (the LD audio is the source's, checked by
     hash); the expected lag comes from the DVD picture alignment. A real sync fault in the file moves every window;
     a real DVD edit moves the DVD's picture and sound together. A window whose sound lag equals a well-placed
-    neighbour's while its expected lag jumps can only be the alignment (pictures matched wrongly) or the DVD's own
+    neighbor's while its expected lag jumps can only be the alignment (pictures matched wrongly) or the DVD's own
     picture/sound slip. S01E05 2026-12-14 (alignment held for review, approved): windows at 108 and 2637 s measured
-    -47 and +127 ms; each had the same sound lag as its neighbour (within 2 ms) while the picture match had moved
+    -47 and +127 ms; each had the same sound lag as its neighbor (within 2 ms) while the picture match had moved
     1.4 and 3.9 frames."""
     if len(rows) < 3:
         return rows, []

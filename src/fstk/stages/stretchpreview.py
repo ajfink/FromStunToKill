@@ -2,7 +2,7 @@
 
 For every converted stretch in the hybrid plan this renders one short review clip: on the left the default
 treatment (nearest real 59.94p/29.97p frame on the 23.976 grid), on the right motion-compensated interpolation,
-each labelled, with a second of picture either side. The clips are for judging only (8-bit 4:2:0 x264, never a
+each labeled, with a second of picture either side. The clips are for judging only (8-bit 4:2:0 x264, never a
 delivery source); the choice is recorded as ``video.hybrid_choices`` and applied by a fresh ``video-trim`` and
 encode from the master. Episodes without video-origin stretches pass with nothing rendered.
 """

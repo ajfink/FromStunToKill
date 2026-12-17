@@ -15,7 +15,7 @@ Port of v38 ``measure_dvd_alignment.py`` with three changes made for quality and
 3. **An act model and automatic acceptance.** On real episodes the offset is not constant between
    act breaks: the two transfers run at slightly different speeds (S01E20: −990 ppm, i.e.
    1000:1001), so the integer path climbs in 1-frame steps, and telecine duplicates make
-   neighbouring offsets tie. The path is therefore modelled as straight lines per act, fitted on
+   neighboring offsets tie. The path is therefore modeled as straight lines per act, fitted on
    sub-frame (parabolic) offsets, with the breaks between them refined by residuals. A path is
    accepted without a human only if the act lines explain the picture frame by frame (every
    textured master frame's best DVD match is within tolerance of the line's), the reverse
@@ -56,8 +56,8 @@ MODEL = {"break_frames": 2.5, "break_window_s": 20.0, "knot_s": 30.0, "smoothnes
          # against real acts at RMS 0.3–1.0. Only short edge acts qualify; anything longer goes to review.
          "edge_act_max_rms": 5.0, "edge_act_max_s": 180.0}
 
-#: Programme opening (owner suggestion 2026-11-24): the DVD's first seconds of picture are searched for, as one
-#: sequence, near the start of the LD. Where they are found clearly is the programme start; everything on the LD
+#: Program opening (owner suggestion 2026-11-24): the DVD's first seconds of picture are searched for, as one
+#: sequence, near the start of the LD. Where they are found clearly is the program start; everything on the LD
 #: before it is LD-only (warning cards, "Feature Presentation", logos — whatever they look like). A DVD that opens
 #: with its own logo is handled by trying the next stretch of picture after a black gap.
 OPENING = {"lengths": (12.0, 20.0, 30.0), "stride": 3, "search_s": 900.0, "dvd_search_s": 90.0, "tries": 4,
@@ -114,7 +114,7 @@ def impossible_line(slope: float, common: float | None, seconds: float) -> str |
 
 
 def normalize_rows(values: np.ndarray) -> np.ndarray:
-    """Centre and L2-normalise rows; zero-variance rows stay zero (v38 ``numeric.normalize_rows``)."""
+    """Center and L2-normalise rows; zero-variance rows stay zero (v38 ``numeric.normalize_rows``)."""
     rows = values.astype(np.float32, copy=True)
     rows -= rows.mean(axis=1, keepdims=True)
     norms = np.linalg.norm(rows, axis=1, keepdims=True)
@@ -380,7 +380,7 @@ def _find_breaks(x: np.ndarray, y: np.ndarray, slope: float) -> list[int]:
 
 
 def _refine(x: np.ndarray, y: np.ndarray, bounds: list[int]) -> list[int]:
-    """Move each break to the split that best separates the two neighbouring act lines."""
+    """Move each break to the split that best separates the two neighboring act lines."""
     win = MODEL["break_window_s"] * FPS
     out = list(bounds)
     for i in range(1, len(out) - 1):
@@ -568,7 +568,7 @@ def apply_opening(res: AlignmentResult, opening: dict[str, Any]) -> None:
 
 def drop_unmatched_edges(res: AlignmentResult) -> None:
     """Set aside a first or last act that is not DVD picture (see ``MODEL["edge_act_max_rms"]``): its samples
-    become unmatched, the acts are fitted again, and the programme origin moves to the first real act."""
+    become unmatched, the acts are fitted again, and the program origin moves to the first real act."""
     sentinel = np.iinfo(np.int32).min
     while res.acts:
         hit = next(((a, w) for a, w in ((res.acts[0], "start"), (res.acts[-1], "end"))
@@ -585,7 +585,7 @@ def drop_unmatched_edges(res: AlignmentResult) -> None:
                             "end_s": round(act.end_frame / FPS, 2), "residual_rms_frames": round(act.residual_rms, 1),
                             "samples": int(sel.sum()),
                             "why": "its matches scatter across the DVD instead of following one line: LD-only "
-                                   "material (warnings, titles, logos), not programme"})
+                                   "material (warnings, titles, logos), not program"})
         fit_acts(res)
 
 

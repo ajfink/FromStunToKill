@@ -416,7 +416,7 @@ class ProgressPanel(QWidget):
             add("Save DVD opening pack…", self.pack_save.emit, step.status == "passed" and bool(self.pack_target))
         if step.stage in ("archive-download", "capture-inventory"):
             menu.addSeparator()
-            add("Use more copies…", self.more_copies.emit, self.more_copies_possible)
+            add("Use more captures…", self.more_copies.emit, self.more_copies_possible)
         return menu
 
     def _menu_at(self, pos) -> None:
@@ -439,7 +439,7 @@ class ProgressPanel(QWidget):
         where = self.pack_target or "the app's packaged packs (src/fstk/data/dvd_openings/<series>/<code>.npz)"
         return ("Save this DVD's opening pack.\n\n"
                 "Makes the episode's start findable on the LaserDisc for people who don't have this DVD: the first "
-                "seconds of the DVD's picture after its opening black, kept as tiny 48×36 grey thumbnails used only "
+                "seconds of the DVD's picture after its opening black, kept as tiny 48×36 gray thumbnails used only "
                 "for matching (not watchable video, no sound). Without the DVD, the trim step looks for these "
                 "pictures on the LD and starts the episode exactly there.\n\n"
                 "Uses the DVD thumbnails DVD alignment already made when they are from this same file; otherwise "
@@ -456,7 +456,7 @@ class ProgressPanel(QWidget):
 
     def _delete_button(self, step_id: str) -> QToolButton:
         """Always shown on the stack-render row; usable only while deleting the captures is on offer (owner,
-        2026-12-09: a persistent button beside the step, greyed out except when the deletion is due)."""
+        2026-12-09: a persistent button beside the step, grayed out except when the deletion is due)."""
         btn = QToolButton()
         btn.setText("Clean up")             # owner, 2026-12-09: friendlier than "Delete"
         btn.setAccessibleName("Clean up the captures")
@@ -526,7 +526,21 @@ class ProgressPanel(QWidget):
             if snap.state == "running" and snap.overall_eta is not None:
                 parts.append(f"about {format_duration(snap.overall_eta)} left (rough)")
             elif snap.state == "running":
-                parts.append("time left: not known yet (needs timings from earlier runs)")
+                # the running step may have its own estimate (its rate so far) while later steps have never run on
+                # this machine: say both, rather than "not known" next to a step that shows its time left
+                # (owner, 2026-12-17)
+                ahead = [sid for sid in self.tracker.without_timing()
+                         if self.tracker.steps[sid].status != "running"]
+                running = [s for s in snap.current if self.tracker.step_eta(s.id) is not None]
+                if running:
+                    s0 = running[0]
+                    parts.append(f"{self.step_label(s0)}: about "
+                                 f"{format_duration(self.tracker.step_eta(s0.id))} left")
+                if ahead:
+                    names = ", ".join(self.step_label(self.tracker.steps[sid]) for sid in ahead[:3]) + (" …" if len(ahead) > 3 else "")
+                    parts.append(f"whole run: not known yet ({names} never timed on this machine)")
+                elif not running:
+                    parts.append("time left: not known yet (needs timings from earlier runs)")
         else:
             worked = sum(s.took or 0.0 for s in snap.steps)
             if worked:

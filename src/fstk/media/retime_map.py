@@ -5,7 +5,7 @@ breaks, and stretched each segment with ``atempo``. This version works in **LD a
 which is the output's own clock (``t = I + S · wav − delta``, from ``dvd-ld-audio``):
 
 * **Segments from audio.** Every window that ``dvd-ld-audio`` matched gives a pair (LD WAV
-  centre, DVD centre). Within a stretch of identical programme, ``dvd − β·wav`` is constant.
+  center, DVD center). Within a stretch of identical program, ``dvd − β·wav`` is constant.
   Every edit between the two editions (act breaks, and also 3-frame trims mid-act: S01E20 has one
   near DVD 295 s that the picture model missed) is a step of it. Steps > 15 ms, confirmed by the
   next window, split segments; unconfirmed single windows are dropped.
@@ -34,8 +34,8 @@ MIN_CORR = 0.6
 #: Gap refinement (S02E08 2026-11-30): between the last matched window of one segment and the first of the next
 #: (12 s apart) an edit can be two steps: 60 ms a few seconds before a 2.1 s cut, 300 ms before a 2.8 s fill. One
 #: switch cannot express that, and the retimed 5.1 sat 60 / 300 ms off for those seconds. The gap is scanned with
-#: 3 s windows every ``SCAN_STEP_S`` for the DVD lag against each neighbour's line (±``SUB_SEARCH_S``); a run of
-#: at least ``SUB_MIN_S`` whose lag agrees within ``JUMP_MS`` and matches neither neighbour becomes its own segment.
+#: 3 s windows every ``SCAN_STEP_S`` for the DVD lag against each neighbor's line (±``SUB_SEARCH_S``); a run of
+#: at least ``SUB_MIN_S`` whose lag agrees within ``JUMP_MS`` and matches neither neighbor becomes its own segment.
 SUB_SEARCH_S = 0.5
 SUB_MIN_S = 1.5
 
@@ -255,7 +255,7 @@ def refine_gaps(lines: list[Line], ld_env: np.ndarray, dvd_env: np.ndarray, hop:
                     continue                                   # no match, or pinned on the search edge
                 d = ln.dvd(c) + lag - ln.beta * c              # this point's "alpha" (DVD offset)
                 if any(abs(d - other.alpha) * 1000 <= JUMP_MS for other in (a, b)):
-                    value = None                               # a neighbour explains it
+                    value = None                               # a neighbor explains it
                     break
                 value = d
             level.append(value)

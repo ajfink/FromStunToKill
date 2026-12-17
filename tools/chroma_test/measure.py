@@ -13,22 +13,22 @@ Candidates change chroma only (luma is copied from the master and checked bit-id
   base     the master as it is
   fstk     fstk's present chroma-only temporal denoise in static areas (finish.py; strength 0.5, limit 2)
   bifrost  Bifrost temporal derainbow, interlaced (fields)
-  mvdeg    MVTools motion-compensated chroma Degrain2 on same-parity fields (cross-colour flips phase each frame)
+  mvdeg    MVTools motion-compensated chroma Degrain2 on same-parity fields (cross-color flips phase each frame)
   bif+mv   Bifrost then mvdeg
 
 Measured on frames where TFM matched the frame's own fields cleanly (code c, mic <= 40): those master frames are
 whole film frames, so they can be compared with the DVD.
 
-With the DVD (truth for colour; the DVD has no composite cross-colour):
+With the DVD (truth for color; the DVD has no composite cross-color):
   dvd_err, dvd_err_static, dvd_err_moving  chroma RMSE against the registered DVD frame, after a per-clip linear
-                                           colour fit, at half resolution (moving = luma changed vs neighbours)
+                                           color fit, at half resolution (moving = luma changed vs neighbors)
 Without the DVD:
   xc            fstk's cross_colour_ratio (chroma activity where luma has detail / where flat); it rises when
                 flat-area noise falls, so it cannot decide alone
   xc_excess     fstk's cross_colour excess (CP217): the same activity as codes above flat areas
-  hf_detail, hf_flat   fine colour detail where luma has detail / is flat (rainbow shows in the first, noise in both)
-  flicker       chroma change between consecutive frames where luma is static (cross-colour flips each frame)
-  edge_moving   correlation of chroma and luma edge strength where luma moves (falls if colour smears)
+  hf_detail, hf_flat   fine color detail where luma has detail / is flat (rainbow shows in the first, noise in both)
+  flicker       chroma change between consecutive frames where luma is static (cross-color flips each frame)
+  edge_moving   correlation of chroma and luma edge strength where luma moves (falls if color smears)
 """
 from __future__ import annotations
 
@@ -221,7 +221,7 @@ def main():
                 continue
             row = {}
             if has_dvd:
-                # one linear colour fit per clip and candidate (LD -> DVD), then the residual
+                # one linear color fit per clip and candidate (LD -> DVD), then the residual
                 lu = np.concatenate([p[0].ravel() for p, _ in r["pairs"]])
                 lv = np.concatenate([p[1].ravel() for p, _ in r["pairs"]])
                 tu = np.concatenate([p[2].ravel() for p, _ in r["pairs"]])
@@ -249,7 +249,7 @@ def main():
 
 
 def sheet(names):
-    """Still sheet: master, MVTools cleanup, aligned DVD (when the clips have one), and the fine colour variation
+    """Still sheet: master, MVTools cleanup, aligned DVD (when the clips have one), and the fine color variation
     (x4) before and after."""
     meta = json.loads((CLIPS / "clips.json").read_text())
     rows = tfm_rows()
@@ -290,8 +290,8 @@ def sheet(names):
         tiles.append(np.hstack([np.pad(x, ((4, 4), (4, 4), (0, 0)), constant_values=40) for x in row]))
     out = np.vstack(tiles)
     head = np.full((40, out.shape[1], 3), 30, np.uint8)
-    labels = ["LaserDisc master", "MVTools colour cleanup", "DVD (aligned)", "colour variation x4: master",
-              "colour variation x4: cleaned"]
+    labels = ["LaserDisc master", "MVTools color cleanup", "DVD (aligned)", "color variation x4: master",
+              "color variation x4: cleaned"]
     if out.shape[1] < 5 * 368:                          # clips without a DVD: no DVD column
         labels.remove("DVD (aligned)")
     for k, label in enumerate(labels):
@@ -299,7 +299,7 @@ def sheet(names):
     cv2.imwrite(str(OUT / "stills.png"), np.vstack([head, out]))
 
 
-#: the measures summarised, and which way is better (+1: higher is better, -1: lower is better)
+#: the measures summarized, and which way is better (+1: higher is better, -1: lower is better)
 MEASURES = (("hf_detail", -1), ("hf_flat", -1), ("flicker", -1), ("edge_moving", +1), ("xc_excess", -1),
             ("xc", 0), ("dvd_err", -1), ("dvd_err_moving", -1))
 
@@ -307,7 +307,7 @@ MEASURES = (("hf_detail", -1), ("hf_flat", -1), ("flicker", -1), ("edge_moving",
 def summarize(outs: list[Path]) -> dict:
     """Mean of each measure per candidate over every clip of each results.json, and the change from the master
     (base), for setting the thresholds of a DVD-free rule. ``detail_over_flat`` of the master tells rainbow (fine
-    colour where luma has detail, well above 1) from colour noise (about the same everywhere)."""
+    color where luma has detail, well above 1) from color noise (about the same everywhere)."""
     out = {}
     for folder in outs:
         results = json.loads((Path(folder) / "results.json").read_text())
@@ -340,7 +340,7 @@ def summary_markdown(summary: dict) -> str:
     lines = []
     for name, s in summary.items():
         lines += [f"## {name} ({s['clips']} clips, {'with' if s['with_dvd'] else 'without'} a DVD)", "",
-                  f"Master detail/flat fine colour: {s['detail_over_flat']}"
+                  f"Master detail/flat fine color: {s['detail_over_flat']}"
                   + (f" (DVD {s['dvd_detail_over_flat']})" if s["dvd_detail_over_flat"] else ""), ""]
         ms = [m for m, _ in MEASURES if any(m in row for row in s["candidates"].values())]
         lines += ["| candidate | " + " | ".join(ms) + " |", "|---|" + "---|" * len(ms)]

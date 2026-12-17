@@ -190,7 +190,7 @@ def _own_environment_vspipe(configured: Path) -> Path | None:
         return None
     mine = Path(sys.prefix)
     env = configured.parent.parent
-    # the configured one may already be deleted: recognise an fstk environment by where it sits
+    # the configured one may already be deleted: recognize an fstk environment by where it sits
     theirs = env if (env.parent.name == "venvs" or env.name == "venv") and configured.parent.name in ("Scripts", "bin") \
         else None
     if theirs is None or _fstk_environment(mine / "Scripts" / "x") is None or theirs == mine:

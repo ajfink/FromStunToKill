@@ -251,7 +251,7 @@ def read_json(path: str | os.PathLike, *, attempts: int = 1, delay: float = 0.05
 
 
 def decode_text(raw: bytes) -> str:
-    """Decode tool/log output honouring a BOM.
+    """Decode tool/log output honoring a BOM.
 
     PowerShell ``Tee-Object`` writes UTF-16LE; an empty UTF-8 regex match over such a file
     is not proof that a program emitted nothing (PORTING §5).

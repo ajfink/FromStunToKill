@@ -1,4 +1,4 @@
-# ADR 0020 — No colour, brightness or saturation correction of the LD picture
+# ADR 0020 — No color, brightness or saturation correction of the LD picture
 
 Date: 2026-12-11 · Status: accepted (owner, 2026-12-11)
 
@@ -21,7 +21,7 @@ Findings that bear on the pipeline:
 1. **fstk's NTSC decode already matches the DVD's hue.** That decode is Orc ntsc3d with `ntsc_phase_comp: true` in
    `templates/stack_template.orcprj`. The hue sits −0.9° (S03E06) and −4.3° (S03E08) from the DVD.
    - The older outputs sat about −7° away, steadily. That came from the older workflows, not from the discs.
-2. **The discs' line 19 VIRS colour reference is not a hue correction.**
+2. **The discs' line 19 VIRS color reference is not a hue correction.**
    - The reference is recorded 11–16° from the burst: S03E06 +14.2° to +16.0° on five captures from different
      players; S03E09 +15.3°; S01E20 +11.2°.
    - Turning fstk's decode by that amount made the match to the DVD worse (S03E06: 1.18 → 1.52).
@@ -35,12 +35,12 @@ Findings that bear on the pipeline:
 
 ## Decision
 
-1. **No colour, brightness or saturation correction is applied** to the LD picture, with or without a DVD. There is
+1. **No color, brightness or saturation correction is applied** to the LD picture, with or without a DVD. There is
    no DVD-grade matching, no borrowed season grade and no "standard video ranges" option (owner: "ditch all the
    conversations and plans around color corrections and adjusting brightness or saturation").
 2. **The NTSC decoder settings stay as they are:** Orc ntsc3d with burst phase compensation on. Changing them needs
    a measured reason against a DVD, using a fresh fstk decode, never an older output.
-3. **The VIRS colour reference is not used to turn the hue.** It may be measured for diagnostics only.
+3. **The VIRS color reference is not used to turn the hue.** It may be measured for diagnostics only.
 4. **Levels compared with the DVD are information, not defects.** This covers video-quality's "Levels vs DVD" row
    and any future range check. A difference in white point, black level or saturation against the DVD does not by
    itself mean the LD is wrong. Content below 16 that the DVD also has must not be lifted.

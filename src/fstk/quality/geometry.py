@@ -64,6 +64,8 @@ BAND_ROWS = 12            # rows looked at from the top and from the bottom
 FLAT_STD = 2.0            # a row half this flat carries no picture detail in that frame
 PICTURE_CORR = 0.5        # a picture row matches the row two below (same field) at least this well
 PICTURE_VOTES = 0.6       # ... in at least this share of the frames that can tell
+BLACK_SHARE = 0.9         # a row is black when it is in this share of the sample frames (one stray frame cannot
+                          # make it picture: S04E06, Mac 2026-12-16)
 
 
 def _row_votes(ys: list[np.ndarray], r: int, nb: int) -> dict[str, float | int]:
@@ -92,19 +94,28 @@ def edge_band(ys: list[np.ndarray], *, side: str = "top", margin: float = 6.0) -
     """Rows at the top (or bottom) that are not picture, and why: black, or data the decoder kept as picture lines
     (the line-21 closed captions, and the NTSC half-line whose first half is blanked). Each row is tested against
     the row two away (the same field): picture rows follow it, data rows do not, a half-line follows it on one
-    half only. Measured on S02E08: rows 0 black, 1 captions, 2 the half-line, 3 on picture (FINDING-LD-TOP-BAND)."""
+    half only. Measured on S02E08: rows 0 black, 1 captions, 2 the half-line, 3 on picture (FINDING-LD-TOP-BAND).
+
+    A row is black when it is in ``BLACK_SHARE`` of the frames, not only when it is in every one; and a row that
+    cannot be told either way (flat against its neighbour in nearly every frame) is not taken for picture. S04E06
+    (Mac, 2026-12-16): row 0 black but bright in one of 120 frames, then too flat to compare, so the band was kept
+    whole (rows 0 black, 1 captions, 2 blanked) and the delivered file showed the caption dashes."""
     h = ys[0].shape[0]
     floor = float(np.median([np.percentile(y, 2) for y in ys]))
     rows: list[dict] = []
     for k in range(min(BAND_ROWS, h // 4)):
         r = k if side == "top" else h - 1 - k
         nb = r + 2 if side == "top" else r - 2
-        top_level = max(float(np.percentile(y[r], 99.5)) for y in ys)
+        levels = sorted(float(np.percentile(y[r], 99.5)) for y in ys)
+        top_level = levels[min(len(levels) - 1, int(len(levels) * BLACK_SHARE))]
         if top_level <= floor + margin:
             rows.append({"row": r, "kind": "black"})
             continue
         v = _row_votes(ys, r, nb)
         left, right = v["left"], v["right"]
+        if left < 0 and right < 0:
+            rows.append({"row": r, "kind": "unknown"})       # flat in nearly every frame: no picture shown here
+            continue
         if (left < 0 or left >= PICTURE_VOTES) and (right < 0 or right >= PICTURE_VOTES):
             return k, rows                                 # the first picture row: everything before it goes
         kind = "half-line" if (left < 0.2 <= right or right < 0.2 <= left) and min(left, right) >= 0 and \

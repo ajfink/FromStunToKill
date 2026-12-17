@@ -95,3 +95,22 @@ def test_a_measured_dar_signalled_with_small_terms_passes():
     rows = {r["check"]: r["status"] for r in check_colour_tags(dict(tags, display_aspect_ratio="4:3"),
                                                                expect_dar="189857:145760")}
     assert rows["display_aspect_ratio"] == "FAIL"
+
+
+def test_one_bright_frame_and_a_flat_black_row_do_not_keep_the_caption_band():
+    """S04E06 (Mac, 2026-12-16): row 0 black but bright in one of the sample frames, then too flat to compare with
+    row 2, was taken for picture and nothing was trimmed: the delivered file showed the caption dashes (row 1) and
+    a blanked row 2. Rows 0 black (one stray frame), 1 captions, 2 blanked; the picture starts at row 3."""
+    from fstk.quality.geometry import edge_band
+
+    ys = _ld_frames()
+    for y in ys:
+        y[2] = 2                                                     # a blanked row 2, as on S04E06
+    ys[5][0] = 200                                                   # one frame with a bright row 0
+    top, rows = edge_band(ys, side="top")
+    assert top == 3 and [r["kind"] for r in rows] == ["black", "data", "black"]
+    ys[5][0] = 2
+    for y in ys[:-2]:
+        y[0] = 30                                                    # row 0 lifted (not black) but flat everywhere
+    top, rows = edge_band(ys, side="top")
+    assert top == 3 and rows[0]["kind"] in ("black", "unknown")

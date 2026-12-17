@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP228 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
-branch `fromstuntokill-app`) is at CP228 plus this plan update (pushed 2026-12-16 on the owner's word).
+**HEAD:** CP229 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
+branch `fromstuntokill-app`) is at CP228 plus a plan update (pushed 2026-12-16 on the owner's word); CP229 is not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-14 by Claude (session 01MFvbB3).
 
@@ -27,8 +27,10 @@ Push only when the owner says so.
 | O8 | Speeding up video-quality option 2 (merge nearby repair spots) | unassigned | open since 2026-11-24 | See project doc OPEN-DECISIONS. |
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
 | O12 | Optional "Upscale with Topaz": a second `… - LD Upscale.mkv` from Topaz Video AI's CLI (project doc `claude/TOPAZ-UPSCALE-SPEC.md`) | owner | **parked** (owner 2026-12-16: "save this for later"); spec drafted; Legion has the perpetual Video AI 7.1.5 (CLI allowed) | When picked up: owner's stills test of candidates A/B (spec §6.1), then decisions T2–T7, then build. |
+| O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP229 the top caption band is cut again on season 4 discs (one stray frame no longer keeps it)
 - CP228 both parts of a linked pair download (intake) at the same time; deliveries still run Part I then Part II
 - CP227 frames per second on every progress message that counts frames
 - CP226 optional lossy 5.1 compatibility track made from the DVD 5.1 (off by default; AC-3 640 kb/s)
@@ -4648,4 +4650,22 @@ and the stack of each part are independent.
   a delivery still waits for its own intake, for Part I's items queued before it, and while a delivery of the pair
   runs. The group itself is unchanged (it still names the pair).
 - Test `test_linked_pair` +1. Full suite 1321 passed, 1 skipped.
+
+
+## CP229 — the top caption band is cut even when one frame lights row 0 (2026-12-16)
+
+Mac bundle CP228 21:06, S04E06 "Rejoined": the delivered file kept a strip at the top: row 0 black, row 1 the line-21
+closed-caption dashes, row 2 blanked, picture from row 3 (FINDING-LD-TOP-BAND). The report's `geometry_detail.top_rows`
+was empty: `edge_band` stopped at row 0. Reproduced on 60 frames of the delivered file: row 0 is black in nearly
+every frame but bright in one (its 99.5th percentile 117), so the "black" test (the brightest frame) failed; row 0
+is then flat against row 2 in every frame, so its picture vote is "cannot tell" (−1 on both halves), and "cannot
+tell" counted as picture: nothing trimmed.
+
+- `quality/geometry.edge_band`: a row is black when it is in `BLACK_SHARE` (90 %) of the sample frames; a row that
+  cannot be told on either half is recorded `unknown` and the search goes on (it never counts as picture). On the
+  S04E06 frames: rows 0 unknown, 1 data, 2 black → 3 rows, rounded to 4. S02E08's shape is unchanged.
+- Scan of the 44 delivered files in `X:\TV\Deep Space 9\DS9 LD to Upscale` (row 1 caption dashes in ≥ 60 % of 4
+  frames): every season 4 file has the strip (S04E03, S04E04 -r2, S04E05, S04E06, S04E15 "no DVD test"); all
+  S1–S3 files are clean. Those season 4 episodes need their Video quality step run again (plan O13).
+- Test `test_quality_geometry` +1. Full suite 1321 passed, 1 skipped (the lossless-segments flake passed alone).
 

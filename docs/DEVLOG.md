@@ -8,9 +8,9 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP242 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP243 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP234 (pushed 2026-12-17 on the
-owner's word); CP235–CP242 are not pushed.
+owner's word); CP235–CP243 are not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-17 by Claude (session 01MFvbB3).
 
@@ -28,10 +28,11 @@ Push only when the owner says so.
 | O8 | Speeding up video-quality option 2 (merge nearby repair spots) | unassigned | open since 2026-11-24 | See project doc OPEN-DECISIONS. |
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
 | O12 | Optional "Upscale with Topaz": a second `… - LD Upscale.mkv` from Topaz Video AI's CLI (project doc `claude/TOPAZ-UPSCALE-SPEC.md`) | owner | **parked** (owner 2026-12-16: "save this for later"); spec drafted; Legion has the perpetual Video AI 7.1.5 (CLI allowed) | When picked up: owner's stills test of candidates A/B (spec §6.1), then decisions T2–T7, then build. |
-| O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–H, 2026-12-17) | batches A–G done (CP237–CP242); batch H in progress | Take a batch in `docs/UI-PLAN.md` (name + date in its Who cell), tick its items, log the CP there and here. Rules for every batch are at the top of that file (nothing lost, stored ids unchanged, a test per visible change). |
+| O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–H, 2026-12-17) | **done** (CP237–CP243) | Owner: update each machine and try the window as a first-time user would (welcome panel with an empty list, the picker, the stage strip, a review). Follow-ups not in the walkthrough are listed at the end of `docs/UI-PLAN.md`. |
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP243 UI plan batch H: plain first sentences in step tooltips, films show their title; README screenshots retaken — UI plan complete
 - CP242 UI plan batch G: Files and values tab, Settings labels and grouping, Queue explanation, no machines table on one computer
 - CP241 UI plan batches E–F: Progress steps grouped under the eight stages; the sync check as numbered steps; earlier decisions listed
 - CP240 UI plan batch D: stage strip under the episode title, episode list by stage, "All episodes" tab
@@ -5010,3 +5011,21 @@ Walkthrough items #19, #20, #22 (`docs/UI-PLAN.md`).
 - Tests: `test_copies_app::test_settings_speak_plainly_and_group_processing_choices`,
   `test_ui_cleanup::test_queue_explains_itself_and_one_computer_shows_no_machines_table`, the Details tests
   tick "Show all". Full suite: 1343 passed, 1 skipped.
+
+
+## CP243 — UI plan batch H: plain first sentences, films by title; the plan is done (2026-12-17)
+
+Walkthrough items #23, #24 (`docs/UI-PLAN.md`).
+
+- **Tooltips (#23)**: every step's help starts with a sentence that needs no background; the technical words
+  follow ("Combines all the captures, picture by picture, into one cleaner picture: the combined master file.
+  Technically: Decode-Orc's stack, written losslessly (FFV1)…"). Rewritten: download, digital sound decode, line up
+  and combine captures, RF decode, sound tracks, set start/end and frame map. A test fails if a first sentence
+  names ADR, PAD, FFV1, IVTC, Orc, EFM, TBC or JSON. The film-frame step's notes on the Progress tab now use the
+  plain wording the review already had (`cadence_issues_plain`: "6.4% of frames would be repaired (finished
+  episodes: up to 6%)"); the report keeps the raw issues.
+- **Films (#24)**: a film (`FILM:…`, ADR 0015) shows its title in the heading and the episode list, not its code
+  (the code is in the tooltip); the remove item reads "Remove this title…" (`app._is_film`).
+- README screenshots taken again (stage strip, folded stages, Color detail).
+- **The UI plan is complete (CP237–CP243).** Follow-ups outside the walkthrough are at the end of
+  `docs/UI-PLAN.md`. Full suite: 1344 passed, 1 skipped (the known QC black-frame flake passed alone).

@@ -664,3 +664,26 @@ def test_queue_explains_itself_and_one_computer_shows_no_machines_table(services
     assert "Add to queue" in w.queue_panel.explain.text() and "Make the finished file" in w.queue_panel.explain.text()
     assert not services.profile.shared_root
     assert w.machines_view.tree.isHidden() and "Shared folder" in w.machines_view.note.text()
+
+
+@pytest.mark.gui
+def test_a_film_shows_its_title_not_a_code_and_tooltips_start_plainly(qtbot):
+    """UI plan #23, #24."""
+    import re
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QListWidgetItem
+
+    from fstk.ui import step_help
+    from fstk.ui.app import MainWindow, _is_film
+
+    assert _is_film("FILM:ALIENS-1986") and not _is_film("DS9:S01E01")
+    fake = SimpleNamespace(services=SimpleNamespace(title=lambda ep: "Aliens (1986)",
+                                                    episode_status=lambda ep: ("Picture · running 40%", "busy")),
+                           run_episode=None, tracker=None)
+    item = QListWidgetItem()
+    MainWindow._label_episode(fake, item, "FILM:ALIENS-1986")
+    assert item.text().startswith("Aliens (1986)\n") and "ALIENS-1986" not in item.text()
+    jargon = re.compile(r"ADR \\d+|PAD|FFV1|IVTC|\\bOrc\\b|EFM|TBC|JSON", re.I)
+    for key, (what, _res, _rev) in step_help.STEP_HELP.items():
+        assert not jargon.search(what.split(". ")[0]), key        # the first sentence needs no background

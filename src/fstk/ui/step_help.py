@@ -57,7 +57,7 @@ def step_name(stage_id: str, fallback: str = "") -> str:
 #: (what it does, what you get, when it stops for you — "" when it never does)
 STEP_HELP: dict[str, tuple[str, str, str]] = {
     "archive-download": (
-        "Downloads this episode's LaserDisc captures from the Internet Archive, checking each file's size and MD5. "
+        "Downloads this episode's LaserDisc captures from the Internet Archive and checks every file (size and MD5). "
         "Every capture's small sidecar (JSON) comes first; the captures are ranked from it and only the best are "
         "downloaded (the episode's captures number, from Settings › General). An interrupted download resumes where it "
         "stopped.",
@@ -69,7 +69,7 @@ STEP_HELP: dict[str, tuple[str, str, str]] = {
         "The list of captures every later step uses.",
         ""),
     "efm-decode": (
-        "Decodes the digital (EFM) audio of every capture with Orc and checks each result.",
+        "Decodes each capture's digital sound and checks it. (Technically: the EFM data, decoded with Decode-Orc.)",
         "One verified audio file per capture, with how much of it was damaged.",
         ""),
     "efm-select": (
@@ -78,13 +78,15 @@ STEP_HELP: dict[str, tuple[str, str, str]] = {
         "The audio capture the rest of the episode uses.",
         ""),
     "stack-reference": (
-        "Lines up all the captures with Orc and chooses the best reference, so every picture can be built from all "
-        "of them. Orc's CLV time-code PAD frames are removed from the plan (ADR 0004).",
+        "Lines up all the captures and chooses the best one as the reference, so every picture can be built from "
+        "all of them. Technically: Decode-Orc's alignment; its CLV time-code padding frames are left out of the plan "
+        "(ADR 0004).",
         "The stack plan: reference capture, how the captures line up, and the frame count.",
         ""),
     "stack-render": (
-        "Orc combines all the captures, picture by picture, into one lossless stack master (FFV1). An existing "
-        "master is reused; one still holding Orc's time-code PAD frames loses them by a lossless copy.",
+        "Combines all the captures, picture by picture, into one cleaner picture: the combined master file. "
+        "Technically: Decode-Orc's stack, written losslessly (FFV1). An existing master is reused; one still holding "
+        "time-code padding frames loses them by a lossless copy.",
         "The stack master that every picture step reads.",
         ""),
     "cadence-evidence": (
@@ -113,8 +115,9 @@ STEP_HELP: dict[str, tuple[str, str, str]] = {
         "The film as one file, named for the film; each side's own file stays.",
         "Waits until every side is approved; Episode › Join the sides runs it again on its own."),
     "rf-decode": (
-        "For raw RF captures (a Domesday Duplicator's .ldf/.lds files): ld-decode makes each one a TBC capture with "
-        "its JSON, analogue sound and EFM, in the project's own folder. fstk installs ld-decode the first time.",
+        "Turns raw RF captures (a Domesday Duplicator's .ldf/.lds files) into ordinary captures: picture, analogue "
+        "sound and digital sound. Technically: ld-decode writes a TBC capture with its JSON and EFM in the episode's "
+        "own folder; the app installs ld-decode the first time.",
         "The decoded captures the intake goes on with; afterwards the app offers to delete the RF files.",
         "Asks NTSC or PAL when the file names do not say (Episode › Video system…)."),
     "ac3-sound": (
@@ -143,8 +146,8 @@ STEP_HELP: dict[str, tuple[str, str, str]] = {
         "The delivered picture's rate: 23.976p or 25p for film, 59.94p or 50p for video, 29.97i or 25i interlaced.",
         "Waits for your choice only when the film pattern is unclear (Episode › Picture…, or the banner's buttons)."),
     "sound-tracks": (
-        "Finds the disc's sound: digital (decoded from the EFM data) and analogue (written by ld-decode next to the "
-        "capture), and measures whether each is stereo or mono.",
+        "Finds the disc's sound tracks, digital and analogue, and measures whether each is stereo or mono. (The "
+        "digital one is decoded from the EFM data; the analogue one is written by ld-decode next to the capture.)",
         "Which sound the delivered file carries, and the track titles.",
         "Waits for your choice only when the disc has both (Episode › Sound…, or the banner's buttons)."),
     "programme-start": (
@@ -155,8 +158,8 @@ STEP_HELP: dict[str, tuple[str, str, str]] = {
         "Waits for your choice (Episode › Program start…, or Include everything in the banner); Star Trek passes "
         "on its own when its rule finds the start."),
     "video-trim": (
-        "Builds the exact film-frame map (IVTC), finds where the program starts and ends, and writes the "
-        "script the final encode runs.",
+        "Decides which LaserDisc picture becomes which film frame, finds where the program starts and ends, and "
+        "writes the script the final encode runs. (The film-frame map is also called IVTC.)",
         "The verified encode script and the trims.",
         ""),
     "dvd-ld-audio": (

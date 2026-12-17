@@ -189,7 +189,7 @@ class CadenceEvidence(Stage):
 
         # not Star Trek: the picture step asks about film or video instead of holding the cadence review (ADR 0016)
         out.needs_review = bool(issues) and not needs_picture_step(ctx.episode, ctx.manifest)
-        out.notes += issues
+        out.notes += cadence_issues_plain(analysis)        # plain words on the Progress tab (UI plan #23); the report keeps the raw issues
         out.measure("video.tfm_period5_pct", float(analysis["period5_agreement_pct"]))
         out.measure("video.tfm_unmatched", int(analysis["unmatched_count"]))
         out.measure("video.tfm_combed_count", int(analysis["combed_count"]))

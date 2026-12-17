@@ -10,7 +10,7 @@ you name yourself.
 measure is guessed. When a decision needs a person (for example, whether picture and sound are in sync), the
 app asks, shows you what it measured, and records your answer.
 
-![A finished delivery in the Progress tab: every step done, with its time, and the finished file](docs/screenshots/progress.png)
+![A finished episode: the eight stages along the top, each stage done with its time, and the finished file](docs/screenshots/progress.png)
 
 ## What it does
 
@@ -64,7 +64,7 @@ including offline install kits for more machines: [`INSTALL.md`](INSTALL.md).
 Everything the app does is also available on the command line: run the launcher with `cli --help`.
 
 <p>
-<img src="docs/screenshots/settings-video.png" alt="Settings, Video page: x265 10-bit, 4:2:2, constant quality" width="49%">
+<img src="docs/screenshots/settings-video.png" alt="Settings, Video page: x265 10-bit, full color detail, constant quality" width="49%">
 <img src="docs/screenshots/about.png" alt="The About window's acknowledgements" width="40%">
 </p>
 

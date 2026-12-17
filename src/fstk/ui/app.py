@@ -317,6 +317,11 @@ DOORBELL_MS = 2000          # how often the doorbells addressed to this machine 
 RECEIPT_RETRY_S = 300       # a hand-off's "received" note not given yet is tried again this often (2026-12-12)
 
 
+def _is_film(episode: str) -> bool:
+    """A film or other one-off program (``FILM:…``, ADR 0015), not a series episode."""
+    return str(episode).upper().startswith("FILM:")
+
+
 class MainWindow(QMainWindow):
     def __init__(self, services: Services, *, actor: str | None = None):
         super().__init__()
@@ -965,7 +970,8 @@ class MainWindow(QMainWindow):
                 stage = self.services.current_stage(canonical)
             status, tn = f"{stage + ' · ' if stage else ''}running {self.tracker.snapshot().overall:.0%}", "busy"
         code = canonical.split(":", 1)[-1]
-        item.setText(f"{code}  {title}\n    {status}" if status else f"{code}  {title}")
+        head = (title or code) if _is_film(canonical) else f"{code}  {title}"
+        item.setText(f"{head}\n    {status}" if status else head)
         item.setToolTip(f"{canonical} — {title}" + (f"\n{status}" if status else ""))
         if tn in ("bad", "warn", "info", "busy"):
             item.setForeground(tone(tn))
@@ -1137,7 +1143,10 @@ class MainWindow(QMainWindow):
     def show_episode(self, episode: str) -> None:
         if not episode:
             return
-        title = f"{episode} — {self.services.title(episode)}"
+        film = _is_film(episode)
+        # a film shows its title, not a code (UI plan #24); the code is in the tooltip
+        title = (self.services.title(episode) or episode) if film else f"{episode} — {self.services.title(episode)}"
+        self.remove_button.setText("Remove this title…" if film else "Remove episode…")
         frozen = self.services.frozen_reason(episode)
         others = [p for p in self.services.presence(episode) if not p.mine]
         # an episode handed over to this machine names where it came from; one shared and active elsewhere says so
@@ -1160,7 +1169,7 @@ class MainWindow(QMainWindow):
                 m.setEnabled(True)
         self.main_run.setToolTip("")
         self.title.setText(title)
-        self.title.setToolTip(frozen or "\n".join(p.describe() for p in others))
+        self.title.setToolTip(frozen or "\n".join(p.describe() for p in others) or episode)
         self.show_override_flag(episode)
         self.set_run_enabled(not frozen and self.thread is None)
         self.handoff_button.setEnabled(True)            # handed off: send again, hand off again or take it back

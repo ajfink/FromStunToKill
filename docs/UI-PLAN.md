@@ -69,7 +69,7 @@ use a term from the glossary below; then they get the glossary's plain word.
 | E | #13 Progress grouped by stage, intake and delivery in one table | Claude 2026-12-17 | **done** | CP241 |
 | F | Reviews: #15 A/V check window as numbered steps, #16 Earlier decisions list | Claude 2026-12-17 | **done** | CP241 |
 | G | #19 Details → Files and values, #20 Settings regroup and labels, #22 Queue explanation + Machines panel | Claude 2026-12-17 | **done** (Output page kept: see log) | CP242 |
-| H | #23 plain first sentence in tooltips/messages, #24 films say the title | Claude 2026-12-17 | in progress | |
+| H | #23 plain first sentence in tooltips/messages, #24 films say the title | Claude 2026-12-17 | **done** | CP243 |
 
 ## Item specs
 
@@ -172,3 +172,11 @@ Each item's full text is in the walkthrough doc. Short specs for handoff:
   title); Queue explanation (`QueuePanel.explain`); `MachinesView.set_single` with no shared folder. Kept: the
   Output page (it explains the file names and what a later settings change re-runs; folding it would hide that).
   Batch H started.
+- CP243 batch H done (Claude): every step tooltip starts with a sentence that needs no background (technical words
+  after it; a test checks the first sentence); the cadence step's notes on the Progress tab use
+  `cadence_issues_plain` (the report keeps the raw issues); a film shows its title in the heading and the list, and
+  "Remove this title…" (`app._is_film`). README screenshots taken again from the new window.
+- **All batches done (CP237–CP243).** Open follow-ups, not in the walkthrough: a no-selection "All episodes" home
+  view (#18 note); the download run's own steps inside the finished-file table (today: one summary line per stage,
+  steps in Run ▾); other status messages beyond the step tooltips and cadence notes still use technical words in
+  places (#23 covered the tooltips and the most visible note).

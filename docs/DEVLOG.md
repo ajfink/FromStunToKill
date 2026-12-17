@@ -9,8 +9,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 # Current plan (living — read first, update at every checkpoint)
 
 **HEAD:** CP247 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP234 (pushed 2026-12-17 on the
-owner's word); CP235–CP247 are not pushed.
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP247 (pushed 2026-12-17 on the
+owner's word, with this plan update).
 Push only when the owner says so.
 **Updated:** 2026-12-17 by Claude (session 01MFvbB3), after OpenCode's CP246.
 

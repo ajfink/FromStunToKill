@@ -73,7 +73,8 @@ ACKNOWLEDGEMENTS: list[tuple[str, list[tuple[str, str, str]]]] = [
 def acknowledgements_html() -> str:
     """The Acknowledgements section: one list per group, each name linked to its project."""
     out = ["<h3>Acknowledgements</h3>",
-           "<p>FromStunToKill is built on the work of these projects and the people behind them. Thank you.</p>"]
+           ("<p>FromStunToKill is built on the hard work of these projects and the people behind them. A special "
+            "shoutout to the DS9 Redefined, Domesday project, and Decode-Orc teams. Thank you all.</p>")]
     for group, entries in ACKNOWLEDGEMENTS:
         out.append(f"<p><b>{escape(group)}</b></p><ul>")
         out += [f'<li><a href="{escape(url, quote=True)}">{escape(name)}</a>: {escape(what)}</li>'

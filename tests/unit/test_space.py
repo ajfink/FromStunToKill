@@ -102,15 +102,21 @@ def test_a_recheck_of_another_drive_says_the_target_moved_not_that_space_changed
     assert "went from 50.0 to 52.0 GiB" in same.change_note()
 
 
-def test_a_download_reservation_shrinks_as_its_folder_fills(tmp_path):
+def test_a_download_reservation_shrinks_as_its_folder_fills(tmp_path, monkeypatch):
     """Legion 2026-12-16: two Archive downloads kept their whole reservation while writing it, so what they had
     written counted twice (once out of the free space, once as reserved) and S04E05's 0.5 GiB EFM decode waited
     2.6 hours. A reservation that names the folder it writes into counts only what is still to come."""
+    from fstk.workspace import space
     from fstk.workspace.space import still_to_come
 
     dest = tmp_path / "downloads" / "ep"
     dest.mkdir(parents=True)
     (dest / "old.tbc").write_bytes(b"x" * 1000)                 # already there before the step: not progress
+    assert space.folder_bytes(dest) == 1000
+    # tens of GiB cannot be written for real (truncate is sparse only on POSIX; it filled a Windows runner's disk):
+    # the folder's size is what folder_bytes reports
+    size = {"bytes": 1000}
+    monkeypatch.setattr(space, "folder_bytes", lambda folder: size["bytes"])
     free = {"gib": 100.0}
     led = SpaceLedger(tmp_path / "ledger.json", reserve_gib=10,
                       disk_usage=lambda p: Usage(0, 0, int(free["gib"] * GIB)))
@@ -118,14 +124,12 @@ def test_a_download_reservation_shrinks_as_its_folder_fills(tmp_path):
         row = led.reservations()[0]
         assert row["grows_from"] == 1000 and still_to_come(row) == 80 * GIB
         assert not led.check(tmp_path, 20).ok                    # 100 - 80 - 20 < 10
-        with open(dest / "new.tbc", "wb") as f:                  # 60 GiB written (sparse) ...
-            f.truncate(60 * GIB)
+        size["bytes"] = 1000 + 60 * GIB                          # 60 GiB written ...
         free["gib"] = 40.0                                       # ... and gone from the free space
         assert still_to_come(led.reservations()[0]) == 20 * GIB
         assert led.check(tmp_path, 9.5).ok                       # 40 - 20 - 9.5 ≥ 10: no double count
         assert not led.check(tmp_path, 11).ok
-        with open(dest / "new.tbc", "wb") as f:                  # more than planned: never below nothing
-            f.truncate(90 * GIB)
+        size["bytes"] = 1000 + 90 * GIB                          # more than planned: never below nothing
         assert still_to_come(led.reservations()[0]) == 0
     assert led.reservations() == []
 

@@ -18,6 +18,24 @@ from fstk.install import wizard as wiz
 ROOT = Path(__file__).resolve().parents[2]
 
 
+_REAL_LOCATIONS = disc._locations
+_REAL_GUI_PATH = disc.GUI_PATH
+
+
+@pytest.fixture(autouse=True)
+def _no_system_tools(monkeypatch):
+    """Discovery also looks in fixed system folders (/usr/bin/7z, /opt/homebrew/bin, Program Files). The tests stand
+    in a made-up machine, so only the made-up tools may be found: a CI runner has 7-Zip and FFmpeg in /usr/bin, which
+    the tests found as "known location" (GitHub, 2026-12-17). Kept: the machine's own tools folder and ``~`` paths,
+    both inside the test's folders."""
+    def locations(name, system, tools):
+        return [p for p in _REAL_LOCATIONS(name, system, tools) if p.startswith(("~", "%", str(tools)))]
+
+    monkeypatch.setattr(disc, "_locations", locations)
+    # the folders a double-clicked launcher adds to PATH (/opt/homebrew/bin ...): a macOS runner has 7-Zip there
+    monkeypatch.setattr(disc, "GUI_PATH", {})
+
+
 def _exe(path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("#!/bin/sh\n", encoding="utf-8")
@@ -50,7 +68,8 @@ def test_discover_windows_locations_need_their_environment_variables(tmp_path):
     assert disc.discover("orc", system="windows", env={"PATH": ""}, home=tmp_path) == []
 
 
-def test_search_path_adds_the_folders_a_double_click_cannot_see(tmp_path):
+def test_search_path_adds_the_folders_a_double_click_cannot_see(tmp_path, monkeypatch):
+    monkeypatch.setattr(disc, "GUI_PATH", _REAL_GUI_PATH)       # this test is about the real list
     path = disc.search_path("macos", {"PATH": "/usr/bin"}, tmp_path)
     parts = path.split(":")
     assert parts[0] == "/usr/bin"                       # what the process was given is never dropped or reordered
@@ -75,9 +94,9 @@ def test_a_tool_on_a_homebrew_style_path_is_found_with_no_PATH_at_all(tmp_path):
 
 
 def test_sevenzip_is_looked_for_where_it_really_lives_on_a_mac():
-    spots = disc._locations("sevenzip", "macos", Path("/t"))
+    spots = _REAL_LOCATIONS("sevenzip", "macos", Path("/t"))
     assert "/opt/homebrew/bin/7zz" in spots and "/usr/local/bin/7z" in spots
-    assert disc._locations("sevenzip", "linux", Path("/t")) != []
+    assert _REAL_LOCATIONS("sevenzip", "linux", Path("/t")) != []
 
 
 def test_a_shared_tools_folder_serves_every_machine(tmp_path):
@@ -236,7 +255,11 @@ def test_setup_offers_the_package_manager_install_and_only_after_confirmation(tm
         if cmd[0] == "flatpak":                      # the read-only "is Orc installed as a Flatpak" probe
             return 1
         ran.append(cmd)
-        _exe(tmp_path / "pm" / "7z")
+        if cmd[-1] == "ffmpeg":                      # the package installs what it names
+            _exe(tmp_path / "pm" / "ffmpeg")
+            _exe(tmp_path / "pm" / "ffprobe")
+        else:
+            _exe(tmp_path / "pm" / "7z")
         return 0
 
     path = tmp_path / "p" / "machine.json"
@@ -248,8 +271,9 @@ def test_setup_offers_the_package_manager_install_and_only_after_confirmation(tm
     wiz.run_setup(accepted, profile_path=path, system="linux", env=env, home=tmp_path, run=run,
                   run_text=lambda c: " libx265", doctor=_doctor_ok, venv_bin=tmp_path / "x",
                   orc_installer=lambda *a, **k: False)
-    # (7-Zip is the observed tool: a real ffmpeg in /usr/bin would be found without any install)
-    assert [["sudo", str(tmp_path / "pm" / "apt-get"), "install", "-y", "p7zip-full"]] == ran
+    # the made-up machine has neither FFmpeg nor 7-Zip (system folders are not searched in these tests)
+    apt = ["sudo", str(tmp_path / "pm" / "apt-get"), "install", "-y"]
+    assert ran == [[*apt, "ffmpeg"], [*apt, "p7zip-full"]]
 
 
 def test_setup_takes_a_tool_from_the_shared_folder_when_the_machine_has_none(tmp_path):

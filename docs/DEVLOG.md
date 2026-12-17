@@ -8,9 +8,9 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP234 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP235 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP234 (pushed 2026-12-17 on the
-owner's word).
+owner's word); CP235 is not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-17 by Claude (session 01MFvbB3).
 
@@ -31,6 +31,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP235 About: new thank-you text; tests no longer depend on the machine they run on (CI on Linux and macOS)
 - CP234 README screenshots; GitHub CI fixed (it had failed on every push: pytest-qt without a Qt binding)
 - CP233 README rewritten for the official FromStunToKill repository
 - CP232 a download's space reservation shrinks as it writes (no double count); old temp files in the device folder are swept
@@ -4770,3 +4771,45 @@ screenshot of GitHub's "All checks have failed" (ci / test on macos-latest, ubun
   episodes as they stood in those bundles; machine names neutral; the bundles carry no media, so the screenshot
   marks the finished file as present, as it is on the Legion): `progress.png` (Progress tab, all 15 steps done),
   `settings-video.png` (Settings → Video) and `about.png` (Acknowledgements). README shows them.
+
+
+## CP235 — About window thank-you text; tests independent of the machine (2026-12-17)
+
+**About.** Owner: change the line above the Acknowledgements to "FromStunToKill is built on the hard work work of
+these projects and the people behind them. A special shoutout to the DS9 Redefined, Domesday project, and
+Decode-Orc teams. Thank you all." `ui/about.acknowledgements_html` uses it, with the doubled "work" written once.
+
+**CI, first run with the tests actually running (CP234, GitHub run 49993583839):** Linux 22 failed, 1307 passed;
+Windows stopped at 90% with "There is not enough space on the disk"; macOS not finished when read. Fixed here:
+- `test_space` (CP232) wrote 60 and 90 GiB files with `truncate`, which is sparse only on POSIX: on the Windows
+  runner it filled the disk and every later test errored. The folder's size is now set through `folder_bytes`
+  (monkeypatched); one 1000-byte file checks `folder_bytes` itself.
+- `test_orc_project`: two tests read a real v38 Orc project that `.gitignore` (`*.orcprj`) keeps out of the
+  repository; they are skipped when it is absent.
+- `test_install`: discovery also searches fixed system folders (`/usr/bin/7z` …); the runner has 7-Zip and FFmpeg
+  there, so five tests found them. An autouse fixture limits the fixed locations to the test's own folders.
+  The package-manager test's fake install now installs the tool it names (it used to create 7-Zip for any install,
+  which hid that FFmpeg was also offered).
+- The workflow runs `python -m pytest`: run as the `pytest` program, the test process is named `pytest`, which the
+  lock code (rightly) does not take for a FromStunToKill process, so 13 lock tests saw their own live lock as stale.
+  In the app the process is python/pythonw or fstk; nothing to change there.
+
+**Still failing on the Linux runner, not reproduced here (FFmpeg 6.1 here, 7.0.2 static on the runner):**
+- `test_dvd_alignment_stage::test_ld_only_material_mid_programme_is_held_for_review`: the test's own ffmpeg
+  command (testsrc2/cellauto/mandelbrot clip) fails on the runner; its stderr was not captured.
+- `test_qc_stage::test_single_black_frame_warns_with_a_review_interval`: blackdetect finds no single black frame
+  with FFmpeg 7.0.2. The owner's machines run newer FFmpeg builds than 6.1, so this may be a real QC difference:
+  check QC's single-black-frame detection against FFmpeg 7/8 before trusting it there.
+- `test_efm_stages::test_stopped_run_keeps_finished_decodes_and_resumes_with_the_rest`: the first progress message
+  was "verifying sources" instead of "kept 1 finished decode(s)"; passes here.
+
+**macOS runner (CP234's run; log from the owner):** 21 failed, 1214 passed, 96 skipped. Fixed here:
+- FFmpeg was missing (setup-ffmpeg has no Apple Silicon build), so 12 cadence tests failed with "tool 'ffmpeg' is
+  not configured" instead of skipping: the workflow installs it with Homebrew on macOS.
+- `test_install`: Homebrew's 7-Zip in `/opt/homebrew/bin` was found through the folders a double-clicked launcher
+  adds to PATH (`GUI_PATH`); the fixture also empties `GUI_PATH` (the test about that list uses the real one).
+- `test_review_fixes::test_hint_never_raises`: on a Mac the hint always adds its Mac sentence; the test sets the
+  platform to Linux.
+Not fixed, not reproducible here: `test_install::test_setup_prefers_the_install_kit_and_runs_a_local_copy` took
+FFmpeg from the machine instead of the install kit on macOS.
+Windows results are owed after the next push (its CP234 run stopped on the full disk).

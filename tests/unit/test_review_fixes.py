@@ -440,6 +440,7 @@ def test_hint_never_raises(monkeypatch):
         raise RuntimeError("x")
 
     monkeypatch.setattr(volumes, "list_volumes", boom)
+    monkeypatch.setattr(volumes.sys, "platform", "linux")        # a Mac adds its own sentence (macOS runner)
     assert volumes.hint_for_space(80, "C:\\x") == ""
 
 

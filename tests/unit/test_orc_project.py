@@ -8,8 +8,11 @@ from fstk.core.errors import ArtifactError
 from fstk.tools.orc import project_source_labels
 
 PRJ = Path(__file__).parents[1] / "fixtures" / "v38" / "orc" / "stack-full-s01e18.orcprj"
+#: a real v38 project from the owner's machine; *.orcprj is gitignored, so a fresh clone (CI) does not have it
+needs_real_project = pytest.mark.skipif(not PRJ.is_file(), reason="real v38 Orc project not in this checkout")
 
 
+@needs_real_project
 def test_real_s01e18_project_labels_and_ids():
     labels = project_source_labels(PRJ)
     assert labels[:4] == ["L1", "M1", "P1", "P2"]
@@ -111,6 +114,7 @@ def test_timecode_pads_are_taken_out_of_every_capture_and_nothing_else_changes()
     assert again.count == 0 and again.text == r.text       # already stripped: unchanged
 
 
+@needs_real_project
 def test_v38_s01e18_project_has_the_same_timecode_pads():
     from fstk.tools.orc_project import strip_timecode_pads
 

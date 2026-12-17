@@ -50,3 +50,14 @@ def test_the_about_window_shows_the_build_and_the_acknowledgements_with_links(qt
     plain = dlg.text.toPlainText()
     assert plain.index("CP229") < plain.index("Acknowledgements") < plain.index("Decode-Orc")
     assert 'href="https://github.com/decode-orc/decode-orc"' in dlg.text.toHtml()
+
+
+def test_the_main_window_module_has_no_relative_imports():
+    """The app starts ``ui/app.py`` as the main module (no parent package), so a relative import there fails when it
+    runs: Help › About raised "attempted relative import with no known parent package" (Flex, CP230)."""
+    import ast
+    from pathlib import Path
+
+    tree = ast.parse((Path(__file__).parents[2] / "src/fstk/ui/app.py").read_text(encoding="utf-8"))
+    relative = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.level]
+    assert relative == []

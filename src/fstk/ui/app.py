@@ -1354,7 +1354,7 @@ class MainWindow(QMainWindow):
                 now = read_build(source_root())
         if now.key != RUNNING.key:
             text += f"<br><br>The folder now holds <b>{now.label()}</b>: restart the app to use it."
-        from .about import AboutDialog
+        from fstk.ui.about import AboutDialog
 
         AboutDialog(text, self).exec()
 

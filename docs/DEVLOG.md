@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP230 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
-branch `fromstuntokill-app`) is at CP230 plus this plan update (pushed 2026-12-16 on the owner's word).
+**HEAD:** CP231 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
+branch `fromstuntokill-app`) is at CP231 (pushed 2026-12-16 on the owner's word).
 Push only when the owner says so.
 **Updated:** 2026-12-14 by Claude (session 01MFvbB3).
 
@@ -41,7 +41,7 @@ Push only when the owner says so.
 - CP222 chroma test on S01E01/E02 (Emissary, one DVD) and S04E03
 - CP221 chroma cleanup test run on S04E04 without a DVD
 - CP220 QC checks the video against its encode, not an earlier deliverable's hash
-- CP229–CP230 pushed to GitHub (2026-12-16)
+- CP231 Help › About opens again (CP230's window failed with an import error); pushed with CP229–CP230 (2026-12-16)
 - CP220–CP228 pushed to GitHub (2026-12-16)
 - CP216–CP219 pushed to GitHub (2026-12-14) · CP219 chroma test without a DVD · CP218 removed episodes added back, never the shown one started · CP217 capture
   SNR, RF dropouts and honest figures in the quality report · CP216 Orc dropout correction (single captures, other
@@ -4692,4 +4692,16 @@ sites."
   entry fails); the window shows the build text, then the list, with working links. Full suite 1324 passed,
   1 skipped (the pause-button flake passed alone).
 - Adding a dependency: add one line to `ACKNOWLEDGEMENTS`.
+
+
+## CP231 — Help › About opens again (2026-12-16)
+
+Flex, CP230: Help › About showed "ImportError: attempted relative import with no known parent package". CP230 opened
+the new window with `from .about import AboutDialog` inside `ui/app.py`, but the app starts `ui/app.py` as the main
+module, which has no parent package; every other import in that file is absolute. CP230's tests imported the
+dialog through the package, so they did not see it.
+
+- `ui/app.show_about`: `from fstk.ui.about import AboutDialog`.
+- Test `test_about::test_the_main_window_module_has_no_relative_imports` reads `ui/app.py` and fails on any relative
+  import (it fails on CP230's line). Unit suite passed.
 

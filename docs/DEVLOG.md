@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP229 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
-branch `fromstuntokill-app`) is at CP228 plus a plan update (pushed 2026-12-16 on the owner's word); CP229 is not pushed.
+**HEAD:** CP230 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
+branch `fromstuntokill-app`) is at CP228 plus a plan update (pushed 2026-12-16 on the owner's word); CP229–CP230 are not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-14 by Claude (session 01MFvbB3).
 
@@ -30,6 +30,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP230 About window: Acknowledgements of the projects the app is built on, with links
 - CP229 the top caption band is cut again on season 4 discs (one stray frame no longer keeps it)
 - CP228 both parts of a linked pair download (intake) at the same time; deliveries still run Part I then Part II
 - CP227 frames per second on every progress message that counts frames
@@ -4668,4 +4669,26 @@ tell" counted as picture: nothing trimmed.
   frames): every season 4 file has the strip (S04E03, S04E04 -r2, S04E05, S04E06, S04E15 "no DVD test"); all
   S1–S3 files are clean. Those season 4 episodes need their Video quality step run again (plan O13).
 - Test `test_quality_geometry` +1. Full suite 1321 passed, 1 skipped (the lossless-segments flake passed alone).
+
+
+## CP230 — Acknowledgements in the About window (2026-12-16)
+
+Owner: "add an 'Acknowledgements' section to the 'About' window in the app, below the matter that's already
+included. Cite the individual projects we've leveraged for this and link their respective GitHub or corresponding
+sites."
+
+- `ui/about.py` (new): `ACKNOWLEDGEMENTS` (groups of name, link, what it does here) and `AboutDialog`, a scrollable
+  window (`QTextBrowser`, links open in the browser) with the build text as before, a rule, then the list:
+  LaserDisc decoding (Decode-Orc, ld-decode, vhs-decode); captures and reference (Internet Archive Section 31,
+  DS9: Redefined); video processing (VapourSynth and the pinned plugin set: BestSource, TIVTC, MVTools,
+  mvutensils, vs-jetpack/QTGMC, znedi3, EEDI3, zsmooth, resize2, akarin, vszip); encoding, audio and files (FFmpeg,
+  x265, libsoxr, python-soxr, SoX, 7-Zip, curl); application (Python, python-build-standalone, PySide6, NumPy,
+  OpenCV, Pillow, psutil, certifi). Links are each project's own repository or site (the plugin links as in
+  `vendor/vapoursynth-plugins/LOCK.json`, checked against PyPI's project URLs).
+- `ui/app.show_about` opens it instead of `QMessageBox.about` (the text above the list is unchanged).
+- Tests `tests/unit/test_about.py` (3): every entry has a name, an https link and a reason; every package in
+  pyproject's dependencies, media and gui extras and the external tools are listed (a new dependency without an
+  entry fails); the window shows the build text, then the list, with working links. Full suite 1324 passed,
+  1 skipped (the pause-button flake passed alone).
+- Adding a dependency: add one line to `ACKNOWLEDGEMENTS`.
 

@@ -1354,7 +1354,9 @@ class MainWindow(QMainWindow):
                 now = read_build(source_root())
         if now.key != RUNNING.key:
             text += f"<br><br>The folder now holds <b>{now.label()}</b>: restart the app to use it."
-        QMessageBox.about(self, "About FromStunToKill", text)
+        from .about import AboutDialog
+
+        AboutDialog(text, self).exec()
 
     def busy_here(self, *, ignore_downloads: bool = False) -> bool:
         """Something runs in this app: a window run, or a queue item. ``ignore_downloads``: for a restart, which

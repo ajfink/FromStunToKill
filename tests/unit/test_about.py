@@ -1,0 +1,52 @@
+"""The About window's Acknowledgements (owner 2026-12-16)."""
+from __future__ import annotations
+
+from urllib.parse import urlparse
+
+import pytest
+
+
+def test_every_acknowledgement_names_its_project_links_it_and_says_what_it_does():
+    from fstk.ui.about import ACKNOWLEDGEMENTS
+
+    names = [name for _, entries in ACKNOWLEDGEMENTS for name, _, _ in entries]
+    assert len(names) == len(set(names))
+    for _, entries in ACKNOWLEDGEMENTS:
+        for name, url, what in entries:
+            assert name and what
+            u = urlparse(url)
+            assert u.scheme == "https" and u.netloc, url
+
+
+def test_the_projects_the_app_runs_are_acknowledged():
+    """Each external tool and Python package the app depends on has an entry."""
+    import tomllib
+    from pathlib import Path
+
+    from fstk.ui.about import ACKNOWLEDGEMENTS
+
+    text = " ".join(f"{n} {u}" for _, e in ACKNOWLEDGEMENTS for n, u, _ in e).lower()
+    for must in ("decode-orc", "ffmpeg", "x265", "vapoursynth", "tivtc", "mvtools", "7-zip", "pyside6"):
+        assert must in text, must
+    meta = tomllib.loads((Path(__file__).parents[2] / "pyproject.toml").read_text())["project"]
+    deps = meta["dependencies"] + meta["optional-dependencies"]["media"] + meta["optional-dependencies"]["gui"]
+    for dep in deps:
+        key = dep.split(">")[0].split("=")[0].split("<")[0].strip().lower()
+        key = {"opencv-python": "opencv", "soxr": "python-soxr", "vapoursynth-bestsource": "bestsource",
+               "vapoursynth-mvutensils": "mvutensils", "vapoursynth-zsmooth": "zsmooth",
+               "vapoursynth-znedi3": "znedi3", "vapoursynth-eedi3": "eedi3", "vapoursynth-akarin": "akarin",
+               "vapoursynth-vszip": "vszip", "vapoursynth-tivtc": "tivtc", "vapoursynth-mvtools": "mvtools",
+               "vapoursynth-resize2": "resize2", "vsjetpack": "vs-jetpack"}.get(key, key)
+        assert key in text, dep
+
+
+def test_the_about_window_shows_the_build_and_the_acknowledgements_with_links(qtbot):
+    pytest.importorskip("PySide6")
+    from fstk.ui.about import AboutDialog
+
+    dlg = AboutDialog("<b>FromStunToKill</b><br>This window runs <b>CP229</b>.")
+    qtbot.addWidget(dlg)
+    assert dlg.text.openExternalLinks()
+    plain = dlg.text.toPlainText()
+    assert plain.index("CP229") < plain.index("Acknowledgements") < plain.index("Decode-Orc")
+    assert 'href="https://github.com/decode-orc/decode-orc"' in dlg.text.toHtml()

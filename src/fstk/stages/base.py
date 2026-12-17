@@ -246,6 +246,9 @@ class SpaceNeed:
     planned_gib: float
     basis: str  # how the estimate was derived (must be defensible, never a prior episode's size)
     target: Path | None = None  # explicit folder (overrides the logical root), e.g. a download dir
+    #: the folder the step writes its planned bytes into, when it is the step's own: the reservation then shrinks
+    #: as that folder grows (``SpaceLedger.reserve``)
+    grows_in: Path | None = None
 
 
 @dataclass

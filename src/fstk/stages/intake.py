@@ -195,7 +195,7 @@ class ArchiveDownload(Stage):
         space = None
         if missing > 0:
             space = SpaceNeed("downloads_root", missing / GIB, "live Archive metadata sizes minus bytes present",
-                              target=dest)
+                              target=dest, grows_in=dest)
         manifest_path = dest / "download-manifest.csv"
         total = sum(f.size for f in files)
         return StepPlan(self.id, params, outputs=[manifest_path], space=space,

@@ -6,6 +6,11 @@ episode's file size used as a default). The gate passes only if
 
     free − (live reservations by other stages on that volume) − planned ≥ reserve
 
+A reservation can name the folder its step writes into (``grows_in``). It then counts only what is still to
+come: the reserved bytes minus what that folder has grown since, because what is already written is already out
+of the free space (Legion 2026-12-16: two Archive downloads kept their whole 457 GiB reserved while writing it, and
+S04E05's 0.5 GiB EFM decode waited 2.6 hours as free space rose from 418 to 518 GiB).
+
 Reservations live in one JSON ledger per device, guarded by an OS file lock that is
 released automatically if the holder dies; reservations whose owning process is gone (on
 this host) are pruned on every access, so a crash never strands space.
@@ -198,20 +203,20 @@ class SpaceLedger:
         volume = volume_key(target)
         with self._locked():
             rows = self._read()
-        others = sum(int(r.get("bytes") or 0) for r in rows
-                     if r.get("volume") == volume and r.get("id") != exclude_id)
+        others = sum(still_to_come(r) for r in rows if r.get("volume") == volume and r.get("id") != exclude_id)
         free = self._disk_usage(target).free
         return SpaceCheck(free - others - planned >= self.reserve_bytes, target, free, others, planned,
                           self.reserve_bytes)
 
     def try_reserve(self, target_dir: str | os.PathLike, planned_gib: float, *, label: str,
-                    owner_pid: int | None = None) -> tuple[str | None, SpaceCheck]:
+                    owner_pid: int | None = None, grows_in: str | os.PathLike | None = None
+                    ) -> tuple[str | None, SpaceCheck]:
         planned = _planned_bytes(planned_gib)
         target = nearest_existing_dir(target_dir)
         volume = volume_key(target)
         with self._locked():
             rows = self._read()
-            others = sum(int(r.get("bytes") or 0) for r in rows if r.get("volume") == volume)
+            others = sum(still_to_come(r) for r in rows if r.get("volume") == volume)
             free = self._disk_usage(target).free
             check = SpaceCheck(free - others - planned >= self.reserve_bytes, target, free, others,
                                planned, self.reserve_bytes)
@@ -219,9 +224,14 @@ class SpaceLedger:
                 self._write(rows)
                 return None, check
             rid = uuid.uuid4().hex
-            rows.append({"id": rid, "volume": volume, "bytes": planned, "pid": owner_pid or os.getpid(),
-                         "host": socket.gethostname(), "label": label, "created_epoch": time.time(),
-                         "ptime": process_start_time(owner_pid)})
+            row = {"id": rid, "volume": volume, "bytes": planned, "pid": owner_pid or os.getpid(),
+                   "host": socket.gethostname(), "label": label, "created_epoch": time.time(),
+                   "ptime": process_start_time(owner_pid)}
+            if grows_in is not None:
+                start = folder_bytes(grows_in)
+                if start is not None:
+                    row.update(grows_in=str(grows_in), grows_from=start)
+            rows.append(row)
             self._write(rows)
         return rid, check
 
@@ -231,9 +241,11 @@ class SpaceLedger:
             self._write(rows)
 
     @contextmanager
-    def reserve(self, target_dir: str | os.PathLike, planned_gib: float, *, label: str) -> Iterator[SpaceCheck]:
-        """Hold a reservation for the duration of a write-heavy step, or raise SpaceError."""
-        rid, check = self.try_reserve(target_dir, planned_gib, label=label)
+    def reserve(self, target_dir: str | os.PathLike, planned_gib: float, *, label: str,
+                grows_in: str | os.PathLike | None = None) -> Iterator[SpaceCheck]:
+        """Hold a reservation for the duration of a write-heavy step, or raise SpaceError. ``grows_in``: the
+        folder the step writes into; the reservation then shrinks by what that folder has grown (module notes)."""
+        rid, check = self.try_reserve(target_dir, planned_gib, label=label, grows_in=grows_in)
         if rid is None:
             raise SpaceError(check.describe() + " — make space or move the work root; the reserve is "
                              "never lowered and nothing is deleted without the operator's authorization. "
@@ -242,3 +254,36 @@ class SpaceLedger:
             yield check
         finally:
             self.release(rid)
+
+
+def folder_bytes(folder: str | os.PathLike) -> int | None:
+    """The bytes of the files in ``folder`` and below (symlinks not followed); None when it cannot be read."""
+    total = 0
+    try:
+        for root, _dirs, files in os.walk(folder, onerror=_raise):
+            for name in files:
+                try:
+                    st = os.lstat(os.path.join(root, name))
+                except FileNotFoundError:
+                    continue                                    # gone between listing and reading (a temp file)
+                total += st.st_size
+    except OSError:
+        return None
+    return total
+
+
+def _raise(exc: OSError) -> None:
+    raise exc
+
+
+def still_to_come(row: dict) -> int:
+    """What a reservation still holds back: its bytes, less what its folder has grown since it was made. The whole
+    reservation counts when the folder cannot be read (the safe side), and never less than nothing."""
+    reserved = int(row.get("bytes") or 0)
+    if not row.get("grows_in"):
+        return reserved
+    now = folder_bytes(row["grows_in"])
+    if now is None:
+        return reserved
+    return max(0, reserved - max(0, now - int(row.get("grows_from") or 0)))
+

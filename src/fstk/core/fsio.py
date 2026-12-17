@@ -16,6 +16,7 @@ import errno
 import json
 import logging
 import os
+import re
 import secrets
 import socket
 import time
@@ -58,6 +59,37 @@ def replace_with_retry(temp: Path, path: Path, *, attempts: int = REPLACE_ATTEMP
 
 def _temp_beside(path: Path) -> Path:
     return path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(6)}.tmp")
+
+
+#: the names ``_temp_beside`` gives (".heartbeat.json.20236.14ac722b0764.tmp")
+TEMP_NAME = re.compile(r"^\..+\.\d+\.[0-9a-f]{12}\.tmp$")
+
+
+def sweep_stale_temps(folder: str | os.PathLike, *, older_than_s: float = 3600.0, recursive: bool = False) -> int:
+    """Remove the atomic-write temp files in ``folder`` (and below, when ``recursive``) that are older than
+    ``older_than_s``: what a write
+    left when the share went away mid-write (W:\\FSTK Shared\\devices, 2026-12-16: about 200 heartbeat temps, most
+    of them the Mac's while it slept). A write takes milliseconds, so an hour-old temp is no one's. Only names
+    ``_temp_beside`` makes are touched; anything that cannot be removed is left. Returns how many went."""
+    gone = 0
+    cutoff = time.time() - older_than_s
+    try:
+        walk = list(os.walk(folder)) if recursive else [(str(folder), [], os.listdir(folder))]
+    except OSError:
+        return 0
+    for root, _dirs, files in walk:
+        for name in files:
+            if not TEMP_NAME.match(name):
+                continue
+            p = Path(root) / name
+            try:
+                if p.is_symlink() or p.stat().st_mtime > cutoff:
+                    continue
+                p.unlink()
+                gone += 1
+            except OSError:
+                continue
+    return gone
 
 
 def atomic_write_bytes(path: str | os.PathLike, payload: bytes, *,

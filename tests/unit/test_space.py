@@ -100,3 +100,90 @@ def test_a_recheck_of_another_drive_says_the_target_moved_not_that_space_changed
     assert "target is now" in note and "it was /elsewhere-not-a-volume" in note and "went from" not in note
     same = SpaceCheck(True, tmp_path, 52 * 2**30, 0, 1, 1, was_free_bytes=50 * 2**30, was_target=str(tmp_path))
     assert "went from 50.0 to 52.0 GiB" in same.change_note()
+
+
+def test_a_download_reservation_shrinks_as_its_folder_fills(tmp_path):
+    """Legion 2026-12-16: two Archive downloads kept their whole reservation while writing it, so what they had
+    written counted twice (once out of the free space, once as reserved) and S04E05's 0.5 GiB EFM decode waited
+    2.6 hours. A reservation that names the folder it writes into counts only what is still to come."""
+    from fstk.workspace.space import still_to_come
+
+    dest = tmp_path / "downloads" / "ep"
+    dest.mkdir(parents=True)
+    (dest / "old.tbc").write_bytes(b"x" * 1000)                 # already there before the step: not progress
+    free = {"gib": 100.0}
+    led = SpaceLedger(tmp_path / "ledger.json", reserve_gib=10,
+                      disk_usage=lambda p: Usage(0, 0, int(free["gib"] * GIB)))
+    with led.reserve(tmp_path, 80, label="download", grows_in=dest):
+        row = led.reservations()[0]
+        assert row["grows_from"] == 1000 and still_to_come(row) == 80 * GIB
+        assert not led.check(tmp_path, 20).ok                    # 100 - 80 - 20 < 10
+        with open(dest / "new.tbc", "wb") as f:                  # 60 GiB written (sparse) ...
+            f.truncate(60 * GIB)
+        free["gib"] = 40.0                                       # ... and gone from the free space
+        assert still_to_come(led.reservations()[0]) == 20 * GIB
+        assert led.check(tmp_path, 9.5).ok                       # 40 - 20 - 9.5 ≥ 10: no double count
+        assert not led.check(tmp_path, 11).ok
+        with open(dest / "new.tbc", "wb") as f:                  # more than planned: never below nothing
+            f.truncate(90 * GIB)
+        assert still_to_come(led.reservations()[0]) == 0
+    assert led.reservations() == []
+
+
+def test_an_unreadable_growth_folder_keeps_the_whole_reservation(tmp_path):
+    from fstk.workspace.space import still_to_come
+
+    row = {"bytes": 5 * GIB, "grows_in": str(tmp_path / "gone"), "grows_from": 0}
+    assert still_to_come(row) == 5 * GIB                         # a folder that cannot be read: the whole reservation
+    row["grows_in"] = str(tmp_path / "file.txt")
+    (tmp_path / "file.txt").write_text("x")
+    assert still_to_come(row) == 5 * GIB
+    assert still_to_come({"bytes": 7}) == 7                      # old rows without a folder: as before
+
+
+def test_old_temp_files_from_interrupted_writes_are_swept_and_nothing_else(tmp_path):
+    """W:\\FSTK Shared\\devices, 2026-12-16: about 200 '.heartbeat.json.<pid>.<hex>.tmp' files left by writes the
+    share interrupted. Only that name pattern, only when an hour old; recursive only when asked."""
+    import os
+    import time
+
+    from fstk.core.fsio import sweep_stale_temps
+
+    old = time.time() - 7200
+    stale = [tmp_path / ".heartbeat.json.20236.14ac722b0764.tmp", tmp_path / ".status.json.1.0123456789ab.tmp"]
+    for p in stale:
+        p.write_bytes(b"")
+        os.utime(p, (old, old))
+    fresh = tmp_path / ".heartbeat.json.5256.af6e0480c54c.tmp"     # a write in progress right now
+    fresh.write_bytes(b"{}")
+    keep = [tmp_path / "heartbeat.json", tmp_path / "notes.tmp", tmp_path / ".heartbeat.json.x.tmp"]
+    for p in keep:
+        p.write_bytes(b"{}")
+        os.utime(p, (old, old))
+    sub = tmp_path / "episodes"
+    sub.mkdir()
+    deep = sub / ".status.json.7.aaaaaaaaaaaa.tmp"
+    deep.write_bytes(b"")
+    os.utime(deep, (old, old))
+    assert sweep_stale_temps(tmp_path) == 2
+    assert not any(p.exists() for p in stale) and fresh.exists() and all(p.exists() for p in keep) and deep.exists()
+    assert sweep_stale_temps(tmp_path, recursive=True) == 1 and not deep.exists()
+    assert sweep_stale_temps(tmp_path / "missing") == 0
+
+
+def test_claiming_the_device_folder_sweeps_its_old_heartbeat_temps(tmp_path):
+    import os
+    import time
+
+    from fstk.workspace import device
+
+    ident = device.DeviceIdentity(machine="T", instance_id="abc12345")
+    devices = tmp_path / "devices"
+    folder = device.claim_folder(devices, ident, os_name="linux")      # first start: marker + heartbeat
+    t = folder / ".heartbeat.json.1.0123456789ab.tmp"
+    t.write_bytes(b"")
+    old = time.time() - 7200
+    os.utime(t, (old, old))
+    device._SWEPT.clear()
+    assert device.claim_folder(devices, ident, os_name="linux") == folder
+    assert not t.exists() and (folder / "heartbeat.json").is_file()

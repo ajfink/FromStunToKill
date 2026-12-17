@@ -8,10 +8,10 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP231 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
-branch `fromstuntokill-app`) is at CP231 (pushed 2026-12-16 on the owner's word).
+**HEAD:** CP232 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
+branch `fromstuntokill-app`) is at CP231 (pushed 2026-12-16 on the owner's word); CP232 is not pushed.
 Push only when the owner says so.
-**Updated:** 2026-12-14 by Claude (session 01MFvbB3).
+**Updated:** 2026-12-17 by Claude (session 01MFvbB3).
 
 ## In progress / open
 
@@ -30,6 +30,8 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP232 a download's space reservation shrinks as it writes (no double count); old temp files in the device folder are swept
+- CP231 Help › About opens again
 - CP230 About window: Acknowledgements of the projects the app is built on, with links
 - CP229 the top caption band is cut again on season 4 discs (one stray frame no longer keeps it)
 - CP228 both parts of a linked pair download (intake) at the same time; deliveries still run Part I then Part II
@@ -4705,3 +4707,25 @@ dialog through the package, so they did not see it.
 - Test `test_about::test_the_main_window_module_has_no_relative_imports` reads `ui/app.py` and fails on any relative
   import (it fails on CP230's line). Unit suite passed.
 
+
+## CP232 — Downloads no longer count their space twice; leftover temp files swept (2026-12-17)
+
+Legion, S04E05 (2026-12-16): the 0.5 GiB EFM decode waited from 08:04 to 10:43 on "reserved by others 457.2 GiB"
+while free space on the drive rose from 418 to 518 GiB. Two downloads had each reserved their whole size at the
+start and kept it while writing, so every byte written was counted once in the lower free space and again in the
+reservation. Owner: "fix the space double count, and add the temporary-file cleanup? — yes".
+
+- `workspace/space.py`: a reservation can name the folder it writes into (`grows_in`). The row records that
+  folder's size when reserved (`grows_from`); checks count only what is still to come,
+  `max(0, reserved − (size now − grows_from))` (`still_to_come`). A folder that cannot be read counts the whole
+  reservation (the old behaviour); rows without a folder are unchanged. `folder_bytes` sums file sizes (no links).
+- `SpaceNeed.grows_in`; intake's download need sets it to the download folder; the engine passes it to the ledger.
+- `core/fsio.sweep_stale_temps`: removes the atomic-write temps `_temp_beside` names
+  (`.<name>.<pid>.<12 hex>.tmp`) older than an hour; nothing else. `workspace/device.claim_folder` runs it on this
+  machine's own device folder after writing the heartbeat, at most once an hour. `W:\FSTK Shared\devices` held
+  about 200 (Mac 116, Legion 68, Flex 15): each machine clears its own on its next start; another machine's
+  folder is never touched.
+- Tests in `test_space.py` (4): a download's reservation shrinks as its folder fills, files already there do not
+  count, never below zero, and a second job fits once the bytes are written; an unreadable folder keeps the whole
+  reservation; the sweep removes only old temps of that pattern (a fresh one, `heartbeat.json`, `notes.tmp` stay;
+  subfolders only when asked); claiming the device folder sweeps it. Full suite 1330 passed, 1 skipped.

@@ -1007,7 +1007,8 @@ class Engine:
         if plan.space is None:
             return stage.run(ctx, plan)
         target = plan.space.target or ctx.root(plan.space.root)
-        with self.ledger.reserve(target, plan.space.planned_gib, label=f"{self.job}:{stage.id}"):
+        with self.ledger.reserve(target, plan.space.planned_gib, label=f"{self.job}:{stage.id}",
+                                 grows_in=plan.space.grows_in):
             return stage.run(ctx, plan)
 
     def _commit_pending(self, sid: str) -> None:

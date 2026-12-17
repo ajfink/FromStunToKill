@@ -11,12 +11,13 @@ from __future__ import annotations
 import os
 import re
 import secrets
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
 from fstk import __version__
 from fstk.core.errors import ConfigError
-from fstk.core.fsio import atomic_write_json, read_json, same_host
+from fstk.core.fsio import atomic_write_json, read_json, same_host, sweep_stale_temps
 from fstk.core.timeutil import utc_now_iso
 
 IDENTITY_SCHEMA = "fstk-device-identity-v1"
@@ -102,4 +103,12 @@ def claim_folder(devices_dir: Path, ident: DeviceIdentity, *, os_name: str) -> P
                               f"{have.get('instance_id')!r}, not this machine; it is never reused") from None
     atomic_write_json(folder / "heartbeat.json", {"utc": utc_now_iso(), "fstk_version": __version__,
                                                   "pid": os.getpid()})
+    now = time.monotonic()
+    if now - _SWEPT.get(str(folder), -1e9) > 3600:     # at most hourly: the folder is on a share
+        _SWEPT[str(folder)] = now
+        sweep_stale_temps(folder)           # this machine's own folder only: what interrupted heartbeat writes left
     return folder
+
+
+#: when each device folder was last swept of stale temp files (monotonic seconds)
+_SWEPT: dict[str, float] = {}

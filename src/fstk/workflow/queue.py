@@ -89,7 +89,7 @@ class Item:
     started_utc: str = ""
     finished_utc: str = ""
     detail: str = ""
-    group: str = ""          # a linked pair ("pair:DS9:S01E01+DS9:S01E02"): its items run one after the other
+    group: str = ""          # a linked pair ("pair:DS9:S01E01+DS9:S01E02"): its deliveries run one after the other
     # live only (not saved)
     progress: float = field(default=0.0, compare=False)
     step: str = field(default="", compare=False)
@@ -235,7 +235,8 @@ class QueueStore:
     # -- edits
     def add(self, episode: str, kind: str) -> Item:
         """Queue ``kind`` for the episode. For one part of a linked pair both parts are queued, Part I first, as one
-        group: Part II waits for Part I (its DVD alignment starts where Part I's ends). Returns the episode's item."""
+        group: Part II's delivery waits for Part I (its DVD alignment starts where Part I's ends). The two intakes do
+        not wait for each other (``paired``). Returns the episode's item."""
         if kind not in KINDS:
             raise FstkError(f"unknown queue task {kind!r}")
         parts = None
@@ -391,10 +392,10 @@ class QueueStore:
         with self.lock:
             seen: dict[str, list[Item]] = {}      # episode (or linked pair) → its earlier items that are not done
             for it in self.items:
-                earlier = seen.get(it.episode, []) + (seen.get(it.group, []) if it.group else [])
+                earlier = seen.get(it.episode, []) + (seen.get(it.group, []) if paired(it) else [])
                 earlier_open = any(holds(e, it) for e in earlier)
                 if it.status in (QUEUED, HELD):
-                    if earlier_open or it.episode in active_episodes or (it.group and it.group in active_episodes):
+                    if earlier_open or it.episode in active_episodes or (paired(it) and it.group in active_episodes):
                         if earlier_open and it.status == QUEUED:
                             it.status = HELD
                     else:
@@ -413,10 +414,18 @@ class QueueStore:
             for e in self.items:
                 if e is item:
                     return None
-                if e.status != DONE and (e.episode == item.episode or (item.group and e.group == item.group)) \
+                if e.status != DONE and (e.episode == item.episode or (paired(item) and e.group == item.group)) \
                         and holds(e, item):
                     return e
         return None
+
+
+def paired(item: Item) -> bool:
+    """Whether the item waits for the other part of its linked pair. Only work after intake does: Part II's DVD
+    alignment starts where Part I's ends. The two intakes (download, checks, stack) are independent, so both parts
+    download at the same time (owner 2026-12-16: "The downloads for dual episodes should be allowed to proceed at the
+    same time"); a delivery still waits for the other part's intake queued before it."""
+    return bool(item.group) and item.kind != "intake"
 
 
 def holds(earlier: Item, later: Item) -> bool:
@@ -762,7 +771,7 @@ class QueueRunner:
                 with contextlib.suppress(FstkError):
                     running = self.store.get(item_id)
                     active_eps.add(running.episode)
-                    if running.group:
+                    if paired(running):
                         active_eps.add(running.group)
             if self.store.running:
                 for it in self.store.eligible(active_eps):
@@ -777,7 +786,7 @@ class QueueRunner:
                     # blocked by the space check), not by the number of items running (owner 2026-12-01)
                     if it.kind != "intake" and self.slots_used() >= self.max_active:
                         continue
-                    if it.episode in active_eps or (it.group and it.group in active_eps):
+                    if it.episode in active_eps or (paired(it) and it.group in active_eps):
                         continue
                     why = self.gate(it.episode)
                     if why:                          # its media are on their way here: it starts once they are
@@ -787,7 +796,7 @@ class QueueRunner:
                             self._changed(it.id)
                         continue
                     active_eps.add(it.episode)
-                    if it.group:
+                    if paired(it):
                         active_eps.add(it.group)
                     if it.job:                       # a resumed item: its place counts from now (see HeavyGate)
                         from fstk.workflow.engine import HEAVY

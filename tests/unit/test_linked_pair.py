@@ -175,3 +175,24 @@ def test_the_join_can_be_run_on_its_own_for_part_two_only(profile, index):
     assert svc.write_join_plan(P2) == path                     # pressed again: the same join, not a second one
     with pytest.raises(FstkError, match="only Part II"):
         svc.write_join_plan(P1)
+
+
+def test_both_parts_download_at_the_same_time_but_part_two_delivers_after_part_one(tmp_path):
+    """Owner 2026-12-16 (The Way of the Warrior): the two intakes ran one after the other. Only the delivery depends
+    on the other part (Part II's DVD alignment starts where Part I's ends)."""
+    store = QueueStore(tmp_path / "queue.json")
+    parts = [str(P1), str(P2)]
+    group = "pair:DS9:S01E01+DS9:S01E02"
+    store.pair_resolver = lambda ep: parts if ep in parts else None
+    store.add(str(P1), "intake")
+    assert [i.episode for i in store.eligible(set())] == parts       # both intakes may start
+    assert [i.episode for i in store.eligible({str(P1)})] == [str(P2)]   # Part I's intake running: Part II's too
+    store.add(str(P1), "delivery")
+    assert store.eligible({str(P1), str(P2)}) == []                  # deliveries wait for their own intakes
+    for it in store.items:
+        if it.kind == "intake":
+            it.status = "done"
+    assert [(i.episode, i.kind) for i in store.eligible(set())] == [(str(P1), "delivery")]
+    second = next(i for i in store.items if i.kind == "delivery" and i.episode == str(P2))
+    assert second.status == HELD and store.holder(second).episode == str(P1)
+    assert store.eligible({group}) == []                             # a delivery of the pair is running

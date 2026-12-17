@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP227 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
-branch `fromstuntokill-app`) is at 611f475 (CP219 + plan update, pushed 2026-12-14 on the owner's word); CP220–CP227 are not pushed.
+**HEAD:** CP228 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
+branch `fromstuntokill-app`) is at 611f475 (CP219 + plan update, pushed 2026-12-14 on the owner's word); CP220–CP228 are not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-14 by Claude (session 01MFvbB3).
 
@@ -29,6 +29,7 @@ Push only when the owner says so.
 | O12 | Optional "Upscale with Topaz": a second `… - LD Upscale.mkv` from Topaz Video AI's CLI (project doc `claude/TOPAZ-UPSCALE-SPEC.md`) | owner | **parked** (owner 2026-12-16: "save this for later"); spec drafted; Legion has the perpetual Video AI 7.1.5 (CLI allowed) | When picked up: owner's stills test of candidates A/B (spec §6.1), then decisions T2–T7, then build. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP228 both parts of a linked pair download (intake) at the same time; deliveries still run Part I then Part II
 - CP227 frames per second on every progress message that counts frames
 - CP226 optional lossy 5.1 compatibility track made from the DVD 5.1 (off by default; AC-3 640 kb/s)
 - CP225 the two parts of a linked pair share one crop and aspect, so they join without re-encoding
@@ -4631,4 +4632,19 @@ ld-decode gave a count only, and the descriptor and thumbnail decodes gave nothi
 - Not counted: dvd-probe's frame count (ffprobe ``-count_frames`` reports nothing while it runs; changing the
   counter would change a measured value).
 - Tests: `tests/unit/test_framerate.py` (4). Full suite 1320 passed, 1 skipped.
+
+
+## CP228 — both parts of a linked pair download at the same time (2026-12-16)
+
+Owner (Legion queue, The Way of the Warrior S04E01/E02): "The downloads for dual episodes should be allowed to
+proceed at the same time". Part II's intake showed "Waiting for an earlier item" while Part I's downloaded: the queue
+ran every item of a linked pair one after the other. The only dependency between the parts is in the delivery
+(`dvd-alignment`: Part II starts on the DVD where Part I ends, `alignment.part_one_end`); download, checks, EFM
+and the stack of each part are independent.
+
+- `workflow/queue.py` `paired(item)`: only work after intake waits for the other part. `eligible`, `holder` and the
+  dispatcher use it: two intakes of a pair run side by side (downloads are limited by disk space only, CP-era rule);
+  a delivery still waits for its own intake, for Part I's items queued before it, and while a delivery of the pair
+  runs. The group itself is unchanged (it still names the pair).
+- Test `test_linked_pair` +1. Full suite 1321 passed, 1 skipped.
 

@@ -12,6 +12,7 @@ the manifest's ``sources``. Large files are fingerprinted head/tail (v38 "balanc
 """
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path, PurePosixPath
 
 from fstk.core.errors import ArtifactError, GateError
@@ -20,6 +21,7 @@ from fstk.core.hashing import SCOPE_HEAD_TAIL
 from fstk.core.timeutil import utc_now_iso
 from fstk.tools.archive_http import read_download_manifest
 from fstk.workspace.local_source import LocalSourceError, build_local_source_report, inspect_local_source
+from fstk.workspace.verified import record_verified
 
 from .base import Custom, SpaceNeed, Stage, StepOutput, StepPlan, register
 
@@ -229,8 +231,14 @@ class ArchiveDownload(Stage):
 
             for i, f in enumerate(sides, start=1):
                 ctx.report(sum(side_done.values()) / side_total, f"Sidecar {i}/{len(sides)}: {f.name}", start=0.0)
-                client.fetch(d["identifier"], f, dest, cancel=ctx.cancel,
-                             progress=lambda name, have, size, i=i: side_progress(name, have, size, i))
+                how = client.fetch(d["identifier"], f, dest, cancel=ctx.cancel,
+                                   progress=lambda name, have, size, i=i: side_progress(name, have, size, i))
+                # remembered at once, like every file of the item: after a restart a finished sidecar is not read
+                # again here, nor by the download below (owner 2026-12-17: only the file it stopped in is re-read)
+                if how in ("verified", "already-verified"):
+                    with contextlib.suppress(OSError, ValueError):
+                        record_verified(dest / f.name, f.md5, "downloaded and MD5-checked" if how == "verified"
+                                        else "MD5-checked on disk by the download")
             groups = copy_groups(item)
             chosen, ranking = rank_copies(ctx, dest, groups, d["copies"])
             want = set(chosen)

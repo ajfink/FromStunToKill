@@ -8,9 +8,9 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP244 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP245 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP234 (pushed 2026-12-17 on the
-owner's word); CP235–CP244 are not pushed.
+owner's word); CP235–CP245 are not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-17 by Claude (session 01MFvbB3).
 
@@ -32,6 +32,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP245 a download restarted mid-file reads again only the file it stopped in (sidecars now remembered too)
 - CP244 Progress: one row per stage, the earlier run's steps inside it, finished stages green; All episodes sorted by show, season, episode
 - CP243 UI plan batch H: plain first sentences in step tooltips, films show their title; README screenshots retaken — UI plan complete
 - CP242 UI plan batch G: Files and values tab, Settings labels and grouping, Queue explanation, no machines table on one computer
@@ -5050,3 +5051,21 @@ stage rows. A finished stage should simply turn green.
   the choice is kept across refreshes (`overview._Row`, `natural_key`).
 - Tests: the stage layout and folding test rewritten, `earlier_steps`, the default sort. Full suite: 1344 passed,
   1 skipped, the known pause-button flake (passes alone).
+
+
+## CP245 — A restarted download re-reads only the file it stopped in (2026-12-17)
+
+Owner asked to confirm that when the app restarts during a download, only the in-progress download is rechecked.
+
+- **Mostly true already (CP-era 2026-12-12):** each file of the item is recorded in `fstk-verified.json` (size,
+  modification time, MD5) the moment it is checked, so after a restart a finished capture is accepted without
+  reading it; the file it stopped in has the bytes already on disk read once to continue its MD5, then resumes
+  with a Range request.
+- **Gap found and fixed:** the sidecars (`.tbc.json`), fetched first to rank the copies (ADR 0021), were not
+  recorded by that first fetch. Those the item download had not yet reached were read in full again after a
+  restart (and once more by the item download on a first run). `ArchiveDownload` now records each sidecar as soon
+  as it is fetched.
+- Tests: `test_archive_http::test_a_restart_mid_download_rechecks_only_the_file_it_stopped_in` (downloader) and
+  `test_intake_flow::test_a_restarted_download_reads_again_only_the_file_it_stopped_in` (the whole step through
+  the engine, with copies ranked; fails without the fix: a sidecar was read again). Full suite: 1348 passed,
+  1 skipped.

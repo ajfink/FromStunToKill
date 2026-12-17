@@ -249,3 +249,58 @@ def test_the_download_left_is_the_catalog_size_less_what_is_already_here(profile
     assert svc.download_estimate(EP) == "no estimate yet"
     svc.timings().record_rate(ARCHIVE, 600 * 50 * MB, 600)
     assert svc.download_estimate(EP).endswith("at this machine's usual 50 MB/s")
+
+
+def test_a_restarted_download_reads_again_only_the_file_it_stopped_in(profile, monkeypatch):
+    """Owner 2026-12-17: when the app restarts during a download, the sidecars and the captures it had finished are
+    not read again (each was recorded as checked the moment it was done); only the file it stopped in has its bytes
+    on disk read, to continue its MD5, before the download resumes."""
+    import threading
+
+    import fstk.tools.archive_http as archive_http
+    from fstk.tools.archive_http import ArchiveClient
+
+    monkeypatch.setattr(archive_http, "CHUNK", 16 * 1024)
+    index = CatalogIndex.load()
+    store = create_from_catalog(profile, index.find("DS9", 2, 18), actor="op", catalog_summary=index.summary())
+    with store.transaction(by="op", reason="test") as m:
+        m.set("mode.copies", 2, by="op")
+    stop_in = "DS9-S02E18-Profit and Loss-L1.tbc"            # the second copy chosen (P1 comes first)
+
+    class Client(ArchiveClient):
+        def __init__(self, *a, stop=False, **kw):
+            super().__init__(*a, **kw)
+            self.stop, self.read = stop, []
+
+        def fetch(self, identifier, f, dest_dir, *, progress=None, cancel=None, checking=None, **kw):
+            gone = threading.Event()
+
+            def moving(name, have, size):
+                if progress:
+                    progress(name, have, size)
+                if self.stop and name == stop_in and 0 < have < size:
+                    gone.set()                                  # the app closes mid-file
+
+            def reading(name, have, size):
+                self.read.append(name)
+                if checking:
+                    checking(name, have, size)
+
+            return super().fetch(identifier, f, dest_dir, progress=moving, checking=reading,
+                                 cancel=gone if self.stop else cancel, **kw)
+
+    server = Server(files=_copies_item())
+    try:
+        first = Client(base_url=server.url, retry_delay=0.01, stop=True)
+        plan = intake_plan(EP, download=True, job="intake-a", include_stack_reference=False)
+        state = Engine(profile, plan, actor="op", tool_overrides={"archive": first}).run()
+        assert state["steps"]["download"]["status"] != "passed"
+        folder = profile.episode_downloads(EP, store.load().doc["sources"])
+        assert 0 < (folder / stop_in).stat().st_size < len(_copies_item()[stop_in])
+        again = Client(base_url=server.url, retry_delay=0.01)
+        plan = intake_plan(EP, download=True, job="intake-b", include_stack_reference=False)
+        state = Engine(profile, plan, actor="op", tool_overrides={"archive": again}).run()
+        assert state["steps"]["download"]["status"] == "passed", state
+        assert set(again.read) == {stop_in}                     # nothing else on disk was read again
+    finally:
+        server.close()

@@ -332,3 +332,32 @@ def test_resumed_download_reports_the_check_of_what_is_on_disk(server, tmp_path)
     seen = []
     c.fetch(IDENT, f, tmp_path, checking=lambda n, have, size: seen.append((n, have, size)))
     assert seen and seen[-1] == (f.name, f.size, f.size)
+
+
+def test_a_restart_mid_download_rechecks_only_the_file_it_stopped_in(server, tmp_path, monkeypatch):
+    """Owner 2026-12-17: when the app restarts during a download, the files finished before it are not read again;
+    only the partly downloaded one has its bytes on disk read (to continue its MD5), then it resumes."""
+    import threading as _t
+
+    monkeypatch.setattr(archive_http, "CHUNK", 16 * 1024)              # several reads per (small) test file
+    c = server.client()
+    sel = c.selection(IDENT)
+    stop_in = sel.files[3]
+    cancel = _t.Event()
+
+    def progress(name, have, size):
+        if name == stop_in.name and 0 < have < size:
+            cancel.set()                                              # the app closes mid-file
+
+    with pytest.raises(ToolError, match="canceled"):
+        c.download_item(sel, tmp_path, source_url="x", progress=progress, cancel=cancel)
+    assert 0 < (tmp_path / stop_in.name).stat().st_size < stop_in.size
+    assert not (tmp_path / "download-manifest.csv").exists()          # the item is not finished
+    read: dict[str, int] = {}
+    n = len(server.requests)
+    c.download_item(sel, tmp_path, source_url="x",
+                    checking=lambda name, have, size: read.__setitem__(name, have))
+    assert list(read) == [stop_in.name]                                # only the file it stopped in is read
+    fetched = [p for p, _ in server.requests[n:] if not p.startswith("/metadata")]
+    assert len(fetched) == len(sel.files) - 3                         # earlier files are not downloaded again
+    assert all(r is not None for p, r in server.requests[n:] if stop_in.name.replace(" ", "%20") in p)

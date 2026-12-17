@@ -172,18 +172,53 @@ class PauseControl:
 PAUSE = PauseControl()
 
 
+def _windows_process_tree(proc: subprocess.Popen):
+    """Capture descendants before the root can exit, since taskkill cannot walk a tree from a dead PID."""
+    try:
+        import psutil
+    except ImportError:                              # pragma: no cover - psutil is a dependency
+        return None, []
+    try:
+        return psutil, psutil.Process(proc.pid).children(recursive=True)
+    except psutil.Error:
+        return psutil, []
+
+
+def _stop_windows_descendants(psutil, descendants: list, grace: float) -> None:
+    """Stop children still alive after the root process has handled its interrupt or was terminated."""
+    if psutil is None or not descendants:
+        return
+    for child in reversed(descendants):               # stop leaves before their parents
+        with contextlib.suppress(psutil.Error):
+            child.terminate()
+    try:
+        _, alive = psutil.wait_procs(descendants, timeout=grace)
+    except psutil.Error:
+        return
+    for child in alive:
+        with contextlib.suppress(psutil.Error):
+            child.kill()
+    if alive:
+        with contextlib.suppress(psutil.Error):
+            psutil.wait_procs(alive, timeout=5)
+
+
 def stop_tree(proc: subprocess.Popen, *, grace: float = STOP_GRACE_SECONDS) -> None:
     """Stop ``proc`` and its descendants. Safe to call on an exited process."""
     if proc.poll() is not None:
         return
     if os.name == "nt":
+        psutil, descendants = _windows_process_tree(proc)
         try:
             proc.send_signal(signal.CTRL_BREAK_EVENT)
         except OSError:
-            proc.terminate()
+            with contextlib.suppress(OSError):
+                proc.terminate()
+        # A root can exit on CTRL_BREAK while a child keeps running. Stop captured descendants before
+        # waiting for the root, while their process handles are still available.
+        _stop_windows_descendants(psutil, descendants, grace)
         try:
             proc.wait(timeout=grace)
-            return
         except subprocess.TimeoutExpired:
             subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
                            capture_output=True, check=False, **hidden())

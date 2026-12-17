@@ -3,7 +3,7 @@ unique-Pareto rule, ported against fstk.tools.orc_efm (ValueError/PipelineError 
 from __future__ import annotations
 
 import hashlib
-from pathlib import Path
+from pathlib import PurePosixPath
 
 import pytest
 
@@ -44,8 +44,8 @@ V38_PROJECT_SHA256 = "50762de1eb360727b486256bff426589dd297735ffdbe70707a16e22a0
 
 def test_project_is_byte_identical_to_v38():
     project = build_decode_project(
-        episode="s01e18", capture="P1", tbc=Path("/data/DS9 Capture/capture 'P1' é.tbc"),
-        efm=Path("/data/DS9 Capture/capture 'P1'.efm"), wav=Path("/audio/S01E18/P1-efm.wav"),
+        episode="s01e18", capture="P1", tbc=PurePosixPath("/data/DS9 Capture/capture 'P1' é.tbc"),
+        efm=PurePosixPath("/data/DS9 Capture/capture 'P1'.efm"), wav=PurePosixPath("/audio/S01E18/P1-efm.wav"),
         video_format="NTSC", source_format="Composite", amplitude_unit="10bit")
     assert hashlib.sha256(project.encode()).hexdigest() == V38_PROJECT_SHA256
     for needle in ("stage: tbc_source", "        efm_path:", "stage: EFMSink", "          value: audio",

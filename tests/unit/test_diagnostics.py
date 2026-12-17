@@ -4,7 +4,7 @@ import json
 import logging
 import sys
 import zipfile
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import pytest
 
@@ -79,6 +79,22 @@ def test_redaction():
     home = str(Path.home())
     assert redact(f"{home}/x/y").startswith("~/x/y")
     assert home not in redact(f"opened {home}\\file")
+    assert json.loads(redact(json.dumps({"path": f"{home}/x"})))["path"] == "~/x"
+
+
+def test_redaction_handles_windows_json_escaping_case_and_short_home_paths(monkeypatch):
+    from fstk import diagnostics
+
+    home = PureWindowsPath(r"C:\Users\Example User")
+    short_home = r"C:\Users\EXAMPL~1"
+    monkeypatch.setattr(diagnostics.Path, "home", lambda: home)
+    monkeypatch.setattr(diagnostics, "_windows_short_path", lambda _path: short_home)
+    monkeypatch.setattr(diagnostics.getpass, "getuser", lambda: "Example User")
+    redact = diagnostics.redactor()
+    paths = json.dumps({"long": str(home) + r"\docs", "short": short_home + r"\docs"})
+    assert json.loads(redact(paths)) == {"long": r"~\docs", "short": r"~\docs"}
+    casefolded = diagnostics._redactor_for_paths([str(home), short_home], "Example User", windows=True)
+    assert json.loads(casefolded(json.dumps({"path": r"c:\users\example user\docs"}))) == {"path": r"~\docs"}
 
 
 def test_bundle_contents_redaction_and_no_media(fresh_logging, tmp_path):

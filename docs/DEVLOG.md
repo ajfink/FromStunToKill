@@ -8,11 +8,11 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP254 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP255 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP251 (CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
-**Updated:** 2026-12-17 by OpenCode (O18 Group 3 complete; Group 4 remains).
+**Updated:** 2026-12-17 by OpenCode (O18 Windows CI portability complete; GitHub remains at CP251).
 
 ## In progress / open
 
@@ -31,10 +31,11 @@ Push only when the owner says so.
 | O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–H, 2026-12-17) | **done** (CP237–CP243) | Owner: update each machine and try the window as a first-time user would (welcome panel with an empty list, the picker, the stage strip, a review). Follow-ups not in the walkthrough are listed at the end of `docs/UI-PLAN.md`. |
 | O15 | Verify the S01E08 delivery resumes after the Windows lock-release fix (CP246) | owner (Flex) | code fixed; real-machine check pending | Update the Flex, then Retry the failed S01E08 delivery. Confirm audio-quality, remux and QC run without a lock-release error; send a new bundle if it recurs. |
 | O17 | Retire obsolete legacy inventory and superseded startup docs | OpenCode (2026-12-17) | done (CP250) | None. The audit crosswalk is retired; the frozen reference and import paths remain deliberate. |
-| O18 | Windows CI test portability (CP251) | OpenCode (2026-12-17) | in progress | Groups 1-3 are complete (CP252-CP254). Next: Group 4 artifact, privacy, and process-tree checks. Change app behavior only for confirmed Group 4 bugs. No GitHub push. |
+
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP255 (OpenCode): Windows CI portability Groups 1-4 complete; clean Windows-like full suite passes. No GitHub push.
 - CP254 (OpenCode): Group 3 shared-path and JSON tests now use host-native paths and UTF-8.
 - CP253 (OpenCode): Group 2 path and POSIX-only test assumptions fixed; full suite now has only Groups 3-4 failures.
 - CP252 (OpenCode): Group 1 fake tools are runnable on Windows and POSIX; cadence/EFM fakes no longer need runner tools.
@@ -5212,3 +5213,11 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - No application behavior changed.
 - Validation: all 6 focused Group 3 tests passed. Ruff passed. The clean Windows CI-like full suite reported 1,257 passed, 4 failed, 100 skipped, 14 subtests passed. The remaining failures are the four Group 4 project/hash, privacy, process-tree, and single-capture checks.
 - GitHub remains at CP251; do not publish without the owner's request.
+
+
+## CP255 — Windows CI Group 4: artifact, privacy, and process-tree checks (2026-12-17)
+
+- Kept the v38 project hash test's fixture paths POSIX-stable and made the single-capture assertion compare the path in the host's native spelling. Fixed the timeout test's nested child-script quoting so it runs on Windows.
+- Fixed two confirmed Windows behavior bugs: diagnostics redaction now recognizes JSON-escaped paths, Windows case variants, and a home-folder 8.3 alias; process timeout/cancel now captures and stops Windows descendants before the root exits on CTRL_BREAK.
+- Validation in a clean Windows CI-like worktree with external media tools hidden: Ruff passed; full suite 1,262 passed, 100 skipped, 14 subtests passed. The six focused Group 4 tests passed.
+- All four groups are complete. No GitHub push; GitHub remains at CP251. Existing opening-pack changes in the owner worktree were not staged or modified by this checkpoint.

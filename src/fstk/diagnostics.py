@@ -12,6 +12,7 @@ import getpass
 import json
 import os
 import platform
+import re
 import shutil
 import sys
 import threading
@@ -28,23 +29,57 @@ MAX_LOG_BYTES = 2_000_000
 MAX_SMALL_BYTES = 5_000_000
 
 
+def _windows_short_path(path: str) -> str | None:
+    """Return a Windows 8.3 alias when one exists, so bundles redact either spelling of the home folder."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        get_short_path = ctypes.windll.kernel32.GetShortPathNameW
+        get_short_path.argtypes = (wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD)
+        get_short_path.restype = wintypes.DWORD
+        buffer = ctypes.create_unicode_buffer(32768)
+        length = get_short_path(path, buffer, len(buffer))
+        return buffer.value if 0 < length < len(buffer) else None
+    except (AttributeError, OSError):
+        return None
+
+
+def _path_forms(path: str) -> set[str]:
+    forms = {path, path.replace("\\", "/"), path.replace("/", "\\")}
+    if path.endswith(("/", "\\")):
+        forms |= {form.rstrip("/\\") for form in forms}
+    forms |= {form.replace("\\", "\\\\") for form in tuple(forms) if "\\" in form}
+    return {form for form in forms if len(form) >= 3}
+
+
+def _redactor_for_paths(paths: list[str], user: str, *, windows: bool):
+    variants = set().union(*(_path_forms(path) for path in paths if path))
+    home_pattern = (re.compile(r"(?:" + "|".join(re.escape(v) for v in sorted(variants, key=len, reverse=True))
+                               + r")(?=$|[^A-Za-z0-9._-])", re.IGNORECASE if windows else 0)
+                    if variants else None)
+    user_pattern = re.compile(re.escape(user), re.IGNORECASE if windows else 0) if len(user) > 2 else None
+
+    def redact(text: str) -> str:
+        if home_pattern:
+            text = home_pattern.sub("~", text)
+        return user_pattern.sub("<user>", text) if user_pattern else text
+
+    return redact
+
+
 def redactor():
     home = str(Path.home())
     try:
         user = getpass.getuser()
     except Exception:
         user = ""
-    variants = {home, home.replace("\\", "/"), home.replace("/", "\\")}
-
-    def redact(text: str) -> str:
-        for v in sorted(variants, key=len, reverse=True):
-            if v:
-                text = text.replace(v, "~")
-        if user and len(user) > 2:
-            text = text.replace(user, "<user>")
-        return text
-
-    return redact
+    paths = [home]
+    if short_home := _windows_short_path(home):
+        paths.append(short_home)
+    return _redactor_for_paths(paths, user, windows=os.name == "nt")
 
 
 def _read_tail(path: Path, limit: int) -> str:

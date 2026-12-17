@@ -89,10 +89,13 @@ RENDER = {"id": "render", "stage": "stack-render", "after": ["ref"],
 
 
 def test_the_one_capture_project_has_no_alignment_and_no_stacker():
-    text = build_single_project(bundled_template(), "C1", Path("/x/ALIENS_A.tbc"), Path("/m/master.mkv"), "t")
+    capture = Path("/x/ALIENS_A.tbc")
+    master = Path("/m/master.mkv")
+    text = build_single_project(bundled_template(), "C1", capture, master, "t")
     stages = re.findall(r"(?m)^      stage: (\S+)", text)
     assert stages == ["tbc_source", "frame_map", "video_sink"]
-    assert "from: 1\n      to: 2" in text and "from: 2\n      to: 3" in text and "/m/master.mkv" in text
+    assert "from: 1\n      to: 2" in text and "from: 2\n      to: 3" in text
+    assert str(master) in text
     assert "mkv-ffv1" in text and "TBC Source C1" in text and "Frame Map C1" in text
 
 

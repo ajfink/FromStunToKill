@@ -49,8 +49,9 @@ def test_missing_executable_raises_tool_error(tmp_path):
 def test_timeout_stops_process_tree(tmp_path):
     # parent spawns a child that would outlive it; the whole group must die
     marker = tmp_path / "child.txt"
-    code = (f"import subprocess,sys,time; subprocess.Popen([sys.executable,'-c',"
-            f"'import time; time.sleep(3); open(r\"{marker}\",\"w\").write(\"alive\")']); time.sleep(30)")
+    child = f"import time; time.sleep(3); open({str(marker)!r},'w').write('alive')"
+    code = ("import subprocess,sys,time; "
+            f"subprocess.Popen([sys.executable,'-c',{child!r}]); time.sleep(30)")
     started = time.monotonic()
     res = run(py(code), timeout=0.5)
     assert res.timed_out and not res.exited_cleanly and time.monotonic() - started < 15

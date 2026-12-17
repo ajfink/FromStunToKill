@@ -1234,30 +1234,69 @@ class Services:
                 return max(found, key=lambda i: i.added_utc or "")
         return None
 
+    #: what the episode list calls each kind of run (UI plan #4, #14)
+    RUN_WORDS: ClassVar[dict[str, str]] = {"intake": "download and prepare", "delivery": "finished file",
+                                           "reencode": "re-encode"}
+
+    def stage_cells(self, episode: str | EpisodeId) -> dict[str, str]:
+        """{overview group: done | running | needs you | failed | partly | ""} from every job of the episode, the
+        newest result of each step (the Overview's own rule)."""
+        from fstk.workspace.overview import cells, newest_steps
+
+        jobs = []
+        with contextlib.suppress(OSError, ValueError, FstkError):
+            for job in self.jobs(episode):
+                with contextlib.suppress(OSError, ValueError):
+                    st = self.job_state(episode, job)
+                    jobs.append({"job": job, "steps": {sid: x.get("status") for sid, x in
+                                                       (st.get("steps") or {}).items()}})
+        return cells(newest_steps(jobs))
+
+    def current_stage(self, episode: str | EpisodeId) -> str:
+        """The person-facing name of the first stage not done ("" when none has started or all are done)."""
+        from fstk.ui.step_help import STAGE_OF_GROUP
+        from fstk.workspace.overview import DONE, GROUPS
+
+        c = self.stage_cells(episode)
+        if not any(c.values()):
+            return ""
+        for group, _ids in GROUPS:
+            if c.get(group) != DONE:
+                return STAGE_OF_GROUP[group]
+        return ""
+
     def episode_status(self, episode: str | EpisodeId) -> tuple[str, str]:
-        """(short status, tone) for the episode list: needs you · <step> failed · running (the queue's live %) ·
-        delivered · N of M."""
+        """(short status, tone) for the episode list, by stage (UI plan #14): needs you: <review> · <step> failed ·
+        <stage> · running 42% · delivered · <stage>: step i of n."""
         from fstk.ui.step_help import step_name
         from fstk.workflow.progress import STATUS_WORDS, worst_first
 
         if self.frozen_reason(episode):
             return "handed off", "quiet"
-        if self.pending_reviews(episode):
-            return "needs you", "info"
+        pending = self.pending_reviews(episode)
+        if pending:
+            from fstk.ui.step_help import REVIEW_NAMES
+
+            return f"needs you: {REVIEW_NAMES.get(pending[0].review) or step_name(pending[0].stage)}", "info"
         queued = self.queue_item(episode)
         if queued is not None:
             from fstk.workflow.queue import FAILED, QUEUED, REVIEW, RUNNING, STATUS_TEXT
 
+            kind = self.RUN_WORDS.get(queued.kind, queued.kind)
+            stage = ""
+            with contextlib.suppress(OSError, ValueError, FstkError, KeyError):
+                stage = self.current_stage(episode)
+            where = f"{stage or kind[:1].upper() + kind[1:]} · "
             if queued.status == RUNNING and queued.waiting_turn:      # started, but its next step waits its turn
-                return f"{queued.kind} waiting", "quiet"
+                return f"{where}waiting its turn", "quiet"
             if queued.status == RUNNING:
                 # progress/step are live only in the window that runs the queue; another window knows just "running"
                 pct = f" {queued.progress:.0%}" if (queued.progress > 0 or queued.step) else ""
-                return f"running {queued.kind}{pct}", "busy"
+                return f"{where}running{pct}", "busy"
             if queued.status == REVIEW:
                 return "needs you", "info"
             if queued.status in (FAILED, "blocked", "stopped"):
-                return f"{queued.kind} {STATUS_TEXT[queued.status].lower()}", \
+                return f"{kind[:1].upper() + kind[1:]} {STATUS_TEXT[queued.status].lower()}", \
                     ("bad" if queued.status == FAILED else "warn")
             if queued.status in (QUEUED, "held"):
                 return "waiting in queue", "quiet"
@@ -1285,8 +1324,22 @@ class Services:
                 ("bad" if st == "failed" else "warn")
         done = sum(1 for st in steps.values() if st.get("status") == "passed")
         if steps and done == len(steps):
-            return ("delivered" if job.startswith(("delivery", "reencode")) else "intake done"), "good"
-        return f"{done} of {len(steps)} steps", "quiet"
+            return ("delivered" if job.startswith(("delivery", "reencode")) else "downloaded and prepared"), "good"
+        return self._stage_progress(episode, steps, stage_of) or f"{done} of {len(steps)} steps", "quiet"
+
+    def _stage_progress(self, episode, steps: dict, stage_of: dict) -> str:
+        """"Picture: step 2 of 3" for the stage the current job is in ("" when it cannot tell)."""
+        from fstk.ui.step_help import STAGE_OF_GROUP
+        from fstk.workspace.overview import GROUPS
+
+        for group, ids in GROUPS:
+            mine = [sid for sid in steps if sid in ids]
+            if not mine:
+                continue
+            passed = sum(1 for sid in mine if steps[sid].get("status") == "passed")
+            if passed < len(mine):
+                return f"{STAGE_OF_GROUP[group]}: step {passed + 1} of {len(mine)}"
+        return ""
 
     def job_state(self, episode: str | EpisodeId, job: str) -> dict[str, Any]:
         path = self.workspace(episode).job_dir(job) / "state.json"

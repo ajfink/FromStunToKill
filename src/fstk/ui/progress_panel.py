@@ -66,7 +66,7 @@ class ProgressPanel(QWidget):
 
     COLUMNS: ClassVar[list[str]] = ["Step", "Status", "Progress", "Time", "Actions", "What it is doing"]
     #: starting widths; every column can be dragged wider or narrower, and the widths are remembered
-    WIDTHS: ClassVar[dict[str, int]] = {"Step": 150, "Status": 110, "Progress": 200, "Time": 130, "Actions": 64,
+    WIDTHS: ClassVar[dict[str, int]] = {"Step": 210, "Status": 110, "Progress": 200, "Time": 130, "Actions": 64,
                                         "What it is doing": 360}
     HEADER_TIPS: ClassVar[dict[str, str]] = {
         "Step": "The step. Hover over a step's name to see what it does; right-click for its actions. Drag a "

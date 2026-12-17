@@ -37,6 +37,11 @@ FORMER_NAMES: dict[str, str] = {
     "episode-report": "Episode report", "rf-decode": "Decode RF",
 }
 
+#: reviews by their person-facing name (ids unchanged)
+REVIEW_NAMES: dict[str, str] = {"dvd-alignment": "LaserDisc-to-DVD match", "cadence-review": "Film frames",
+                                "programme-start": "Program start", "retime-audio": "Moved DVD 5.1",
+                                "delivery": "Sync check and approval"}
+
 #: the eight stages a person sees (UI plan): (name, overview.GROUPS group or "Delivered")
 STAGES: list[tuple[str, str]] = [("Download", "Download"), ("Combine", "Stack"), ("Line up", "Align"),
                                  ("Sound", "Audio"), ("Picture", "Video"), ("Encode", "Encode"), ("Check", "QC"),

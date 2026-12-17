@@ -503,7 +503,7 @@ class MainWindow(QMainWindow):
 
         self.overview = OverviewView(self.services.overview_rows)
         self.overview.open_episode.connect(self._open_from_overview)
-        self.tabs.addTab(self.overview, "Overview")
+        self.tabs.addTab(self.overview, "All episodes")
         self.tabs.currentChanged.connect(
             lambda i: self.tabs.widget(i) is self.overview and self.overview.refresh())
         QTimer.singleShot(0, self.sweep_stale_locks)         # before the queue resumes (3 s)
@@ -598,6 +598,12 @@ class MainWindow(QMainWindow):
         head.addWidget(self.main_run)
         head.addWidget(self.notify_bell)
         cl.addLayout(head)
+        from fstk.ui.stagestrip import StageStrip
+
+        self.stage_strip = StageStrip()                   # where this episode is in the whole job (UI plan #12)
+        self.stage_strip.stage_clicked.connect(self.show_stage)
+        self.stage_strip.setVisible(False)
+        cl.addWidget(self.stage_strip)
         cl.addWidget(self.override_flag)
         cl.addWidget(self.banner)
         cl.addWidget(self.tabs, 1)
@@ -760,6 +766,23 @@ class MainWindow(QMainWindow):
                   self.show_log_action, self.logs_button, self.bundle_button, None, self.about_action):
             m.addSeparator() if a is None else m.addAction(a)
 
+    def update_stage_strip(self, episode: str | None) -> None:
+        """Fill the stage strip from the episode's jobs (the Overview's rule); hidden without an episode."""
+        if not episode:
+            self.stage_strip.setVisible(False)
+            return
+        cells: dict = {}
+        with contextlib.suppress(FstkError, OSError, ValueError, KeyError):
+            cells = self.services.stage_cells(episode)
+        self.stage_strip.set_cells(cells)
+        self.stage_strip.setVisible(True)
+
+    def show_stage(self, name: str) -> None:
+        """A click on a stage: the Progress tab, scrolled to that stage's steps."""
+        self.tabs.setCurrentWidget(self.progress_panel)
+        with contextlib.suppress(AttributeError):
+            self.progress_panel.scroll_to_stage(name)
+
     def show_guide(self, which: str) -> None:
         """Help › How it works / Glossary / Keyboard shortcuts (UI plan #10)."""
         from fstk.ui.guide import GuideDialog, glossary_html, how_it_works_html, shortcuts_html
@@ -904,6 +927,7 @@ class MainWindow(QMainWindow):
         clicked, and the Run button says why (UI plan #2)."""
         self.title.setText("No episode selected")
         self.details.set_rows([])
+        self.stage_strip.setVisible(False)
         if not self.episodes.count():                    # a first start: where to begin, not empty tabs (#1)
             self.tabs.setVisible(False)
             self.welcome.setVisible(True)
@@ -927,7 +951,10 @@ class MainWindow(QMainWindow):
         with contextlib.suppress(FstkError, OSError, ValueError, KeyError):
             status, tn = self.services.episode_status(canonical)
         if canonical == self.run_episode and self.tracker is not None:
-            status, tn = f"running {self.tracker.snapshot().overall:.0%}", "busy"
+            stage = ""
+            with contextlib.suppress(FstkError, OSError, ValueError, KeyError):
+                stage = self.services.current_stage(canonical)
+            status, tn = f"{stage + ' · ' if stage else ''}running {self.tracker.snapshot().overall:.0%}", "busy"
         code = canonical.split(":", 1)[-1]
         item.setText(f"{code}  {title}\n    {status}" if status else f"{code}  {title}")
         item.setToolTip(f"{canonical} — {title}" + (f"\n{status}" if status else ""))
@@ -1116,6 +1143,7 @@ class MainWindow(QMainWindow):
                 title += "   [also on: " + ", ".join(f"{_machine_of(p)} ({p.state})" for p in active) + "]"
         self.welcome.setVisible(False)
         self.tabs.setVisible(True)
+        self.update_stage_strip(episode)
         for a in self._episode_only_actions():          # show_no_episode disabled them; the code below narrows
             a.setEnabled(True)
         for m in self.episode_menu.actions():
@@ -1219,9 +1247,9 @@ class MainWindow(QMainWindow):
         self.tabs.tabBar().setTabTextColor(idx, tone("warn") if n else self.palette().color(self.foregroundRole()))
         self.show_review(self.reviews.currentRow())
 
-    REVIEW_NAMES: ClassVar[dict[str, str]] = {"dvd-alignment": "LaserDisc-to-DVD match", "cadence-review": "Film frames",
-                    "programme-start": "Program start", "retime-audio": "Moved DVD 5.1",
-                    "delivery": "Sync check and approval"}
+    from fstk.ui.step_help import REVIEW_NAMES as _REVIEW_NAMES
+
+    REVIEW_NAMES: ClassVar[dict[str, str]] = _REVIEW_NAMES
 
     @Slot(int)
     def show_review(self, row: int) -> None:
@@ -4352,6 +4380,7 @@ class MainWindow(QMainWindow):
             self.progress_panel.update_final_file()              # the "Finished file" row gets its link
         if kind in ("step-awaiting-review", "step-passed", "step-start") and run_ep and run_ep == self.episode:
             self.refresh_reviews(run_ep)
+            self.update_stage_strip(run_ep)
         name = self._name_of(event.get("step"))
         ep = (self.run_episode or self.episode or "").split(":")[-1]
         if kind == "step-awaiting-review":

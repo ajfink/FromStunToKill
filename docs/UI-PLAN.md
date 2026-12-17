@@ -65,8 +65,8 @@ use a term from the glossary below; then they get the glossary's plain word.
 | A | Wording and small fixes: #2 menus/Run with no episode, #3 step names, #4 Run button words, #5 decision dialog, #6 approval banner (bug), #9 review how-to + sentence-case verdicts, #11 Progress Actions column + restart tooltip + "Work time", #17 Episode submenus | Claude 2026-12-17 | **done** | CP237 |
 | B | Picker: #7 buttons, #8 columns and status words, #21 detail pane | Claude 2026-12-17 | **done** | CP238 |
 | C | First window and Help: #1 welcome panel, #10 Help › How it works / Glossary / Shortcuts / README, #25 missing-tool banner | Claude 2026-12-17 | **done** | CP239 |
-| D | Stages on screen: #12 stage strip, #14 episode list by stage, #18 Overview as "All episodes" home | Claude 2026-12-17 | in progress | |
-| E | #13 Progress grouped by stage, intake and delivery in one table | | not started | |
+| D | Stages on screen: #12 stage strip, #14 episode list by stage, #18 Overview as "All episodes" home | Claude 2026-12-17 | **done** (home view: see log) | CP240 |
+| E | #13 Progress grouped by stage, intake and delivery in one table | Claude 2026-12-17 | in progress | |
 | F | Reviews: #15 A/V check window as numbered steps, #16 Earlier decisions list | | not started | |
 | G | #19 Details → Files and values, #20 Settings regroup and labels, #22 Queue explanation + Machines panel | | not started | |
 | H | #23 plain first sentence in tooltips/messages, #24 films say the title | | not started | |
@@ -145,3 +145,11 @@ Each item's full text is in the walkthrough doc. Short specs for handoff:
   `MainWindow.welcome`), `GuideDialog`, `missing_tools`. Help menu: How it works (F1), Glossary, Keyboard
   shortcuts, Open the README. `MainWindow.open_settings(page=)`; `_check_required_tools` 2.5 s after start. Batch D
   started; the stage strip should reuse `guide.STAGE_LINES` for its tooltips.
+- CP240 batch D done (Claude): `ui/stagestrip.StageStrip` under the episode title (`MainWindow.stage_strip`,
+  `update_stage_strip`, refreshed on step events; click → `show_stage`, which calls
+  `progress_panel.scroll_to_stage(name)` once batch E adds it); `Services.stage_cells`, `current_stage`,
+  `_stage_progress`; episode list says "Line up: step 2 of 3", "Picture · running 42%", "needs you: <review name>",
+  "Download and prepare failed" (`Services.RUN_WORDS`); `step_help.REVIEW_NAMES` shared by window and services.
+  Overview tab renamed "All episodes" with stage-name columns. Not done from #18: "shown when no episode is
+  selected" — the list always selects an episode when it has one, so the tab is the home view; revisit if the
+  owner wants a no-selection state. Batch E started.

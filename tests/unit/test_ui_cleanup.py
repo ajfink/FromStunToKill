@@ -560,3 +560,29 @@ def test_a_first_start_shows_where_to_begin_and_help_explains_the_app(tmp_path, 
     monkeypatch.setattr(guide, "missing_tools", lambda profile: ["Decode-Orc"])
     w._check_required_tools()
     assert "Decode-Orc is not set up" in w.banner.text()
+
+
+def test_the_stage_strip_places_the_episode_in_the_whole_job(qtbot):
+    """UI plan batch D (#12, #14, #18): eight stages, the current one first not done, review stops flagged."""
+    from fstk.ui.overview import COLUMNS
+    from fstk.ui.services import Services
+    from fstk.ui.stagestrip import StageStrip
+    from fstk.workspace.overview import DONE, NEEDS
+
+    strip = StageStrip()
+    qtbot.addWidget(strip)
+    assert [b.text() for b in strip.buttons.values()] == [
+        "Download", "Combine", "Line up ⚑", "Sound ⚑", "Picture", "Encode", "Check ⚑", "Done"]
+    strip.set_cells({"Download": DONE, "Stack": DONE, "Align": NEEDS})
+    assert strip.current() == "Line up" and strip.buttons["Line up"].text() == "● Line up ⚑"
+    assert "waiting for you" in strip.buttons["Line up"].toolTip()
+    clicked = []
+    strip.stage_clicked.connect(clicked.append)
+    strip.buttons["Sound"].click()
+    assert clicked == ["Sound"]
+    # the episode list says the stage and the step within it
+    steps = {"stack-render": {"status": "passed"}, "dvd-probe": {"status": "passed"},
+             "dvd-alignment": {"status": "pending"}, "video-trim": {"status": "pending"}}
+    assert Services._stage_progress(None, "x", steps, {}) == "Line up: step 2 of 3"
+    # the Overview is "All episodes", its columns the stage names
+    assert COLUMNS[3:11] == ["Download", "Combine", "Line up", "Sound", "Picture", "Encode", "Check", "Done"]

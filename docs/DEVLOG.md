@@ -8,9 +8,9 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP239 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP240 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP234 (pushed 2026-12-17 on the
-owner's word); CP235–CP239 are not pushed.
+owner's word); CP235–CP240 are not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-17 by Claude (session 01MFvbB3).
 
@@ -28,10 +28,11 @@ Push only when the owner says so.
 | O8 | Speeding up video-quality option 2 (merge nearby repair spots) | unassigned | open since 2026-11-24 | See project doc OPEN-DECISIONS. |
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
 | O12 | Optional "Upscale with Topaz": a second `… - LD Upscale.mkv` from Topaz Video AI's CLI (project doc `claude/TOPAZ-UPSCALE-SPEC.md`) | owner | **parked** (owner 2026-12-16: "save this for later"); spec drafted; Legion has the perpetual Video AI 7.1.5 (CLI allowed) | When picked up: owner's stills test of candidates A/B (spec §6.1), then decisions T2–T7, then build. |
-| O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–D, 2026-12-17); E–H unassigned | batches A–C done (CP237–CP239); batch D in progress | Take a batch in `docs/UI-PLAN.md` (name + date in its Who cell), tick its items, log the CP there and here. Rules for every batch are at the top of that file (nothing lost, stored ids unchanged, a test per visible change). |
+| O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–E, 2026-12-17); F–H unassigned | batches A–D done (CP237–CP240); batch E in progress | Take a batch in `docs/UI-PLAN.md` (name + date in its Who cell), tick its items, log the CP there and here. Rules for every batch are at the top of that file (nothing lost, stored ids unchanged, a test per visible change). |
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP240 UI plan batch D: stage strip under the episode title, episode list by stage, "All episodes" tab
 - CP239 UI plan batch C: welcome panel on a first start, Help › How it works / Glossary / Keyboard shortcuts / README, missing-tool notice
 - CP238 UI plan batch B: the episode picker speaks plainly (one main button, plain columns, facts first)
 - CP237 UI plan batch A: plain step and review names, Run button words, no-episode state, grouped Episode menu, decision dialog, review checklist
@@ -4927,3 +4928,23 @@ Walkthrough items #1, #10, #25 (`docs/UI-PLAN.md`).
   *Check setup* button (an app notice, kept until it is replaced).
 - Test `test_ui_cleanup::test_a_first_start_shows_where_to_begin_and_help_explains_the_app`. Full suite: 1338
   passed, 1 skipped.
+
+
+## CP240 — UI plan batch D: stages on screen (2026-12-17)
+
+Walkthrough items #12, #14, #18 (`docs/UI-PLAN.md`).
+
+- **Stage strip (#12)** `ui/stagestrip.StageStrip` under the episode title: Download › Combine › Line up ⚑ › Sound
+  ⚑ › Picture › Encode › Check ⚑ › Done, each marked ✓ done, ▶ running, ● waiting for you, ✗ stopped, ◐ partly; the
+  first stage not done in bold; ⚑ = may stop for a review (tooltip says when); tooltips from `guide.STAGE_LINES`.
+  Filled from `Services.stage_cells` (the Overview's own rule: each step's newest result over every job), refreshed
+  on step events of the shown episode. A click opens the Progress tab (`MainWindow.show_stage`).
+- **Episode list (#14)** `Services.episode_status`: "Line up: step 2 of 3" (`_stage_progress`), "Picture · running
+  42%" (`current_stage`), "needs you: Sync check and approval" (`step_help.REVIEW_NAMES`, now shared with the
+  window), "Download and prepare failed" / "… stopped" (`RUN_WORDS`), "downloaded and prepared".
+- **All episodes (#18)**: the Overview tab is "All episodes", its stage columns carry the stage names, "Computer"
+  for "Machine"; its heading says double-click opens an episode. A separate no-selection home view is not built:
+  the list always selects an episode when it has one.
+- Progress "Step" column 210 px by default (longer names).
+- Tests: `test_ui_cleanup::test_the_stage_strip_places_the_episode_in_the_whole_job`; queue wording in `test_ui`.
+  Full suite: 1339 passed, 1 skipped.

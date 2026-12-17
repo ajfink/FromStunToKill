@@ -51,9 +51,9 @@ def test_each_row_explains_its_step_and_the_columns_can_be_resized_and_remembere
 
     got = []
     panel.columns_resized.connect(got.append)
-    panel.table.setColumnWidth(0, 210)                   # as if the person dragged the edge
+    panel.table.setColumnWidth(0, 260)                   # as if the person dragged the edge
     qtbot.waitUntil(lambda: bool(got), timeout=3000)
-    assert got[-1]["Step"] == 210 and "What it is doing" not in got[-1]   # the last column fills the rest
+    assert got[-1]["Step"] == 260 and "What it is doing" not in got[-1]   # the last column fills the rest
 
     again = ProgressPanel()
     qtbot.addWidget(again)

@@ -19,10 +19,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from fstk.ui.step_help import STAGE_OF_GROUP
 from fstk.workspace.machines import short_name
 from fstk.workspace.overview import DONE, FAILED, GROUP_NAMES, NEEDS, PARTLY, RUNNING
 
-COLUMNS = ["Episode", "Title", "Machine", *GROUP_NAMES, "Waiting for you"]
+#: the stage columns carry the person-facing stage names (UI plan #18); the data stays keyed by group
+COLUMNS = ["Episode", "Title", "Computer", *(STAGE_OF_GROUP[g] for g in GROUP_NAMES), "Waiting for you"]
 FIRST_GROUP = 3
 MARK = {DONE: "✓", RUNNING: "▶ running", NEEDS: "● needs you", FAILED: "✗ stopped", PARTLY: "◐ partly"}
 TONE = {DONE: "#2e7d32", RUNNING: "#1565c0", NEEDS: "#6a1b9a", FAILED: "#c62828", PARTLY: "#ef6c00"}
@@ -36,7 +38,8 @@ class OverviewView(QWidget):
         self.loader = loader
         self.rows: list = []
         lay = QVBoxLayout(self)
-        head = QLabel("<b>Overview</b> — every episode on every machine, by stage")
+        head = QLabel("<b>All episodes</b> — every episode on every computer, by stage. Double-click one of this "
+                      "computer's episodes to open it.")
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(COLUMNS)
         self.tree.setRootIsDecorated(False)

@@ -145,13 +145,13 @@ def test_episode_status_follows_the_queue(services):
     assert services.episode_status("S01E20") == ("waiting in queue", "quiet")
     item.status, item.job, item.progress, item.step = RUNNING, "q1", 0.42, "download: x"
     store.save()
-    assert services.episode_status("S01E20") == ("running intake 42%", "busy")
+    assert services.episode_status("S01E20") == ("Download and prepare · running 42%", "busy")
     item.status, item.step = FAILED, ""
     store.save()
-    assert services.episode_status("S01E20") == ("intake failed", "bad")
+    assert services.episode_status("S01E20") == ("Download and prepare failed", "bad")
     item.status = STOPPED
     store.save()
-    assert services.episode_status("S01E20") == ("intake stopped", "warn")
+    assert services.episode_status("S01E20") == ("Download and prepare stopped", "warn")
     item.status = QUEUED
     store.save()
     assert services.episode_status("S01E20") == ("waiting in queue", "quiet")
@@ -196,7 +196,7 @@ def test_the_progress_tab_follows_a_queue_run_live(services, qtbot):
     assert w.progress_panel.bars["a"].value() == 420
     assert not w.pause_button.isHidden() and not w.progress_panel.allow_restart   # Pause/Cancel drive the queue run
     assert "running in the queue (intake)" in w.progress_panel.detail.text()
-    assert "running intake 42%" in w.episodes.item(0).text()
+    assert "Download and prepare · running 42%" in w.episodes.item(0).text()
 
     tracker.on_event({"kind": "progress", "step": "a", "fraction": 0.75, "message": "downloading"})
     w._queue_changed(item.id)                                  # every later event refreshes the same view

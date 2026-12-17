@@ -66,9 +66,9 @@ use a term from the glossary below; then they get the glossary's plain word.
 | B | Picker: #7 buttons, #8 columns and status words, #21 detail pane | Claude 2026-12-17 | **done** | CP238 |
 | C | First window and Help: #1 welcome panel, #10 Help › How it works / Glossary / Shortcuts / README, #25 missing-tool banner | Claude 2026-12-17 | **done** | CP239 |
 | D | Stages on screen: #12 stage strip, #14 episode list by stage, #18 Overview as "All episodes" home | Claude 2026-12-17 | **done** (home view: see log) | CP240 |
-| E | #13 Progress grouped by stage, intake and delivery in one table | Claude 2026-12-17 | in progress | |
-| F | Reviews: #15 A/V check window as numbered steps, #16 Earlier decisions list | | not started | |
-| G | #19 Details → Files and values, #20 Settings regroup and labels, #22 Queue explanation + Machines panel | | not started | |
+| E | #13 Progress grouped by stage, intake and delivery in one table | Claude 2026-12-17 | **done** | CP241 |
+| F | Reviews: #15 A/V check window as numbered steps, #16 Earlier decisions list | Claude 2026-12-17 | **done** | CP241 |
+| G | #19 Details → Files and values, #20 Settings regroup and labels, #22 Queue explanation + Machines panel | Claude 2026-12-17 | in progress | |
 | H | #23 plain first sentence in tooltips/messages, #24 films say the title | | not started | |
 
 ## Item specs
@@ -153,3 +153,15 @@ Each item's full text is in the walkthrough doc. Short specs for handoff:
   Overview tab renamed "All episodes" with stage-name columns. Not done from #18: "shown when no episode is
   selected" — the list always selects an episode when it has one, so the tab is the home view; revisit if the
   owner wants a no-selection state. Batch E started.
+- CP241 batch E done (Claude): Progress rows under stage rows (`progress_panel.stage_layout`, `_add_stage_row`,
+  `toggle_stage`, `scroll_to_stage`, `row_of`; a stage the plan comes back to is "(continued)"); done stages fold
+  once by themselves, a click opens them; a finished-file run shows the earlier Download-and-prepare run's stages
+  as lines on top (`Services.earlier_stage_rows`, `ProgressPanel.earlier_source`). Rows are no longer step
+  indexes: tests use `panel.row_of(step id)`. The intake run's own steps are still reached with Run ▾ (the lines on
+  top summarize them).
+- CP241 also batch F done (Claude): the delivery review window is "Sync check and approval" with numbered parts
+  (1. Check sync, required, with `sync_count` "4 of 6 chunks marked in sync"; tabs "1. Playback", "2. Worst
+  moments (optional)", "3. Video-shot scenes (optional)", "Frame fixes (optional)"; "4. Decide:" with `endings`
+  saying what each button does; Approve's tooltip says why it is not available). After a Reject the banner says
+  nothing runs by itself and how to continue. Reviews tab: "Earlier decisions" (`review_history`,
+  `Services.decision_history`, `_open_decision`) replaces the "Also: …" links. Batch G started.

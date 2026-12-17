@@ -40,11 +40,12 @@ def test_each_row_explains_its_step_and_the_columns_can_be_resized_and_remembere
     qtbot.addWidget(panel)
     panel.set_tracker(ProgressTracker(PLAN))
     assert "Every step of the plan" not in panel.table.toolTip()   # cells carry their own tips now
-    name = panel.table.item(1, 0)
+    ids = list(panel.tracker.steps)
+    name = panel.table.item(panel.row_of(ids[1]), 0)
     assert name.text() == "Find the film frames" and "film cadence" in name.toolTip().lower()
-    assert "Render weighted stack" in panel.table.item(0, 0).toolTip()
-    assert panel.bars["video-quality"].toolTip() == panel.table.item(2, 0).toolTip()
-    assert panel.table.item(0, 1).toolTip() == STATUS_HELP["pending"]
+    assert "Render weighted stack" in panel.table.item(panel.row_of(ids[0]), 0).toolTip()
+    assert panel.bars["video-quality"].toolTip() == panel.table.item(panel.row_of("video-quality"), 0).toolTip()
+    assert panel.table.item(panel.row_of(ids[0]), 1).toolTip() == STATUS_HELP["pending"]
     head = panel.table.horizontalHeader()
     assert all(head.sectionResizeMode(c) == QHeaderView.ResizeMode.Interactive for c in range(len(panel.COLUMNS)))
     assert "Drag" in panel.table.horizontalHeaderItem(0).toolTip()

@@ -509,7 +509,7 @@ class DeliveryReview(QDialog):
     def __init__(self, services, episode: str, *, actor: str, parent=None):
         super().__init__(parent)
         self.services, self.episode, self.actor = services, episode, actor
-        self.setWindowTitle(f"A/V check and delivery — {episode}")
+        self.setWindowTitle(f"Sync check and approval — {episode}")
         self.resize(1240, 800)
         self.reports = QComboBox()
         self.reports.currentIndexChanged.connect(self.load_report)
@@ -571,7 +571,9 @@ class DeliveryReview(QDialog):
             "approve_button": "Accept this delivery. Needs every chunk marked in sync; your name is recorded.",
             "rerun_button": "Re-run the audio with a correction measured from the chunks you marked early or late "
                             "(audio only; the video is not re-encoded).",
-            "reject_button": "Reject this delivery and say why.",
+            "reject_button": "Record that this delivery is not usable, with your reason. Nothing runs by itself: fix "
+                             "what was wrong, then run the step again (Restart from here) or press Make the "
+                             "finished file.",
         })
         self.approve_button.clicked.connect(lambda: self.decide("APPROVED"))
         self.rerun_button.clicked.connect(self.rerun)
@@ -592,7 +594,11 @@ class DeliveryReview(QDialog):
         ll = QVBoxLayout(left)
         ll.setContentsMargins(0, 0, 0, 0)
         ll.addWidget(self.headline)
-        ll.addWidget(QLabel("<b>Watch each chunk, then say whether picture and sound are in step:</b>"))
+        ll.addWidget(QLabel("<b>1. Check sync</b> (required): watch each chunk, then say whether picture and sound "
+                            "are in step."))
+        self.sync_count = QLabel("")                     # "4 of 6 chunks marked in sync" (UI plan #15)
+        self.sync_count.setObjectName("sync_count")
+        ll.addWidget(self.sync_count)
         ll.addWidget(self.timeline)
         ll.addLayout(self.chunk_row)
         ll.addWidget(self.now_label)
@@ -615,16 +621,17 @@ class DeliveryReview(QDialog):
         quality = QWidget()
         ql = QVBoxLayout(quality)
         ql.setContentsMargins(0, 0, 0, 0)
-        ql.addWidget(QLabel("The worst moments the quality check found:"))
+        ql.addWidget(QLabel("<b>2. Worst moments</b> (optional): the frames the quality check found worst. To fix "
+                            "one, use the Frame fixes tab."))
         ql.addWidget(scroll, 4)
         self.quality_toggle = DetailsToggle(self.quality_text, "the quality measurements")
         ql.addWidget(self.quality_toggle)
         ql.addWidget(self.quality_text, 2)
         self.tabs = QTabWidget()
-        self.tabs.addTab(self.media, "Playback")
-        self.tabs.addTab(quality, "Worst moments")
-        self.tabs.addTab(self._stretch_tab(), "Video-origin stretches")
-        self.tabs.addTab(self._fix_tab(), "Frame fixes")
+        self.tabs.addTab(self.media, "1. Playback")
+        self.tabs.addTab(quality, "2. Worst moments (optional)")
+        self.tabs.addTab(self._stretch_tab(), "3. Video-shot scenes (optional)")
+        self.tabs.addTab(self._fix_tab(), "Frame fixes (optional)")
         self._fill_quality()
         self._fill_fixes()
         self._fill_stretches()
@@ -639,16 +646,24 @@ class DeliveryReview(QDialog):
         top.addWidget(QLabel("QC report:"))
         top.addWidget(self.reports, 1)
         bottom = QHBoxLayout()
+        bottom.addWidget(QLabel("<b>4. Decide:</b>"))
         bottom.addWidget(self.approve_button)
         bottom.addWidget(self.rerun_button)
         bottom.addWidget(self.reject_button)
         bottom.addStretch(1)
         bottom.addWidget(close)
+        self.endings = QLabel("<b>Approve delivery</b>: every chunk in sync; the episode is finished. · "
+                              "<b>Rerun with corrections</b>: the sound is shifted by what you marked early or late "
+                              "and the file is made again (the picture is not encoded again). · <b>Reject</b>: "
+                              "record that it is not usable and why; nothing runs by itself.")
+        self.endings.setWordWrap(True)
+        self.endings.setStyleSheet("color: gray;")
         lay = QVBoxLayout(self)
         lay.addLayout(top)
         lay.addWidget(self.summary)
         lay.addWidget(split, 1)
         lay.addLayout(bottom)
+        lay.addWidget(self.endings)
         self.result: dict = {}
         self.pending = None
         self.blockers: list[str] = []
@@ -1098,8 +1113,15 @@ class DeliveryReview(QDialog):
         n = len(self._chunks())
         marks = [v["verdict"] for v in self.verdicts()]
         pending = self.pending is not None
-        self.approve_button.setEnabled(pending and not self.blockers and n > 0 and len(marks) == n
-                                       and all(v == "ok" for v in marks))
+        ok = sum(1 for v in marks if v == "ok")
+        self.sync_count.setText(f"{ok} of {n} chunks marked in sync" + (
+            f" · {len(marks) - ok} marked out of step" if len(marks) > ok else ""))
+        can = pending and not self.blockers and n > 0 and len(marks) == n and all(v == "ok" for v in marks)
+        self.approve_button.setEnabled(can)
+        self.approve_button.setToolTip(
+            "Accept this delivery; your name is recorded." if can else
+            "Not yet: " + ("; ".join(self.blockers) if self.blockers else
+                           f"mark every chunk in sync first ({ok} of {n} done)."))
         self.rerun_button.setEnabled(pending and any(v in ("early", "late") for v in marks))
         self.reject_button.setEnabled(pending)
 

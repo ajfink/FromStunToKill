@@ -1157,6 +1157,67 @@ class Services:
         m = self.workspace(episode).store.load()
         return m.is_set("stack.reference") or bool(m.artifact("stack_master"))
 
+    def decision_history(self, episode: str | EpisodeId) -> list[dict]:
+        """Every review decision recorded for the episode, newest first: {"review", "decision", "actor", "utc",
+        "note", "path"} (UI plan #16)."""
+        out = []
+        folder = Path(self.workspace(episode).approvals.directory)
+        for p in folder.glob("*.json") if folder.is_dir() else ():
+            with contextlib.suppress(OSError, ValueError):
+                doc = json.loads(p.read_text(encoding="utf-8"))
+                if isinstance(doc, dict) and doc.get("review") and doc.get("decision"):
+                    out.append({"review": str(doc["review"]), "decision": str(doc["decision"]),
+                                "actor": str(doc.get("actor") or ""), "utc": str(doc.get("utc") or ""),
+                                "note": str(doc.get("note") or ""), "path": str(p),
+                                "origin": str(doc.get("origin") or "")})
+        return sorted(out, key=lambda d: d["utc"], reverse=True)
+
+    def earlier_stage_rows(self, plan: dict | None) -> list[str]:
+        """For a finished-file run: one line per stage that an earlier Download-and-prepare run did ("Download   ·
+        ✓ done · 1h 10m (Download and prepare, 16 Dec)"), so the Progress tab shows the whole job in one table
+        (UI plan #13). [] for other runs or when nothing earlier is found."""
+        from datetime import UTC, datetime
+
+        from fstk.ui.step_help import STAGE_OF_GROUP
+        from fstk.workflow.progress import format_duration
+        from fstk.workspace.overview import GROUPS
+
+        if not plan or not str(plan.get("job", "")).startswith(("delivery", "reencode")) or not plan.get("episode"):
+            return []
+        episode = plan["episode"]
+        mine = {st["id"] for st in plan.get("steps") or []}
+        intakes = []
+        with contextlib.suppress(OSError, ValueError, FstkError):
+            for job in self.jobs(episode):
+                if job.startswith("intake"):
+                    with contextlib.suppress(OSError, ValueError):
+                        intakes.append((job, self.job_state(episode, job)))
+        if not intakes:
+            return []
+        job, state = max(intakes, key=lambda js: js[0].rsplit("-", 1)[-1])
+        steps = state.get("steps") or {}
+        when = ""
+        with contextlib.suppress(ValueError):
+            when = (datetime.strptime(job.rsplit("-", 1)[-1], "%Y%m%dt%H%M%S").replace(tzinfo=UTC).astimezone()
+                    .strftime("%d %b"))
+        out = []
+        for group, ids in GROUPS:
+            here = [sid for sid in steps if sid in ids and sid not in mine]
+            if not here:
+                continue
+            done = all(steps[sid].get("status") == "passed" for sid in here)
+            took = 0.0
+            for sid in here:
+                with contextlib.suppress(ValueError, TypeError, KeyError):
+                    a = datetime.fromisoformat(str(steps[sid]["started_utc"]).replace("Z", "+00:00"))
+                    b = datetime.fromisoformat(str(steps[sid]["finished_utc"]).replace("Z", "+00:00"))
+                    took += max(0.0, (b - a).total_seconds())
+            state_words = ("✓ done" + (f" · {format_duration(took)}" if took else "")) if done else \
+                f"{sum(1 for sid in here if steps[sid].get('status') == 'passed')} of {len(here)} done"
+            out.append(f"{STAGE_OF_GROUP[group]}   ·   {state_words} (Download and prepare"
+                       + (f", {when})" if when else ")"))
+        return out
+
     def runs(self, episode: str | EpisodeId) -> list[tuple[str, str]]:
         """The episode's jobs, newest first, as (job id, label) for the run picker:
         "Delivery · 24 Nov 21:37 · 10 of 15 done"."""

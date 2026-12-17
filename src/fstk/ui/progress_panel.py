@@ -14,6 +14,7 @@ from typing import ClassVar
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QHBoxLayout,
     QHeaderView,
@@ -31,7 +32,8 @@ from PySide6.QtWidgets import (
 )
 
 from fstk.ui.colours import quiet_css, status_colour
-from fstk.ui.step_help import STATUS_HELP, step_name, step_tooltip
+from fstk.ui.guide import STAGE_LINES
+from fstk.ui.step_help import STAGE_OF_GROUP, STATUS_HELP, step_name, step_tooltip
 from fstk.workflow.progress import (
     STATUS_WORDS,
     ProgressTracker,
@@ -119,6 +121,12 @@ class ProgressPanel(QWidget):
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._menu_at)
         self.table.cellDoubleClicked.connect(lambda row, _col: self.show_message(row))
+        self.table.cellClicked.connect(lambda row, _col: self.toggle_stage(row))
+        self._step_row: dict[str, int] = {}               # step id → table row (stage rows sit between, #13)
+        self._row_step: dict[int, str] = {}
+        self._stage_rows: dict[int, tuple[str, list[str]]] = {}   # row → (stage name, its step ids)
+        self._folded: set[int] = set()
+        self._auto_folded: set[int] = set()
         head = self.table.horizontalHeader()
         # every column is the person's to size: drag an edge (the last one fills what is left over)
         head.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
@@ -147,6 +155,8 @@ class ProgressPanel(QWidget):
         self.more_copies_possible = False            # the item has copies the episode does not use (set by the window)
         #: the episode's final output file (set by the window); the "Finished file" row after a delivery's steps
         self.final_file_source: Callable[[], Path | None] | None = None
+        #: plan → lines for the stages an earlier run did (the window sets it; UI plan #13)
+        self.earlier_source: Callable[[dict], list[str]] | None = None
         self.final_path: Path | None = None
         self.final_exists = False
         self.final_row: int | None = None
@@ -229,6 +239,9 @@ class ProgressPanel(QWidget):
         self.restart_buttons.clear()
         self.delete_buttons.clear()
         self.table.setRowCount(0)
+        self.table.clearSpans()
+        self._step_row, self._row_step, self._stage_rows = {}, {}, {}
+        self._folded, self._auto_folded = set(), set()
         self.final_row, self.final_link = None, None
         if tracker is None:
             self.headline.setText("No run yet")
@@ -236,11 +249,32 @@ class ProgressPanel(QWidget):
             self.overall_label.setText("")
             self.detail.setText("")
             return
-        self.table.setRowCount(len(tracker.steps))
+        earlier: list[str] = []
+        if self.earlier_source is not None:
+            try:
+                earlier = list(self.earlier_source(getattr(tracker, "plan", None)) or [])
+            except Exception:                                # a summary of the past, never a reason not to show
+                earlier = []
+        layout = [("earlier", line) for line in earlier] + stage_layout(
+            list(tracker.steps.values()), seen={line.split("   ·")[0] for line in earlier})
+        self.table.setRowCount(len(layout))
         import fstk.stages  # noqa: F401 - registers every stage, for the titles
         from fstk.stages.base import REGISTRY
 
-        for row, step in enumerate(tracker.steps.values()):
+        for row, entry in enumerate(layout):
+            if entry[0] == "stage":
+                self._add_stage_row(row, entry[1], entry[2])
+                continue
+            if entry[0] == "earlier":
+                item = QTableWidgetItem("▸ " + entry[1])
+                item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+                item.setForeground(status_colour("passed") if "✓" in entry[1] else item.foreground())
+                item.setToolTip("Done by the Download and prepare run; pick it in Run ▾ to see its steps.")
+                self.table.setItem(row, 0, item)
+                self.table.setSpan(row, 0, 1, len(self.COLUMNS))
+                continue
+            step = entry[1]
+            self._step_row[step.id], self._row_step[row] = row, step.id
             stage = REGISTRY.get(step.stage)
             tip = step_tooltip(step.stage, stage.title if stage else step.id)
             name = QTableWidgetItem(self.step_label(step))
@@ -374,9 +408,75 @@ class ProgressPanel(QWidget):
         self.refresh()
 
     def step_at(self, row: int) -> StepProgress | None:
-        if self.tracker is None or not (0 <= row < len(self.tracker.steps)):
+        if self.tracker is None or row not in self._row_step:
             return None
-        return list(self.tracker.steps.values())[row]
+        return self.tracker.steps.get(self._row_step[row])
+
+    def row_of(self, step_id: str) -> int | None:
+        """The table row of a step (stage rows sit between the steps)."""
+        return self._step_row.get(step_id)
+
+    # ------------------------------------------------------------------ stage rows (UI plan #13)
+    def _add_stage_row(self, row: int, name: str, step_ids: list[str]) -> None:
+        item = QTableWidgetItem(name)
+        f = item.font()
+        f.setBold(True)
+        item.setFont(f)
+        item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+        item.setToolTip(f"<qt><b>{name}</b><br>{STAGE_LINES.get(name.split(' (')[0], '')}<br><br>Click to show or "
+                        "hide its steps.</qt>")
+        self.table.setItem(row, 0, item)
+        self.table.setSpan(row, 0, 1, len(self.COLUMNS))
+        self._stage_rows[row] = (name, step_ids)
+
+    def toggle_stage(self, row: int, fold: bool | None = None) -> None:
+        """Show or hide a stage's steps (a click on its row)."""
+        if row not in self._stage_rows:
+            return
+        fold = (row not in self._folded) if fold is None else fold
+        (self._folded.add if fold else self._folded.discard)(row)
+        for sid in self._stage_rows[row][1]:
+            r = self._step_row.get(sid)
+            if r is not None:
+                self.table.setRowHidden(r, fold)
+        self._stage_row_text(row)
+
+    def scroll_to_stage(self, name: str) -> None:
+        """Open a stage's steps and scroll to it (a click on the stage strip)."""
+        for row, (stage, _ids) in sorted(self._stage_rows.items()):
+            if stage.split(" (")[0] == name:
+                self.toggle_stage(row, fold=False)
+                self.table.scrollToItem(self.table.item(row, 0), QAbstractItemView.ScrollHint.PositionAtTop)
+                return
+
+    def _stage_row_text(self, row: int) -> None:
+        if self.tracker is None or row not in self._stage_rows:
+            return
+        name, ids = self._stage_rows[row]
+        steps = [self.tracker.steps[sid] for sid in ids if sid in self.tracker.steps]
+        done = sum(1 for st in steps if st.done)
+        took = sum(st.took or 0.0 for st in steps)
+        arrow = "▸" if row in self._folded else "▾"
+        if steps and done == len(steps):
+            state = f"{DONE_MARK}done" + (f" · {format_duration(took)}" if took else "")
+        elif any(st.status == "running" for st in steps):
+            state = "running"
+        else:
+            state = f"{done} of {len(steps)} done" if done else ""
+        item = self.table.item(row, 0)
+        if item is not None:
+            item.setText(f"{arrow} {name}" + (f"   ·   {state}" if state else ""))
+
+    def _refresh_stage_rows(self) -> None:
+        """Update each stage row; a stage that is all done folds once by itself (the person can open it again)."""
+        if self.tracker is None:
+            return
+        for row, (_name, ids) in self._stage_rows.items():
+            steps = [self.tracker.steps[sid] for sid in ids if sid in self.tracker.steps]
+            if steps and all(st.done for st in steps) and row not in self._auto_folded:
+                self._auto_folded.add(row)
+                self.toggle_stage(row, fold=True)
+            self._stage_row_text(row)
 
     def message_of(self, step: StepProgress) -> str:
         return step.message if step.status == "running" else step.detail
@@ -551,8 +651,11 @@ class ProgressPanel(QWidget):
             parts.append(self.tracker.note)
         self.detail.setText("   ·   ".join(parts))
         self.detail.setVisible(bool(parts))
-        for row, step in enumerate(snap.steps):
-            self._row(row, step, snap)
+        for step in snap.steps:
+            row = self._step_row.get(step.id)
+            if row is not None:
+                self._row(row, step, snap)
+        self._refresh_stage_rows()
         self._final_row_refresh(snap)
         return snap
 
@@ -610,3 +713,27 @@ class ProgressPanel(QWidget):
             self.table.item(row, 0).setForeground(status_colour("failed"))
         else:
             self.table.item(row, 0).setData(Qt.ItemDataRole.ForegroundRole, None)
+
+
+def stage_layout(steps: list, seen: set[str] | None = None) -> list[tuple]:
+    """The Progress table's rows: a ("stage", name, [step ids]) row before each run of steps of one stage, then
+    ("step", step) rows, in plan order (UI plan #13). A stage the plan comes back to later (the sound checks after
+    the encode) gets a second row, "Sound (continued)"."""
+    from fstk.workspace.overview import GROUPS
+
+    group_of = {sid: g for g, ids in GROUPS for sid in ids}
+    out: list[tuple] = []
+    seen = set(seen or ())
+    current, ids = None, None
+    for step in steps:
+        group = group_of.get(step.id) or group_of.get(step.stage) or current or "QC"
+        if group != current:
+            name = STAGE_OF_GROUP.get(group, group)
+            label = f"{name} (continued)" if name in seen else name
+            seen.add(name)
+            ids = []
+            out.append(("stage", label, ids))
+            current = group
+        ids.append(step.id)
+        out.append(("step", step))
+    return out

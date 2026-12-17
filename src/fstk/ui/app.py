@@ -406,11 +406,18 @@ class MainWindow(QMainWindow):
         self.review_empty = QLabel("Nothing is waiting for you.")
         self.review_empty.setStyleSheet("font-size: 14px;")
         self.review_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.review_other = QLabel('Also: <a href="efm">Choose the digital sound…</a> · '
-                                   '<a href="delivery">Sync check and approval…</a>')
-        self.review_other.setToolTip("The review windows you can open at any time, waiting or not.")
-        self.review_other.linkActivated.connect(lambda which: self.open_efm_review() if which == "efm"
-                                                else self.open_delivery_review())
+        # what was decided before, by whom and why (UI plan #16; replaces the "Also: …" links, which looked like
+        # tasks). The two review windows stay in Episode › Reviews.
+        self.review_history = QListWidget()
+        self.review_history.setObjectName("review_history")
+        self.review_history.setToolTip("Every decision recorded for this episode, newest first. Double-click one to "
+                                       "read its note in full or open its window again.")
+        self.review_history.itemDoubleClicked.connect(self._open_decision)
+        self.review_other = QWidget()
+        ho = QVBoxLayout(self.review_other)
+        ho.setContentsMargins(0, 0, 0, 0)
+        ho.addWidget(QLabel("<b>Earlier decisions</b>"))
+        ho.addWidget(self.review_history)
         review_buttons = QHBoxLayout()
         review_buttons.addWidget(self.review_details_toggle)
         review_buttons.addStretch(1)
@@ -442,8 +449,8 @@ class MainWindow(QMainWindow):
         review_page = QWidget()
         rl = QVBoxLayout(review_page)
         rl.addWidget(self.review_empty, 1)
-        rl.addWidget(self.review_controls, 1)
-        rl.addWidget(self.review_other)
+        rl.addWidget(self.review_controls, 3)
+        rl.addWidget(self.review_other, 1)
         self.review_page = review_page
 
         self.banner = Banner()
@@ -451,6 +458,7 @@ class MainWindow(QMainWindow):
         self._running_plan: str | None = None
         self.progress_panel = ProgressPanel()
         self.progress_panel.final_file_source = lambda: self.services.final_file(self.episode) if self.episode else None
+        self.progress_panel.earlier_source = getattr(self.services, "earlier_stage_rows", None)
         self.progress_panel.reveal_file.connect(lambda p: self.reveal_file(Path(p)))
         self.progress_panel.space_refresh.connect(self.recheck_space)
         self.progress_panel.pack_save.connect(self.save_opening_pack)
@@ -1230,6 +1238,7 @@ class MainWindow(QMainWindow):
         if not episode:
             return
         keep = self._selected_review() if getattr(self, "_pending", None) else None
+        self._fill_decision_history(episode)
         self._pending = self.services.pending_reviews(episode)
         self.reviews.blockSignals(True)
         self.reviews.clear()
@@ -1420,6 +1429,43 @@ class MainWindow(QMainWindow):
                           "capture.",
         "retime-audio": "Listened at the flagged places: the 5.1 track lines up with the LaserDisc picture.",
     }
+
+    def _fill_decision_history(self, episode: str) -> None:
+        from datetime import datetime
+
+        self.review_history.clear()
+        rows: list[dict] = []
+        with contextlib.suppress(FstkError, OSError, ValueError, AttributeError):
+            rows = self.services.decision_history(episode)
+        for d in rows:
+            when = d["utc"][:16].replace("T", " ")
+            with contextlib.suppress(ValueError):
+                when = datetime.fromisoformat(d["utc"].replace("Z", "+00:00")).astimezone().strftime("%d %b %H:%M")
+            word = {"APPROVED": "approved", "REJECTED": "rejected"}.get(d["decision"], d["decision"].lower())
+            name = self.REVIEW_NAMES.get(d["review"], d["review"])
+            note = d["note"].splitlines()[0] if d["note"] else ""
+            item = QListWidgetItem(f"{when}  {name}: {word} by {d['actor'] or 'unknown'}"
+                                   + (f" — {note[:90]}{'…' if len(note) > 90 else ''}" if note else "")
+                                   + (" (imported from v38)" if d.get("origin") == "v38" else ""))
+            item.setData(Qt.ItemDataRole.UserRole, d)
+            item.setToolTip(d["note"] or "(no note)")
+            self.review_history.addItem(item)
+        if not rows:
+            self.review_history.addItem("No decisions recorded yet.")
+
+    def _open_decision(self, item) -> None:
+        """Double-click an earlier decision: the delivery's or digital sound's window again, else its note."""
+        d = item.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(d, dict):
+            return
+        if d["review"] == "delivery":
+            self.open_delivery_review()
+            return
+        if d["review"].startswith("efm"):
+            self.open_efm_review()
+            return
+        QMessageBox.information(self, self.REVIEW_NAMES.get(d["review"], d["review"]),
+                                f"{d['decision'].title()} by {d['actor']} at {d['utc']}\n\n{d['note']}")
 
     def decision_prompt(self, p, decision: str) -> tuple[str, str, str]:
         """Title, question and starting text of the Approve / Reject note (UI plan #5): the review's name, not its
@@ -1912,7 +1958,9 @@ class MainWindow(QMainWindow):
         if doc.get("decision") == "APPROVED":
             self.continue_after_delivery_decision((doc.get("extra") or {}).get("job"))
         else:
-            self.set_banner("Delivery decision recorded.", "info")
+            self.set_banner("Delivery rejected; your reason is recorded. Nothing runs by itself: fix what was "
+                            "wrong, then use Restart from here on the step to redo, or press Make the finished "
+                            "file.", "info")
 
     def continue_after_delivery_decision(self, job: str | None = None) -> None:
         """The QC window recorded an approval: continue the job whose delivery review it answered — the job the

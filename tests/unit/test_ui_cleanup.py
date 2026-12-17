@@ -116,10 +116,14 @@ def test_progress_panel_names_bars_times_and_row_actions(qtbot, monkeypatch):
     t = ProgressTracker(PLAN)
     t.load_state(STATE)
     panel.set_tracker(t)
-    assert [panel.table.item(r, 0).text() for r in range(3)] == ["Sync LaserDisc stereo", "Move DVD 5.1 and subtitles", "Encode video"]
-    assert "(dvd-retime)" in panel.table.item(1, 0).toolTip()
-    assert [panel.table.item(r, 1).text() for r in range(3)] == ["out of date", "failed", "pending"]
-    assert panel.table.item(1, 3).text() == "2m 20s"
+    rows = [panel.row_of(sid) for sid in ("ld-audio", "retime", "encode")]
+    assert [panel.table.item(r, 0).text() for r in rows] == ["Sync LaserDisc stereo", "Move DVD 5.1 and subtitles",
+                                                            "Encode video"]
+    assert "(dvd-retime)" in panel.table.item(rows[1], 0).toolTip()
+    assert [panel.table.item(r, 1).text() for r in rows] == ["out of date", "failed", "pending"]
+    assert panel.table.item(rows[1], 3).text() == "2m 20s"
+    # the steps sit under their stages (UI plan #13): Sound, then Encode
+    assert panel.table.item(0, 0).text().startswith("▾ Sound") and panel.step_at(0) is None
     assert all(b.isHidden() for b in panel.bars.values())                    # nothing running: no bars
     assert "Move DVD 5.1 and subtitles" in panel.headline.text() and "failed" in panel.headline.text()
     assert panel.pause_button.isHidden() and panel.cancel_button.isHidden()
@@ -130,12 +134,12 @@ def test_progress_panel_names_bars_times_and_row_actions(qtbot, monkeypatch):
     assert not panel.bars["encode"].isHidden() and panel.bars["encode"].value() == 250
     assert not panel.pause_button.isHidden() and "elapsed" in panel.detail.text()
     # right-click menu and double-click
-    menu = panel.row_menu(1)
+    menu = panel.row_menu(rows[1])
     texts = [a.text() for a in menu.actions() if a.text()]
     assert texts[:2] == ["Restart from here…", "Show the full message…"] and "Copy the message" in texts
     shown = []
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: shown.append(a[2]))
-    panel.show_message(1)
+    panel.show_message(rows[1])
     assert "does not line up" in shown[-1]
     panel.set_runs([("j2", "Delivery · 25 Nov"), ("j1", "Delivery · 24 Nov")], "j1")
     assert not panel.runs.isHidden() and panel.runs.currentData() == "j1"
@@ -240,7 +244,8 @@ def test_reviews_empty_state_and_queue_hint(services, qtbot):  # noqa: F811
     qtbot.addWidget(w)
     assert w.tabs.tabText(w.tabs.indexOf(w.review_page)) == "Reviews"
     assert w.review_controls.isHidden() and not w.review_empty.isHidden()
-    assert "Choose the digital sound" in w.review_other.text()
+    # earlier decisions instead of the "Also: …" links (UI plan #16)
+    assert w.review_history.count() >= 1 and not w.review_other.isHidden()
     assert w.queue_panel.table.isHidden() and not w.queue_panel.empty_hint.isHidden()
 
 
@@ -277,7 +282,7 @@ def test_a_delivery_run_ends_with_a_finished_file_row_linking_the_file(qtbot, tm
     t.load_state({"job": DELIVERY["job"], "steps": {"remux": {"status": "pending"}, "qc": {"status": "pending"}}})
     panel.set_tracker(t)
     row = panel.final_row
-    assert row == 2 and panel.table.item(row, 0).text() == "Finished file"
+    assert row == 3 and panel.table.item(row, 0).text() == "Finished file"     # after the Check stage row
     assert panel.table.item(row, 1).text() == "not made yet" and panel.final_link.text() == ""
     assert panel.step_at(row) is None and panel.row_menu(row) is None      # not a step: no step actions
     final.write_bytes(b"x")
@@ -294,7 +299,7 @@ def test_a_delivery_run_ends_with_a_finished_file_row_linking_the_file(qtbot, tm
     assert panel.table.item(row, 1).text() == "✓ ready"
     # a run without a remux (intake) has no such row
     panel.set_tracker(ProgressTracker(PLAN))
-    assert panel.final_row is None and panel.table.rowCount() == 3
+    assert panel.final_row is None and panel.table.rowCount() == 5           # 3 steps, 2 stage rows
 
 
 @pytest.mark.gui
@@ -586,3 +591,61 @@ def test_the_stage_strip_places_the_episode_in_the_whole_job(qtbot):
     assert Services._stage_progress(None, "x", steps, {}) == "Line up: step 2 of 3"
     # the Overview is "All episodes", its columns the stage names
     assert COLUMNS[3:11] == ["Download", "Combine", "Line up", "Sound", "Picture", "Encode", "Check", "Done"]
+
+
+@pytest.mark.gui
+def test_progress_rows_sit_under_their_stages_and_finished_stages_fold(qtbot):
+    """UI plan batch E (#13): stage rows between the steps, done stages folded (a click opens them), the earlier
+    Download-and-prepare run's stages on top, a stage seen again marked "(continued)"."""
+    from types import SimpleNamespace
+
+    from fstk.ui.progress_panel import ProgressPanel, stage_layout
+
+    steps = [SimpleNamespace(id=i, stage=i) for i in ("stack-render", "cadence", "dvd-alignment", "ld-audio",
+                                                       "encode", "audio-quality", "remux", "qc")]
+    lay = [e[1] if e[0] == "stage" else e[1].id for e in stage_layout(steps, seen={"Combine"})]
+    assert lay == ["Combine (continued)", "stack-render", "Line up", "cadence", "dvd-alignment", "Sound", "ld-audio",
+                   "Encode", "encode", "Sound (continued)", "audio-quality", "Check", "remux", "qc"]
+    plan = {"job": "delivery-x", "episode": "DS9:S01E20",
+            "steps": [{"id": "stack-render", "stage": "stack-render", "after": []},
+                      {"id": "encode", "stage": "encode-final", "after": ["stack-render"]}]}
+    t = ProgressTracker(plan)
+    t.load_state({"job": "delivery-x", "steps": {"stack-render": {"status": "passed"},
+                                                 "encode": {"status": "pending"}}})
+    panel = ProgressPanel()
+    qtbot.addWidget(panel)
+    panel.earlier_source = lambda p: ["Combine   ·   ✓ done (Download and prepare, 16 Dec)"]
+    panel.set_tracker(t)
+    assert panel.table.item(0, 0).text().startswith("▸ Combine   ·   ✓ done (Download and prepare")
+    combine = 1
+    assert panel.table.item(combine, 0).text().startswith("▸ Combine (continued)")       # done: folded
+    assert panel.table.isRowHidden(panel.row_of("stack-render"))
+    assert not panel.table.isRowHidden(panel.row_of("encode"))
+    panel.toggle_stage(combine)                                                            # a click opens it
+    assert not panel.table.isRowHidden(panel.row_of("stack-render"))
+    assert panel.table.item(combine, 0).text().startswith("▾ Combine")
+    panel.toggle_stage(combine)
+    panel.scroll_to_stage("Combine")                                                       # the stage strip
+    assert not panel.table.isRowHidden(panel.row_of("stack-render"))
+
+
+@pytest.mark.gui
+def test_earlier_decisions_are_listed_newest_first_with_who_and_why(services, qtbot, monkeypatch):  # noqa: F811
+    """UI plan #16: what was decided before, by whom and why; double-click reads the note or reopens the window."""
+    from fstk.ui.app import MainWindow
+
+    rows = [{"review": "dvd-alignment", "decision": "APPROVED", "actor": "owner", "utc": "2026-12-16T22:41:00Z",
+             "note": "Checked the flagged spots.", "path": "x", "origin": "fstk"},
+            {"review": "delivery", "decision": "REJECTED", "actor": "owner", "utc": "2026-12-15T10:00:00Z",
+             "note": "Sound late in act 3.", "path": "y", "origin": "fstk"}]
+    monkeypatch.setattr(type(services), "decision_history", lambda self, ep: rows)
+    w = MainWindow(services, actor="op")
+    qtbot.addWidget(w)
+    w.refresh_reviews(w.episode)
+    texts = [w.review_history.item(i).text() for i in range(w.review_history.count())]
+    assert "LaserDisc-to-DVD match: approved by owner — Checked the flagged spots." in texts[0]
+    assert "Sync check and approval: rejected by owner" in texts[1]
+    opened = []
+    monkeypatch.setattr(w, "open_delivery_review", lambda: opened.append("delivery"))
+    w._open_decision(w.review_history.item(1))
+    assert opened == ["delivery"]

@@ -362,11 +362,17 @@ def test_delivery_marks_move_on_to_the_next_chunk_and_show_on_the_timeline(tmp_p
     monkeypatch.setattr(dlg, "play_chunk", played.append)
     assert dlg.current == 0 and dlg.details.isHidden() and "Watch and listen" in dlg.headline.text()
     assert [t["tone"] for t in dlg.timeline.ticks] == ["neutral"] * 3 and dlg.timeline.marks   # + the flagged place
+    assert dlg.sync_count.text() == "0 of 3 chunks marked in sync" and "0 of 3 done" in dlg.approve_button.toolTip()
     dlg.mark("ok")
     assert dlg.current == 1 and played == [1]                      # next chunk plays by itself
     dlg.mark("ok")
     dlg.mark("ok")
     assert [t["tone"] for t in dlg.timeline.ticks] == ["good"] * 3 and dlg.approve_button.isEnabled()
+    # numbered steps, the counter and what each ending does (UI plan #15)
+    assert dlg.windowTitle().startswith("Sync check and approval") and dlg.sync_count.text().startswith("3 of 3")
+    assert [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())][:3] == [
+        "1. Playback", "2. Worst moments (optional)", "3. Video-shot scenes (optional)"]
+    assert "nothing runs by itself" in dlg.endings.text()
     dlg.show()
     assert dlg.decide("APPROVED") and not dlg.isVisible()          # approving closes the window
 

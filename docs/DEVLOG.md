@@ -8,9 +8,9 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP240 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP241 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP234 (pushed 2026-12-17 on the
-owner's word); CP235–CP240 are not pushed.
+owner's word); CP235–CP241 are not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-17 by Claude (session 01MFvbB3).
 
@@ -28,10 +28,11 @@ Push only when the owner says so.
 | O8 | Speeding up video-quality option 2 (merge nearby repair spots) | unassigned | open since 2026-11-24 | See project doc OPEN-DECISIONS. |
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
 | O12 | Optional "Upscale with Topaz": a second `… - LD Upscale.mkv` from Topaz Video AI's CLI (project doc `claude/TOPAZ-UPSCALE-SPEC.md`) | owner | **parked** (owner 2026-12-16: "save this for later"); spec drafted; Legion has the perpetual Video AI 7.1.5 (CLI allowed) | When picked up: owner's stills test of candidates A/B (spec §6.1), then decisions T2–T7, then build. |
-| O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–E, 2026-12-17); F–H unassigned | batches A–D done (CP237–CP240); batch E in progress | Take a batch in `docs/UI-PLAN.md` (name + date in its Who cell), tick its items, log the CP there and here. Rules for every batch are at the top of that file (nothing lost, stored ids unchanged, a test per visible change). |
+| O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–G, 2026-12-17); H unassigned | batches A–F done (CP237–CP241); batch G in progress | Take a batch in `docs/UI-PLAN.md` (name + date in its Who cell), tick its items, log the CP there and here. Rules for every batch are at the top of that file (nothing lost, stored ids unchanged, a test per visible change). |
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP241 UI plan batches E–F: Progress steps grouped under the eight stages; the sync check as numbered steps; earlier decisions listed
 - CP240 UI plan batch D: stage strip under the episode title, episode list by stage, "All episodes" tab
 - CP239 UI plan batch C: welcome panel on a first start, Help › How it works / Glossary / Keyboard shortcuts / README, missing-tool notice
 - CP238 UI plan batch B: the episode picker speaks plainly (one main button, plain columns, facts first)
@@ -4948,3 +4949,39 @@ Walkthrough items #12, #14, #18 (`docs/UI-PLAN.md`).
 - Progress "Step" column 210 px by default (longer names).
 - Tests: `test_ui_cleanup::test_the_stage_strip_places_the_episode_in_the_whole_job`; queue wording in `test_ui`.
   Full suite: 1339 passed, 1 skipped.
+
+
+## CP241 — UI plan batches E and F: Progress by stage, the sync check, earlier decisions (2026-12-17)
+
+Walkthrough item #13 (`docs/UI-PLAN.md`). `ui/progress_panel.py`:
+
+- A stage row (bold, spanning the table) before each run of steps of one stage, in plan order
+  (`stage_layout`, groups from `workspace.overview.GROUPS`, names from `step_help.STAGE_OF_GROUP`). A stage the
+  plan returns to later reads "(continued)" (the sound checks after the encode). Its text says ▾/▸, then "✓ done ·
+  32m 18s", "running" or "2 of 5 done".
+- A click on a stage row shows or hides its steps (`toggle_stage`); a stage whose steps are all done folds once
+  by itself, and stays as the person leaves it after that. `scroll_to_stage` opens and scrolls to a stage (the
+  stage strip's click, CP240).
+- A finished-file run starts with one line per stage that the Download-and-prepare run did, from that run's saved
+  state ("Combine · ✓ done · 4m 37s (Download and prepare, 16 Dec)"; `Services.earlier_stage_rows`, set as
+  `ProgressPanel.earlier_source`), so one table runs from download to finished file. The download run's own steps
+  are still in Run ▾.
+- Rows are no longer step indexes: `row_of(step id)` / `step_at(row)` map both ways (stage rows are not steps: no
+  menu, no message). Tests changed to look rows up by step id (`test_ui`, `test_ui_cleanup`, `test_step_help`,
+  `test_copies_app`); new `test_progress_rows_sit_under_their_stages_and_finished_stages_fold`.
+
+Batch F, walkthrough items #15, #16:
+
+- **The delivery review window** (`ui/reviews.DeliveryReview`) is "Sync check and approval — <episode>" and reads
+  as numbered parts: **1. Check sync** (required), with a counter under it (`sync_count`: "4 of 6 chunks marked in
+  sync · 1 marked out of step"); tabs "1. Playback", "2. Worst moments (optional)", "3. Video-shot scenes
+  (optional)", "Frame fixes (optional)"; **4. Decide:** before the three buttons, and a line under them saying what
+  each ending does (`endings`). Approve's tooltip says why it is not available yet ("mark every chunk in sync
+  first (4 of 6 done)" or the blockers). Reject's tooltip and the banner after a rejection say that nothing runs by
+  itself and how to carry on.
+- **Earlier decisions** (`MainWindow.review_history`, `Services.decision_history` over the episode's approval
+  files): every decision, newest first, "16 Dec 22:41  LaserDisc-to-DVD match: approved by owner — Checked the
+  flagged spots."; double-click reopens the sync-check window (delivery) or shows the full note. It replaces the
+  "Also: …" links, which looked like tasks; those windows stay under Episode › Reviews.
+- Tests: `test_review_windows` (counter, tabs, endings), `test_ui_cleanup` (earlier decisions). Full suite: 1341
+  passed, 1 skipped.

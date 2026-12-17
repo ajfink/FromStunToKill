@@ -218,19 +218,19 @@ def test_the_download_step_menu_offers_more_copies(svc, qtbot):
                       {"id": "inventory", "stage": "capture-inventory", "params": {}, "after": ["download"]}]}
     t = ProgressTracker(plan)
     panel.set_tracker(t)
-    act = next(a for a in panel.row_menu(0).actions() if a.text() == "Use more captures…")
+    act = next(a for a in panel.row_menu(panel.row_of("download")).actions() if a.text() == "Use more captures…")
     assert not act.isEnabled()                                 # the window has not said the item has more
     panel.set_more_copies(True)                                # 5 of 6, even while the download runs (2026-12-11)
     t.on_event({"kind": "step-start", "step": "download"})
     panel.refresh()
-    act = next(a for a in panel.row_menu(0).actions() if a.text() == "Use more captures…")
+    act = next(a for a in panel.row_menu(panel.row_of("download")).actions() if a.text() == "Use more captures…")
     assert act.isEnabled()
     t.load_state({"steps": {"download": {"status": "passed"}, "inventory": {"status": "passed"}}})
     panel.refresh()
-    act = next(a for a in panel.row_menu(1).actions() if a.text() == "Use more captures…")
+    act = next(a for a in panel.row_menu(panel.row_of("inventory")).actions() if a.text() == "Use more captures…")
     assert act.isEnabled()
     panel.set_more_copies(False)                               # every copy in use
-    assert not next(a for a in panel.row_menu(1).actions() if a.text() == "Use more captures…").isEnabled()
+    assert not next(a for a in panel.row_menu(panel.row_of("inventory")).actions() if a.text() == "Use more captures…").isEnabled()
     fired = []
     panel.more_copies.connect(lambda: fired.append(1))
     act.trigger()

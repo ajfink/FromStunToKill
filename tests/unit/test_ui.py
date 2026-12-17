@@ -87,10 +87,10 @@ def test_progress_panel_follows_a_run_and_persists(services, tmp_path, qtbot):
     qtbot.addWidget(w)
     assert w.progress_panel.table.rowCount() == 0 and w.progress_panel.runs.isHidden()
     w.start_plan(str(review_plan(tmp_path)))                        # it goes through the queue (ADR 0009)
-    assert w.tracker is not None and w.progress_panel.table.rowCount() == 1   # its steps show at once
+    assert w.tracker is not None and w.progress_panel.table.rowCount() == 2   # its step (and its stage row) show at once
     qtbot.waitUntil(lambda: queue_idle(w), timeout=10000)
     panel = w.progress_panel
-    assert panel.table.item(0, 1).text() == "needs you"
+    assert panel.table.item(1, 1).text() == "needs you"
     assert "waiting for you" in panel.headline.text().lower()
     assert not w.pause_button.isEnabled() and w.pause_button.isHidden()       # Pause/Cancel only while running
     assert "waiting for you" in w.banner.text().lower() and not w.banner.isHidden()
@@ -98,7 +98,7 @@ def test_progress_panel_follows_a_run_and_persists(services, tmp_path, qtbot):
     w2 = MainWindow(services, actor="op")
     qtbot.addWidget(w2)
     assert "waiting for you" in w2.progress_panel.headline.text().lower()
-    assert w2.progress_panel.table.rowCount() == 1
+    assert w2.progress_panel.table.rowCount() == 2
     assert "needs you" in w2.episodes.item(0).text()                         # the episode list says so too
 
 
@@ -132,7 +132,7 @@ def test_dead_runs_show_interrupted_not_running(services, tmp_path, qtbot):
     state_path.write_text(json.dumps(state))
     w = MainWindow(services, actor="op")
     qtbot.addWidget(w)
-    assert w.progress_panel.table.item(0, 1).text() == "interrupted"
+    assert w.progress_panel.table.item(1, 1).text() == "interrupted"
     assert "interrupted" in w.progress_panel.headline.text()
 
 
@@ -192,7 +192,7 @@ def test_the_progress_tab_follows_a_queue_run_live(services, qtbot):
     w._queue_changed(item.id)                                  # the queue started this item
 
     assert w.progress_panel.tracker is tracker and w.tracker is tracker
-    assert w.progress_panel.table.item(0, 1).text() == "running"
+    assert w.progress_panel.table.item(1, 1).text() == "running"
     assert w.progress_panel.bars["a"].value() == 420
     assert not w.pause_button.isHidden() and not w.progress_panel.allow_restart   # Pause/Cancel drive the queue run
     assert "running in the queue (intake)" in w.progress_panel.detail.text()
@@ -249,7 +249,7 @@ def test_refresh_icon_appears_for_space_blocked_steps_and_applies_to_all(service
     t.on_event({"kind": "step-unblocked", "step": "b"})
     p.refresh()
     assert p.refresh_buttons["a"].isHidden() and p.refresh_buttons["b"].isHidden()
-    assert p.table.item(0, 1).text() == "pending"                 # not run yet
+    assert p.table.item(p.row_of("a"), 1).text() == "pending"                 # not run yet
 
 
 def test_a_job_running_in_another_process_is_reported_not_edited(services, tmp_path):

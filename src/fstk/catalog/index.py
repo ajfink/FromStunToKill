@@ -33,12 +33,13 @@ from .archive import CATALOG_SCHEMA, load_catalog, parse_episode_request, resolv
 PICKER_SERIES = ("DS9", "VOY", "TNG")
 PROCESSABLE_SERIES = ("DS9", "VOY")
 #: Why a two-part story is not startable on its own; it is startable as a linked pair ("Special extended episode").
-PAIR_ONLY_REASON = ("Emissary requires its dedicated two-part workflow and cannot use generic episode intake: tick "
-                    "“Special extended episode” and select Part I and Part II together.")
+PAIR_ONLY_REASON = ("Emissary is one story in two parts (a two-part episode) and is added as a pair: tick "
+                    "“Two-part episode” and select "
+                    "Part I and Part II together.")
 #: Shown in the picker's details for each part of a story the DVD carries as one feature.
-PAIR_NOTE = ("Special extended episode: {title} is one story in two parts (S01E01 + S01E02), and the DVD has it as "
-             "one feature. Tick “Special extended episode” and select both parts; they become a linked pair: one DVD "
-             "choice for both, run one after the other, Part II lined up on the DVD where Part I ends.")
+PAIR_NOTE = ("Two-part episode: {title} is one story in two parts (S01E01 + S01E02), and the DVD has it as one "
+             "feature. Tick “Two-part episode” and select both parts; they are added as a linked pair: one DVD choice "
+             "for both, run one after the other, Part II lined up on the DVD where Part I ends, joined into one file.")
 _CAPTURE_SUFFIX = re.compile(r"-(?:L|M|P)\d+$", re.IGNORECASE)
 
 LOCAL_STATES = ("workspace", "removed", "downloaded", "partial", "remote", "lookup-only")

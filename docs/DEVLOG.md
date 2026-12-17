@@ -8,9 +8,9 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP237 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP238 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP234 (pushed 2026-12-17 on the
-owner's word); CP235–CP237 are not pushed.
+owner's word); CP235–CP238 are not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-17 by Claude (session 01MFvbB3).
 
@@ -28,10 +28,11 @@ Push only when the owner says so.
 | O8 | Speeding up video-quality option 2 (merge nearby repair spots) | unassigned | open since 2026-11-24 | See project doc OPEN-DECISIONS. |
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
 | O12 | Optional "Upscale with Topaz": a second `… - LD Upscale.mkv` from Topaz Video AI's CLI (project doc `claude/TOPAZ-UPSCALE-SPEC.md`) | owner | **parked** (owner 2026-12-16: "save this for later"); spec drafted; Legion has the perpetual Video AI 7.1.5 (CLI allowed) | When picked up: owner's stills test of candidates A/B (spec §6.1), then decisions T2–T7, then build. |
-| O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–B, 2026-12-17); C–H unassigned | batch A done (CP237); batch B in progress | Take a batch in `docs/UI-PLAN.md` (name + date in its Who cell), tick its items, log the CP there and here. Rules for every batch are at the top of that file (nothing lost, stored ids unchanged, a test per visible change). |
+| O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–C, 2026-12-17); D–H unassigned | batches A–B done (CP237–CP238); batch C in progress | Take a batch in `docs/UI-PLAN.md` (name + date in its Who cell), tick its items, log the CP there and here. Rules for every batch are at the top of that file (nothing lost, stored ids unchanged, a test per visible change). |
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP238 UI plan batch B: the episode picker speaks plainly (one main button, plain columns, facts first)
 - CP237 UI plan batch A: plain step and review names, Run button words, no-episode state, grouped Episode menu, decision dialog, review checklist
 - CP236 run time line names what has no timing; "captures" instead of "copies"; US English everywhere
 - CP235 About: new thank-you text; tests no longer depend on the machine they run on (CI on Linux and macOS)
@@ -4881,3 +4882,27 @@ some of the work to another agent." Plan: `docs/UI-PLAN.md` (Current plan O14). 
 - Tests: `test_ui_cleanup` (no-episode state, menu groups, next-steps order and dialog text, checklist and
   verdict case), wording updated in `test_step_help`, `test_ui`, `test_review_windows`. Full suite: 1336 passed,
   1 skipped (the known `-n 2` flake passed alone).
+
+
+## CP238 — UI plan batch B: the episode picker (2026-12-17)
+
+Walkthrough items #7, #8, #21 (`docs/UI-PLAN.md`). `ui/picker.py`:
+
+- Window "Add an episode". Buttons: **Add and start download** (default; "(2)" with two selected), **Add without
+  downloading** (was Create workspace; tooltip says what it is for), **Go to episode** (was Open workspace), **Use my
+  own captures…** beside the search box (was From local folder…), **Take over from another computer** (was Adopt
+  from other device; shown only with a shared folder), **Change folder…** / **Use the default folder** (were
+  Download to… / Download to default). "Two-part episode (joined into one file)" replaces "Special extended
+  episode" (box, detail text, `catalog.index.PAIR_NOTE` and `PAIR_ONLY_REASON`, the pair error); with the box ticked
+  the add button reads "Add the two parts". "Archive list from 18 Nov 2026 · 241 episodes available".
+- Columns: Captures · Digital sound (was EFM) · Size (GiB) · On this computer (Not downloaded, In your list,
+  Downloaded, Partly downloaded, Removed, Two-part, Lookup only; the stored state in the tooltip) · On other
+  computers (working on it, handing it over, handed over, removed; hidden without a shared folder). Every header
+  has a tooltip.
+- Detail pane: captures (with how many carry digital sound), download size and time, captures to use, the DVD
+  recorded (episodes already in the list only: searching the DVD folder per click would be slow on a share), on
+  this computer, "Good to know" warnings in plain words (`plain_warning`: "Only 4 of the 6 captures include the
+  digital sound; the best of those 4 is used."), other computers; Archive item, address, kind and the stored state
+  under "More details". The shared-folder problem line shows only when a shared folder is set.
+- Tests: `test_picker::test_picker_speaks_plainly`; wording in `test_picker`, `test_linked_pair`,
+  `test_review_windows`. Full suite: 1337 passed, 1 skipped.

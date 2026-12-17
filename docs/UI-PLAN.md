@@ -63,8 +63,8 @@ use a term from the glossary below; then they get the glossary's plain word.
 | Batch | Items (walkthrough #) | Who | State | CP |
 |---|---|---|---|---|
 | A | Wording and small fixes: #2 menus/Run with no episode, #3 step names, #4 Run button words, #5 decision dialog, #6 approval banner (bug), #9 review how-to + sentence-case verdicts, #11 Progress Actions column + restart tooltip + "Work time", #17 Episode submenus | Claude 2026-12-17 | **done** | CP237 |
-| B | Picker: #7 buttons, #8 columns and status words, #21 detail pane | Claude 2026-12-17 | in progress | |
-| C | First window and Help: #1 welcome panel, #10 Help › How it works / Glossary / Shortcuts / README, #25 missing-tool banner | | not started | |
+| B | Picker: #7 buttons, #8 columns and status words, #21 detail pane | Claude 2026-12-17 | **done** | CP238 |
+| C | First window and Help: #1 welcome panel, #10 Help › How it works / Glossary / Shortcuts / README, #25 missing-tool banner | Claude 2026-12-17 | in progress | |
 | D | Stages on screen: #12 stage strip, #14 episode list by stage, #18 Overview as "All episodes" home | | not started | |
 | E | #13 Progress grouped by stage, intake and delivery in one table | | not started | |
 | F | Reviews: #15 A/V check window as numbered steps, #16 Earlier decisions list | | not started | |
@@ -134,3 +134,9 @@ Each item's full text is in the walkthrough doc. Short specs for handoff:
   and approval); decision dialog (`decision_prompt`, `APPROVE_NOTES`); `_next_steps` fixed; "What to look for"
   checklist above the review pictures (`visual.how_to_look_html`), verdicts in sentence case
   (`visual.verdict_words`); Progress "Actions" column, "work time so far". Batch B started.
+- CP238 batch B done (Claude): picker "Add an episode" — `BEGIN_TEXT` "Add and start download" (default button),
+  "Add without downloading", "Go to episode", "Use my own captures…" beside the search, "Take over from another
+  computer" and the "On other computers" column only with a shared folder; columns Digital sound, Size (GiB), On
+  this computer (`STATE_WORDS`, `state_words`), header tooltips (`HEADER_TIPS`); detail pane facts first
+  (`plain_warning`, `_dvd_line` for episodes already in the list), Archive details under "More details";
+  "Two-part episode (joined into one file)" (`PAIR_NOTE`, `PAIR_ONLY_REASON` reworded). Batch C started.

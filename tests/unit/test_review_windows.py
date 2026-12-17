@@ -183,9 +183,9 @@ def test_picker_shows_other_devices_and_adopts_a_handoff(tmp_path, qtbot, monkey
     qtbot.addWidget(dlg)
     dlg.search.setText("voyager S01E01")
     item = next(it for it in _items(dlg.tree) if it.text(0) == "S01E01" and it.data(0, picker_mod.ROLE_ENTRY))
-    assert "PC-A (handed-off)" in item.text(6)
+    assert "PC-A (handing it over)" in item.text(6)
     dlg.tree.setCurrentItem(item)
-    assert dlg.adopt_btn.isEnabled() and "handed to this device" in dlg.detail.toPlainText()
+    assert dlg.adopt_btn.isEnabled() and "handed to this computer" in dlg.detail.toPlainText()
     monkeypatch.setattr(picker_mod.QMessageBox, "information", lambda *a: None)
     dlg.adopt_selection()
     assert str(dlg.chosen) == "VOY:S01E01"

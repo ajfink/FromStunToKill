@@ -37,8 +37,57 @@ from fstk.core.errors import FstkError
 
 STATE_COLOURS = {"workspace": "#1565c0", "removed": "#6d4c41", "downloaded": "#2e7d32", "partial": "#ef6c00",
                  "remote": "#616161", "lookup-only": "#9e9e9e"}
+#: what the "On this computer" column says for each local state (UI plan #8); the state itself is in the tooltip
+STATE_WORDS = {"workspace": "In your list", "removed": "Removed", "downloaded": "Downloaded",
+               "partial": "Partly downloaded", "remote": "Not downloaded", "lookup-only": "Lookup only"}
+#: another computer's state, in words (shared workspace)
+PRESENCE_WORDS = {"active": "working on it", "handed-off": "handing it over", "released": "handed over",
+                  "removed": "removed"}
+HEADER_TIPS = ("Series, season and episode number.",
+               "The title, from the capture file names.",
+               "Separate captures of the same disc in the Archive. More captures combine into a cleaner picture.",
+               "How many of the captures include the disc's digital sound. The best one is used.",
+               "Download size of the captures to be used, in GiB.",
+               "Whether this episode is already in your list or downloaded on this computer.",
+               "Other computers in your shared folder that have this episode, and what they are doing with it.")
+
+
+def state_words(entry, status) -> str:
+    """The "On this computer" words for one catalog row."""
+    if status.state == "lookup-only" and getattr(entry, "pair_only", False):
+        return "Two-part"
+    return STATE_WORDS.get(status.state, status.state)
+
+
+def plain_warning(text: str) -> str:
+    """A catalog warning in plain words (UI plan #21); unknown ones are shown as they are."""
+    import re
+
+    m = re.match(r"raw EFM count \((\d+)\) differs from TBC count \((\d+)\)", text)
+    if m:
+        efm, tbc = int(m.group(1)), int(m.group(2))
+        if efm < tbc:
+            return (f"Only {efm} of the {tbc} captures include the digital sound; the best of those {efm} is "
+                    "used.")
+        return f"{efm} digital-sound files for {tbc} captures; the matching ones are used."
+    return text
+
+
 SERIES_NAMES = {"DS9": "Deep Space Nine", "VOY": "Voyager", "TNG": "The Next Generation"}
 ROLE_ENTRY = Qt.ItemDataRole.UserRole
+
+
+BEGIN_TEXT = "Add and start download"
+
+
+def _day(iso: str) -> str:
+    """'2026-11-18' → '18 Nov 2026'."""
+    months = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    try:
+        y, m, d = (int(x) for x in iso.split("-"))
+        return f"{d} {months[m - 1]} {y}"
+    except (ValueError, IndexError):
+        return iso
 
 
 class EpisodePicker(QDialog):
@@ -47,7 +96,7 @@ class EpisodePicker(QDialog):
         self.handed = None    # peer Presence that handed the selected episode to this device
         self.services, self.actor = services, actor
         self.chosen = None  # EpisodeId of the created/opened workspace
-        self.setWindowTitle("Choose an episode")
+        self.setWindowTitle("Add an episode")
         self.resize(1100, 680)
         index = services.catalog()
         summary = index.summary()
@@ -58,13 +107,16 @@ class EpisodePicker(QDialog):
         self.series = QComboBox()
         self.series.addItems(["All series", "DS9", "VOY", "TNG"])
         self.series.currentIndexChanged.connect(self.populate)
-        self.only_local = QCheckBox("Only episodes on this machine")
+        self.only_local = QCheckBox("Only episodes on this computer")
         self.only_local.toggled.connect(self.populate)
-        self.extended = QCheckBox("Special extended episode")
+        self.extended = QCheckBox("Two-part episode (joined into one file)")
         self.extended.toggled.connect(self.set_extended)
 
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Episode", "Title", "Captures", "EFM", "GiB", "Local", "Other devices"])
+        self.tree.setHeaderLabels(["Episode", "Title", "Captures", "Digital sound", "Size (GiB)", "On this computer",
+                                   "On other computers"])
+        for col, tip in enumerate(HEADER_TIPS):
+            self.tree.headerItem().setToolTip(col, tip)
         header = self.tree.header()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
@@ -74,10 +126,10 @@ class EpisodePicker(QDialog):
         self.detail = QPlainTextEdit()
         self.detail.setReadOnly(True)
 
-        self.create_btn = QPushButton("Create workspace")
-        self.open_btn = QPushButton("Open workspace")
-        self.local_btn = QPushButton("From local folder…")
-        self.adopt_btn = QPushButton("Adopt from other device")
+        self.create_btn = QPushButton("Add without downloading")
+        self.open_btn = QPushButton("Go to episode")
+        self.local_btn = QPushButton("Use my own captures…")
+        self.adopt_btn = QPushButton("Take over from another computer")
         self.adopt_btn.clicked.connect(self.adopt_selection)
         self.adopt_btn.setEnabled(False)
         close = QPushButton("Close")
@@ -90,16 +142,17 @@ class EpisodePicker(QDialog):
         self.dl_base = ""                                     # this episode's own choice ("" = the app's folder)
         self.dl_label = QLabel()
         self.dl_label.setWordWrap(True)
-        self.dl_choose = QPushButton("Download to…")
+        self.dl_choose = QPushButton("Change folder…")
         self.dl_choose.clicked.connect(self.choose_download_folder)
-        self.dl_default = QPushButton("Download to default")
+        self.dl_default = QPushButton("Use the default folder")
         self.dl_default.clicked.connect(lambda: self.set_download_base(""))
         self.dl_default_path = default_dl
         self.begin = False                                    # True: the caller starts intake once this closes
         self.begin_list: list = []                            # the episodes whose intake to start (list order)
         self.bring_after = False                              # adopted with media to bring over
         self.adopted_report = None                            # set when an episode was taken over here
-        self.begin_btn = QPushButton("Begin download")
+        self.begin_btn = QPushButton(BEGIN_TEXT)
+        self.begin_btn.setDefault(True)                       # the main way in (UI plan #7)
         self.begin_btn.setEnabled(False)
         self.begin_btn.clicked.connect(self.begin_download)
         dlrow = QHBoxLayout()
@@ -130,20 +183,22 @@ class EpisodePicker(QDialog):
             "series": "Limit the list to one series.",
             "only_local": "Show only episodes that already have a workspace, a download or a partial download "
                           "on this computer.",
-            "tree": "The archive catalog. Double-click an episode to create or open its workspace.",
-            "detail": "What is known about the selected episode: captures, sizes, where it is held.",
-            "create_btn": "Create a workspace for the selected episode. Nothing is downloaded until intake runs, "
-                          "and only after the free-space check.",
-            "open_btn": "Open the existing workspace of the selected episode.",
-            "extended": "One story told in two episodes next to each other (Emissary, S01E01 + S01E02). Tick this, then "
+            "tree": "The Internet Archive's LaserDisc captures. Double-click an episode to add it to your list (or go "
+                    "to it, if it is already there).",
+            "detail": "What is known about the selected episode: captures, size, download time, where it is.",
+            "create_btn": "Adds the episode to your list without downloading anything, so you can choose its DVD or "
+                          "its own settings first. Start it later with Download and prepare, or the queue.",
+            "open_btn": "The selected episode is already in your list: go to it.",
+            "extended": "One story told in two episodes next to each other (Emissary, S01E01 + S01E02), delivered as "
+                        "one file. Tick this, then "
                         "select both parts (Ctrl-click). They become a linked pair: one DVD choice for both, run one "
                         "after the other, and Part II is lined up on the DVD where Part I ends.",
             "dl_choose": "Pick the folder this episode's captures are downloaded into (a folder named like the "
                          "others is made inside it). Only this episode: the app's downloads folder in Settings "
                          "does not change. The downloads are large; pick a drive with room.",
             "dl_default": "Download this episode into the app's default downloads folder (Settings → Folders).",
-            "begin_btn": "Create the workspace if needed and start downloading the selected episode now "
-                         "(intake, after the free-space check). Needs an episode selected.",
+            "begin_btn": "Adds the selected episode to your list and starts its download now (Download and prepare, "
+                         "after the free-space check). Select several to add them all; they run one after another.",
             "copies": copies_mod.tooltip("A new episode starts at the number in Settings › General."),
             "no_dvd": "Record that the episodes you begin have no DVD: they take the LaserDisc-only route (no DVD "
                       "alignment, no DVD 5.1 or subtitles). An episode that already has a DVD recorded keeps it.",
@@ -153,6 +208,7 @@ class EpisodePicker(QDialog):
         close.setToolTip("Close without choosing.")
         top = QHBoxLayout()
         top.addWidget(self.search, 1)
+        top.addWidget(self.local_btn)                     # the other way in, not a footer action (UI plan #7)
         top.addWidget(self.series)
         top.addWidget(self.only_local)
         top.addWidget(self.extended)
@@ -165,10 +221,16 @@ class EpisodePicker(QDialog):
 
         style(split)
         buttons = QHBoxLayout()
-        buttons.addWidget(QLabel(f"Catalog snapshot {str(summary['generated_at_utc'])[:10]} · "
-                                 f"{summary['selectable']} startable episodes"))
+        snap = QLabel(f"Archive list from {_day(str(summary['generated_at_utc'])[:10])} · "
+                      f"{summary['selectable']} episodes available")
+        snap.setToolTip("The app's copy of the Internet Archive's list. Settings › General says how often it is "
+                        "checked again.")
+        buttons.addWidget(snap)
         buttons.addStretch(1)
-        for b in (self.local_btn, self.adopt_btn, self.open_btn, self.create_btn, close):
+        shared = bool(getattr(getattr(services, "profile", None), "shared_root", None))
+        self.adopt_btn.setVisible(shared)              # only with several computers (UI plan #7)
+        self.tree.setColumnHidden(6, not shared)
+        for b in (self.adopt_btn, self.open_btn, self.create_btn, close):
             buttons.addWidget(b)
         layout = QVBoxLayout(self)
         layout.addLayout(top)
@@ -216,8 +278,14 @@ class EpisodePicker(QDialog):
             gib = f"{(e.selected_bytes or 0) / 1024 ** 3:.0f}" if e.selected_bytes else ""
             others = [p for p in self.presence.get(e.episode_id.canonical, []) if not p.mine]
             item = QTreeWidgetItem([e.code, e.title_hint, str(len(e.capture_labels) or ""),
-                                    "" if e.raw_efm_count is None else str(e.raw_efm_count), gib, status.state,
-                                    ", ".join(f"{p.device.rsplit('-', 1)[0]} ({p.state})" for p in others)])
+                                    "" if e.raw_efm_count is None else str(e.raw_efm_count), gib,
+                                    state_words(e, status),
+                                    ", ".join(f"{p.device.rsplit('-', 1)[0]} ({PRESENCE_WORDS.get(p.state, p.state)})"
+                                              for p in others)])
+            item.setToolTip(5, ("Added as a pair: tick “Two-part episode” above and select both parts. "
+                                if e.pair_only else "") + (f"{status.state}: {status.detail}" if status.detail
+                                                           else status.state))
+            item.setToolTip(6, "\n".join(p.describe() for p in others))
             item.setData(0, ROLE_ENTRY, (e, status))
             item.setForeground(5, QColor(STATE_COLOURS.get(status.state, "#616161")))
             if not e.selectable:
@@ -243,7 +311,7 @@ class EpisodePicker(QDialog):
     # ---------------------------------------------------------------- special extended episode (linked pair)
     def set_extended(self, on: bool) -> None:
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self.create_btn.setText("Create linked pair" if on else "Create workspace")
+        self.create_btn.setText("Add the two parts" if on else "Add without downloading")
         self.selection_changed()
 
     def pair_selection(self) -> list:
@@ -271,7 +339,7 @@ class EpisodePicker(QDialog):
         if not self.extended.isChecked():
             n = len(self.startable_selection())
             self.begin_btn.setEnabled(n > 0)
-            self.begin_btn.setText(f"Begin download ({n})" if n > 1 else "Begin download")
+            self.begin_btn.setText(f"{BEGIN_TEXT} ({n})" if n > 1 else BEGIN_TEXT)
             self.update_download_label()
             return
         problem = self.pair_problem()
@@ -280,14 +348,14 @@ class EpisodePicker(QDialog):
         self.open_btn.setEnabled(False)
         self.adopt_btn.setEnabled(False)
         chosen = sorted(self.pair_selection(), key=lambda d: (d[0].season, d[0].episode))
-        lines = ["Special extended episode (linked pair)", ""]
+        lines = ["Two-part episode (joined into one file)", ""]
         for n, (e, st) in enumerate(chosen, start=1):
             lines.append(f"Part {n}: {e.series}:{e.code}  {e.title_hint}  "
                          f"({(e.selected_bytes or 0) / 1024 ** 3:.1f} GiB, {st.state})")
         if chosen:
             total = sum((e.selected_bytes or 0) for e, _ in chosen) / 1024 ** 3
             lines += ["", f"Both parts download {total:.1f} GiB."]
-        lines += ["", problem or ("Ready: each part becomes its own project, linked. The DVD you choose for one part "
+        lines += ["", problem or ("Ready: each part becomes its own episode in your list, linked. The DVD you choose for one part "
                                    "is used for both; the queue runs Part II after Part I; Part II is lined up on "
                                    "the DVD where Part I ends.")]
         self.detail.setPlainText("\n".join(lines))
@@ -313,35 +381,59 @@ class EpisodePicker(QDialog):
         self.handed = self.services.handed_to_me(e.episode_id) if others and st.state != "workspace" else None
         self.adopt_btn.setEnabled(self.handed is not None)
         lines = [f"{e.series}:{e.code}  {e.title_hint}", ""]
+        dvd = self._dvd_line(e, st)
         if e.pair_only:
             import re
 
             story = re.sub(r",?\s*Part\s+[IVX\d]+$", "", e.title.strip(), flags=re.IGNORECASE) or e.title
             lines += [PAIR_NOTE.format(title=story), ""]
-        lines += [f"Archive item : {e.identifier}", f"URL          : {e.url}",
-                 f"Kind         : {e.kind}",
-                 f"Captures     : {', '.join(e.capture_labels) or '—'}",
-                 f"Raw EFM files: {'—' if e.raw_efm_count is None else e.raw_efm_count}",
-                 f"Download size: {(e.selected_bytes or 0) / 1024 ** 3:.1f} GiB{self.download_time(e)}",
-                 f"Captures to use: {copies_line}", "",
-                 f"On this machine: {st.state} — {st.detail}"]
+        # what the person decides on first (UI plan #21); the Archive's own details under More details
+        n_caps = len(e.capture_labels)
+        sound = ("" if e.raw_efm_count is None else
+                 f" · {e.raw_efm_count} with digital sound")
+        lines += [f"Captures: {n_caps or '—'}" + (f" ({', '.join(e.capture_labels)})" if n_caps else "") + sound,
+                  f"Download: {(e.selected_bytes or 0) / 1024 ** 3:.1f} GiB{self.download_time(e)}",
+                  f"Captures to use: {copies_line}"]
+        if dvd:
+            lines.append(dvd)
+        lines.append(f"On this computer: {state_words(e, st)}")
         if st.downloads_dir:
-            lines.append(f"Capture folder : {st.downloads_dir}")
-        if others:
-            lines += ["", "Other devices:"] + [f"  • {p.describe()}" for p in others]
-            if self.handed is not None:
-                lines.append(f"  → handed to this device by {self.handed.device}: use “Adopt from other device”")
-        elif getattr(self.services, "shared_problem", ""):
-            lines += ["", f"Shared workspace: {self.services.shared_problem}"]
+            lines.append(f"  Capture folder: {st.downloads_dir}")
         if e.warnings:
-            lines += ["", "Warnings:"] + [f"  • {w}" for w in e.warnings]
+            lines += ["", "Good to know:"] + [f"  • {plain_warning(w)}" for w in e.warnings]
         if not e.selectable and not e.pair_only:
-            lines += ["", f"Not startable: {e.reason}"]
-        lines += ["", "Titles come from capture filenames; confirm against the captures/DVD.",
-                  "Creating a workspace downloads nothing; the intake plan checks live Archive",
-                  "metadata, MD5s and free space before any transfer."]
+            lines += ["", f"Cannot be added on its own: {e.reason}"]
+        if others:
+            lines += ["", "On other computers:"] + [f"  • {p.describe()}" for p in others]
+            if self.handed is not None:
+                lines.append(f"  → handed to this computer by {self.handed.device}: use “Take over from another "
+                             "computer”")
+        elif getattr(self.services, "shared_problem", "") and \
+                getattr(getattr(self.services, "profile", None), "shared_root", None):
+            lines += ["", f"Shared folder: {self.services.shared_problem}"]
+        lines += ["", "More details",
+                  f"  Archive item: {e.identifier}", f"  Address: {e.url}", f"  Kind: {e.kind}",
+                  f"  Local state: {st.state} — {st.detail}",
+                  "  Titles come from the capture file names; check them against the captures or the DVD.",
+                  "  Before any download the app checks the Archive's current file list, the files' MD5s and the "
+                  "free space."]
         self.detail.setPlainText("\n".join(lines))
         self.update_download_label()
+
+    def _dvd_line(self, e, st) -> str:
+        """The DVD recorded for an episode already in the list ("" for others: searching the DVD folder on every
+        click would be slow on a network share)."""
+        if st.state != "workspace":
+            return ""
+        try:
+            d = self.services.dvd_status(e.episode_id)
+        except Exception:                                    # a hint, never a reason not to show the entry
+            return ""
+        if d.get("state") == "set" and d.get("path"):
+            return f"DVD: {Path(str(d['path'])).name}"
+        if d.get("state") == "none":
+            return "DVD: none (LaserDisc only)"
+        return "DVD: not chosen yet (Episode › Disc setup › Choose DVD…)"
 
     # ---------------------------------------------------------------- actions
     def accept_selection(self) -> None:

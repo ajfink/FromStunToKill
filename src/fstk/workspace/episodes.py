@@ -331,7 +331,7 @@ def adjacent_pair(first: CatalogEntry, second: CatalogEntry) -> tuple[CatalogEnt
     episodes) and each can be started as part of a pair; raises FstkError saying why not."""
     a, b = sorted((first, second), key=lambda e: (e.series, e.season, e.episode))
     if a.series != b.series or a.season != b.season or b.episode != a.episode + 1:
-        raise FstkError(f"a special extended episode is two episodes next to each other in the same season; "
+        raise FstkError(f"a two-part episode is two episodes next to each other in the same season; "
                         f"{a.series}:{a.code} and {b.series}:{b.code} are not")
     for e in (a, b):
         if not (e.selectable or e.pair_only):

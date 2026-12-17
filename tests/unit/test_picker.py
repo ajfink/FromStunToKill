@@ -40,7 +40,7 @@ def test_picker_tree_search_and_create(services, qtbot):
     assert dlg.tree.topLevelItemCount() == 3
     dlg.search.setText("DS9 season 1 episode 20")
     item = _find(dlg.tree, "S01E20")
-    assert item is not None and item.text(1) == "In the Hands of the Prophets" and item.text(5) == "remote"
+    assert item is not None and item.text(1) == "In the Hands of the Prophets" and item.text(5) == "Not downloaded"
     dlg.tree.setCurrentItem(item)
     assert dlg.create_btn.isEnabled() and "918.5 GiB" in dlg.detail.toPlainText()
     dlg.accept_selection()
@@ -60,7 +60,7 @@ def test_picker_blocks_lookup_only_and_emissary(services, qtbot):
     dlg.search.setText("DS9 S01E01")
     dlg.tree.setCurrentItem(_find(dlg.tree, "S01E01"))
     text = dlg.detail.toPlainText()
-    assert not dlg.create_btn.isEnabled() and "Special extended episode" in text and "S01E01 + S01E02" in text
+    assert not dlg.create_btn.isEnabled() and "Two-part episode" in text and "S01E01 + S01E02" in text
 
 
 def test_picker_local_folder_and_main_window_integration(services, qtbot, tmp_path):
@@ -87,7 +87,7 @@ def test_picker_local_folder_and_main_window_integration(services, qtbot, tmp_pa
     qtbot.addWidget(dlg2)
     dlg2.only_local.setChecked(True)
     dlg2.search.setText("VOY S01E01")
-    assert _find(dlg2.tree, "S01E01", "VOY").text(5) == "workspace"
+    assert _find(dlg2.tree, "S01E01", "VOY").text(5) == "In your list"
 
 
 def test_local_folder_dialog_finds_episode_folders_below_a_share(tmp_path, qtbot):
@@ -138,9 +138,9 @@ def test_special_extended_episode_creates_emissary_as_a_linked_pair(services, qt
     dlg.search.setText("DS9 S01")
     e1, e2, e3 = (_find(dlg.tree, c) for c in ("S01E01", "S01E02", "S01E03"))
     dlg.tree.setCurrentItem(e2)
-    assert "Special extended episode" in dlg.detail.toPlainText()    # the note on Part II too
+    assert "Two-part episode" in dlg.detail.toPlainText()    # the note on Part II too
     dlg.extended.setChecked(True)
-    assert dlg.create_btn.text() == "Create linked pair"
+    assert dlg.create_btn.text() == "Add the two parts"
     dlg.tree.clearSelection()
     e1.setSelected(True)
     assert not dlg.create_btn.isEnabled() and "1 selected" in dlg.detail.toPlainText()
@@ -156,7 +156,7 @@ def test_special_extended_episode_creates_emissary_as_a_linked_pair(services, qt
     assert sorted(e.canonical for e in services.episodes()) == ["DS9:S01E01", "DS9:S01E02"]
     assert services.pair_parts("DS9:S01E02") == ["DS9:S01E01", "DS9:S01E02"]
     dlg.extended.setChecked(False)
-    assert dlg.create_btn.text() == "Create workspace"
+    assert dlg.create_btn.text() == "Add without downloading"
 
 
 def test_a_part_whose_partner_was_removed_is_queued_on_its_own(services, qtbot):
@@ -178,8 +178,8 @@ def test_begin_download_needs_a_selection_and_asks_the_app_to_start_intake(servi
 
     dlg = EpisodePicker(services, actor="op")
     qtbot.addWidget(dlg)
-    assert dlg.dl_default.text() == "Download to default"
-    assert dlg.begin_btn.text() == "Begin download" and not dlg.begin_btn.isEnabled()
+    assert dlg.dl_default.text() == "Use the default folder"
+    assert dlg.begin_btn.text() == "Add and start download" and not dlg.begin_btn.isEnabled()
     dlg.search.setText("DS9 season 1 episode 20")
     dlg.tree.setCurrentItem(_find(dlg.tree, "S01E20"))
     assert dlg.begin_btn.isEnabled()
@@ -197,7 +197,32 @@ def test_begin_download_starts_several_selected_episodes(services, qtbot):
     assert first is not None and second is not None
     dlg.tree.setCurrentItem(first)
     second.setSelected(True)
-    assert dlg.begin_btn.text() == "Begin download (2)" and dlg.begin_btn.isEnabled()
+    assert dlg.begin_btn.text() == "Add and start download (2)" and dlg.begin_btn.isEnabled()
     assert "the 2 selected episodes need" in dlg.dl_label.text()
     dlg.begin_download()
     assert dlg.begin and len(dlg.begin_list) == 2
+
+
+
+def test_picker_speaks_plainly(services, qtbot):
+    """UI plan batch B (walkthrough #7, #8, #21): one main action, plain columns and status words, the facts to
+    decide on first and the Archive details last."""
+    from fstk.ui.picker import EpisodePicker, plain_warning
+
+    dlg = EpisodePicker(services, actor="op")
+    qtbot.addWidget(dlg)
+    assert dlg.windowTitle() == "Add an episode"
+    head = dlg.tree.headerItem()
+    assert [head.text(c) for c in range(7)] == ["Episode", "Title", "Captures", "Digital sound", "Size (GiB)",
+                                                "On this computer", "On other computers"]
+    assert all(head.toolTip(c) for c in range(7))
+    assert dlg.begin_btn.isDefault() and dlg.begin_btn.text() == "Add and start download"
+    assert dlg.create_btn.text() == "Add without downloading" and dlg.local_btn.text() == "Use my own captures…"
+    assert dlg.adopt_btn.isHidden()                       # no shared folder on this computer
+    item = _find(dlg.tree, "S01E20")
+    dlg.tree.setCurrentItem(item)
+    text = dlg.detail.toPlainText()
+    assert text.index("Captures:") < text.index("More details") < text.index("Archive item:")
+    assert "On this computer: Not downloaded" in text
+    assert plain_warning("raw EFM count (4) differs from TBC count (6); check the audio-stage prerequisites") == \
+        "Only 4 of the 6 captures include the digital sound; the best of those 4 is used."

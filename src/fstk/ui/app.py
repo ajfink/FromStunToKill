@@ -463,7 +463,7 @@ class MainWindow(QMainWindow):
         self._running_plan: str | None = None
         self.progress_panel = ProgressPanel()
         self.progress_panel.final_file_source = lambda: self.services.final_file(self.episode) if self.episode else None
-        self.progress_panel.earlier_source = getattr(self.services, "earlier_stage_rows", None)
+        self.progress_panel.earlier_source = getattr(self.services, "earlier_steps", None)
         self.progress_panel.reveal_file.connect(lambda p: self.reveal_file(Path(p)))
         self.progress_panel.space_refresh.connect(self.recheck_space)
         self.progress_panel.pack_save.connect(self.save_opening_pack)

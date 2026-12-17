@@ -598,17 +598,22 @@ def test_the_stage_strip_places_the_episode_in_the_whole_job(qtbot):
 
 @pytest.mark.gui
 def test_progress_rows_sit_under_their_stages_and_finished_stages_fold(qtbot):
-    """UI plan batch E (#13): stage rows between the steps, done stages folded (a click opens them), the earlier
-    Download-and-prepare run's stages on top, a stage seen again marked "(continued)"."""
+    """UI plan batch E (#13), reworked after the owner's look (2026-12-17): one row per stage in stage order, the
+    earlier Download-and-prepare run's steps inside their stage (no separate summary lines, no "(continued)"),
+    done stages folded (a click opens them) and green."""
     from types import SimpleNamespace
 
+    from fstk.ui.colours import status_colour
     from fstk.ui.progress_panel import ProgressPanel, stage_layout
 
     steps = [SimpleNamespace(id=i, stage=i) for i in ("stack-render", "cadence", "dvd-alignment", "ld-audio",
                                                        "encode", "audio-quality", "remux", "qc")]
-    lay = [e[1] if e[0] == "stage" else e[1].id for e in stage_layout(steps, seen={"Combine"})]
-    assert lay == ["Combine (continued)", "stack-render", "Line up", "cadence", "dvd-alignment", "Sound", "ld-audio",
-                   "Encode", "encode", "Sound (continued)", "audio-quality", "Check", "remux", "qc"]
+    earlier = [{"id": "download", "stage": "archive-download", "status": "passed", "took": 60.0},
+               {"id": "stack-reference", "stage": "stack-reference", "status": "passed", "took": 120.0}]
+    lay = [e[1] if e[0] == "stage" else e[1]["id"] if e[0] == "earlier" else e[1].id
+           for e in stage_layout(steps, earlier)]
+    assert lay == ["Download", "download", "Combine", "stack-reference", "stack-render", "Line up", "cadence",
+                   "dvd-alignment", "Sound", "ld-audio", "audio-quality", "Encode", "encode", "Check", "remux", "qc"]
     plan = {"job": "delivery-x", "episode": "DS9:S01E20",
             "steps": [{"id": "stack-render", "stage": "stack-render", "after": []},
                       {"id": "encode", "stage": "encode-final", "after": ["stack-render"]}]}
@@ -617,15 +622,21 @@ def test_progress_rows_sit_under_their_stages_and_finished_stages_fold(qtbot):
                                                  "encode": {"status": "pending"}}})
     panel = ProgressPanel()
     qtbot.addWidget(panel)
-    panel.earlier_source = lambda p: ["Combine   ·   ✓ done (Download and prepare, 16 Dec)"]
+    panel.earlier_source = lambda p: [dict(e, run="Download and prepare, 16 Dec") for e in earlier]
     panel.set_tracker(t)
-    assert panel.table.item(0, 0).text().startswith("▸ Combine   ·   ✓ done (Download and prepare")
-    combine = 1
-    assert panel.table.item(combine, 0).text().startswith("▸ Combine (continued)")       # done: folded
-    assert panel.table.isRowHidden(panel.row_of("stack-render"))
+    texts = [panel.table.item(r, 0).text() for r in range(panel.table.rowCount())]
+    assert not any("(continued)" in x for x in texts)
+    assert texts[0].startswith("▸ Download   ·   ✓ done · 1m")                          # done: folded, green
+    assert panel.table.item(0, 0).foreground().color() == status_colour("passed")
+    assert panel.table.isRowHidden(1) and panel.table.item(1, 0).text() == "Download captures"   # the earlier step
+    assert panel.table.item(1, 5).text() == "in the Download and prepare, 16 Dec run"
+    combine = 2
+    assert texts[combine].startswith("▸ Combine   ·   ✓ done · 2m")                        # earlier + this run
+    assert panel.table.isRowHidden(3) and panel.table.isRowHidden(panel.row_of("stack-render"))
     assert not panel.table.isRowHidden(panel.row_of("encode"))
+    assert panel.table.item(panel.row_of("encode") - 1, 0).foreground().color() != status_colour("passed")
     panel.toggle_stage(combine)                                                            # a click opens it
-    assert not panel.table.isRowHidden(panel.row_of("stack-render"))
+    assert not panel.table.isRowHidden(3) and not panel.table.isRowHidden(panel.row_of("stack-render"))
     assert panel.table.item(combine, 0).text().startswith("▾ Combine")
     panel.toggle_stage(combine)
     panel.scroll_to_stage("Combine")                                                       # the stage strip
@@ -687,3 +698,22 @@ def test_a_film_shows_its_title_not_a_code_and_tooltips_start_plainly(qtbot):
     jargon = re.compile(r"ADR \\d+|PAD|FFV1|IVTC|\\bOrc\\b|EFM|TBC|JSON", re.I)
     for key, (what, _res, _rev) in step_help.STEP_HELP.items():
         assert not jargon.search(what.split(". ")[0]), key        # the first sentence needs no background
+
+
+def test_earlier_steps_lists_what_download_and_prepare_did_in_its_plan_order(services):  # noqa: F811
+    """The finished-file run's Progress tab shows the Download-and-prepare run's own steps (not this run's)."""
+    jd = services.workspace(EP).job_dir("intake-ds9-s01e20-20261215t120000")
+    jd.mkdir(parents=True, exist_ok=True)
+    (jd / "plan.json").write_text(json.dumps({"job": "intake-ds9-s01e20-20261215t120000", "episode": str(EP), "steps": [
+        {"id": "download", "stage": "archive-download"}, {"id": "stack-reference", "stage": "stack-reference"},
+        {"id": "stack-render", "stage": "stack-render"}]}))
+    (jd / "state.json").write_text(json.dumps({"steps": {
+        "stack-reference": {"status": "passed"}, "stack-render": {"status": "passed"},
+        "download": {"status": "passed", "started_utc": "2026-12-15T12:00:00+00:00",
+                     "finished_utc": "2026-12-15T12:44:46+00:00"}}}))
+    plan = {"job": "delivery-x", "episode": str(EP), "steps": [{"id": "stack-render", "stage": "stack-render"}]}
+    got = services.earlier_steps(plan)
+    assert [e["id"] for e in got] == ["download", "stack-reference"]                  # plan order, not this run's
+    assert got[0]["stage"] == "archive-download" and got[0]["took"] == 2686.0
+    assert got[0]["run"].startswith("Download and prepare, ")
+    assert services.earlier_steps({"job": "intake-y", "episode": EP, "steps": []}) == []

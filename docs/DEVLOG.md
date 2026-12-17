@@ -8,9 +8,9 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP243 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP244 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP234 (pushed 2026-12-17 on the
-owner's word); CP235–CP243 are not pushed.
+owner's word); CP235–CP244 are not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-17 by Claude (session 01MFvbB3).
 
@@ -32,6 +32,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP244 Progress: one row per stage, the earlier run's steps inside it, finished stages green; All episodes sorted by show, season, episode
 - CP243 UI plan batch H: plain first sentences in step tooltips, films show their title; README screenshots retaken — UI plan complete
 - CP242 UI plan batch G: Files and values tab, Settings labels and grouping, Queue explanation, no machines table on one computer
 - CP241 UI plan batches E–F: Progress steps grouped under the eight stages; the sync check as numbered steps; earlier decisions listed
@@ -5029,3 +5030,23 @@ Walkthrough items #23, #24 (`docs/UI-PLAN.md`).
 - README screenshots taken again (stage strip, folded stages, Color detail).
 - **The UI plan is complete (CP237–CP243).** Follow-ups outside the walkthrough are at the end of
   `docs/UI-PLAN.md`. Full suite: 1344 passed, 1 skipped (the known QC black-frame flake passed alone).
+
+
+## CP244 — Progress: one row per stage with the earlier run inside; All episodes sorted by show (2026-12-17)
+
+Owner, looking at S01E08's finished-file run: the green lines for the Download-and-prepare run's stages repeated
+the stages under them ("Combine", then "Combine (continued)"; "Sound" three times) and did not open like the
+stage rows. A finished stage should simply turn green.
+
+- **Progress tab**: one row per stage, always in stage order (Download, Combine, Line up, Sound, Picture, Encode,
+  Check); a stage the plan comes back to (the sound checks after the encode) no longer gets a "(continued)" row.
+  The steps the latest Download-and-prepare run did sit inside their stage, before this run's, as read-only rows
+  (name, ✓ done, time, "in the Download and prepare, 15 Dec run"; no bar or actions, a tooltip says to pick that
+  run in Run ▾ for its messages). The stage row's count and time include them, they fold with it, and a finished
+  stage row is green. `Services.earlier_steps(plan)` (the earlier run's steps in its plan order) replaces
+  `earlier_stage_rows`; `stage_layout(steps, earlier)`.
+- **All episodes** sorts by show (alphabetically), season, episode by default, numbers as numbers (S03E9 before
+  S03E10); the same episode on two computers by computer. A click on a heading still sorts by that column, and
+  the choice is kept across refreshes (`overview._Row`, `natural_key`).
+- Tests: the stage layout and folding test rewritten, `earlier_steps`, the default sort. Full suite: 1344 passed,
+  1 skipped, the known pause-button flake (passes alone).

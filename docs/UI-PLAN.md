@@ -180,3 +180,9 @@ Each item's full text is in the walkthrough doc. Short specs for handoff:
   view (#18 note); the download run's own steps inside the finished-file table (today: one summary line per stage,
   steps in Run ▾); other status messages beyond the step tooltips and cadence notes still use technical words in
   places (#23 covered the tooltips and the most visible note).
+- CP244 owner's look at the Progress tab (2026-12-17, Claude): the earlier run's green summary lines repeated the
+  stages below them and did not open. Now one row per stage, in stage order (no "(continued)"); the
+  Download-and-prepare run's steps sit inside their stage as read-only rows ("in the Download and prepare, 15 Dec
+  run"), and the stage row's count and time include them; a finished stage row is green
+  (`stage_layout(steps, earlier)`, `Services.earlier_steps`, replacing `earlier_stage_rows`). Also: "All episodes"
+  sorts by show, season, episode by default (numbers as numbers; same episode on two computers by computer).

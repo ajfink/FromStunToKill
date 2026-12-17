@@ -47,3 +47,29 @@ def test_peer_rows_come_from_their_published_status(tmp_path, monkeypatch):
     rows = [r for r in s.overview_rows() if not r.mine]
     assert len(rows) == 1 and rows[0].machine == "LenovoFlex" and rows[0].cells["QC"] == NEEDS
     assert rows[0].waiting == ["qc"]
+
+
+def test_all_episodes_sort_by_show_then_season_then_episode_by_default(qtbot):
+    """Owner 2026-12-17: the default order is show (alphabetically), season, episode — numbers as numbers."""
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import Qt
+
+    from fstk.ui.overview import OverviewView
+
+    def row(ep, machine="LenovoFlex"):
+        return SimpleNamespace(episode=ep, title="", machine=machine, mine=False, state="", cells={}, waiting=[])
+
+    view = OverviewView(lambda: [])
+    qtbot.addWidget(view)
+    view.show_rows([row("VOY:S01E03"), row("DS9:S03E10", "Mac"), row("DS9:S04E01"), row("DS9:S03E9"),
+                    row("DS9:S03E10"), row("DS9:S02E26"), row("FILM:Generations")])
+    shown = [(view.tree.topLevelItem(i).text(0), view.tree.topLevelItem(i).text(2).split(" ")[0])
+             for i in range(view.tree.topLevelItemCount())]
+    assert shown == [("DS9:S02E26", "LenovoFlex"), ("DS9:S03E9", "LenovoFlex"), ("DS9:S03E10", "LenovoFlex"),
+                     ("DS9:S03E10", "Mac"), ("DS9:S04E01", "LenovoFlex"), ("FILM:Generations", "LenovoFlex"),
+                     ("VOY:S01E03", "LenovoFlex")]
+    view.tree.sortByColumn(2, Qt.SortOrder.AscendingOrder)               # a click on a heading still works
+    assert view.tree.topLevelItem(view.tree.topLevelItemCount() - 1).text(2).startswith("Mac")
+    view.show_rows(view.rows)                                              # and survives a refresh
+    assert view.tree.sortColumn() == 2

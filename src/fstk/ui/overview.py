@@ -27,6 +27,31 @@ from fstk.workspace.overview import DONE, FAILED, GROUP_NAMES, NEEDS, PARTLY, RU
 COLUMNS = ["Episode", "Title", "Computer", *(STAGE_OF_GROUP[g] for g in GROUP_NAMES), "Waiting for you"]
 FIRST_GROUP = 3
 MARK = {DONE: "✓", RUNNING: "▶ running", NEEDS: "● needs you", FAILED: "✗ stopped", PARTLY: "◐ partly"}
+SORT_KEY = Qt.ItemDataRole.UserRole + 1
+
+
+def natural_key(text: str) -> tuple:
+    """Numbers compared as numbers, letters case-blind: "DS9:S03E10" after "DS9:S03E9", "VOY" after "DS9"."""
+    import re
+
+    return tuple((0, int(part), "") if part.isdigit() else (1, 0, part.casefold())
+                 for part in re.split(r"(\d+)", text or "") if part)
+
+
+class _Row(QTreeWidgetItem):
+    """A row that sorts the Episode column by show, then season, then episode (natural order), and every column
+    by that order when two rows tie (the same episode on two computers: by computer)."""
+
+    def __lt__(self, other: QTreeWidgetItem) -> bool:
+        tree = self.treeWidget()
+        col = tree.sortColumn() if tree is not None else 0
+        mine, theirs = self.data(0, SORT_KEY), other.data(0, SORT_KEY)
+        if col == 0 or mine is None or theirs is None:
+            return (mine or ()) < (theirs or ())
+        a, b = natural_key(self.text(col)), natural_key(other.text(col))
+        return (a, mine) < (b, theirs)
+
+
 TONE = {DONE: "#2e7d32", RUNNING: "#1565c0", NEEDS: "#6a1b9a", FAILED: "#c62828", PARTLY: "#ef6c00"}
 
 
@@ -45,6 +70,9 @@ class OverviewView(QWidget):
         self.tree.setRootIsDecorated(False)
         self.tree.setAlternatingRowColors(True)
         self.tree.setSortingEnabled(True)
+        # default order (owner 2026-12-17): show alphabetically, then season, then episode; a click on a heading
+        # sorts by that column instead and is kept across refreshes
+        self.tree.sortByColumn(0, Qt.SortOrder.AscendingOrder)
         self.tree.header().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.tree.header().setSectionResizeMode(len(COLUMNS) - 1, QHeaderView.ResizeMode.Stretch)
         self.tree.setToolTip("✓ done · ▶ running · ● needs you · ✗ stopped (failed, blocked or interrupted) · "
@@ -76,8 +104,9 @@ class OverviewView(QWidget):
             machine = short_name(r.machine) + (" (this one)" if r.mine else "") + (f" · {r.state}" if r.state else "")
             values = [r.episode, r.title, machine, *(MARK.get(r.cells.get(g, ""), "") for g in GROUP_NAMES),
                       "; ".join(r.waiting)]
-            item = QTreeWidgetItem(values)
+            item = _Row(values)
             item.setData(0, Qt.ItemDataRole.UserRole, r.episode if r.mine else "")
+            item.setData(0, SORT_KEY, (natural_key(r.episode), natural_key(machine)))
             for i, g in enumerate(GROUP_NAMES):
                 tone = TONE.get(r.cells.get(g, ""))
                 if tone:

@@ -1172,15 +1172,15 @@ class Services:
                                 "origin": str(doc.get("origin") or "")})
         return sorted(out, key=lambda d: d["utc"], reverse=True)
 
-    def earlier_stage_rows(self, plan: dict | None) -> list[str]:
-        """For a finished-file run: one line per stage that an earlier Download-and-prepare run did ("Download   ·
-        ✓ done · 1h 10m (Download and prepare, 16 Dec)"), so the Progress tab shows the whole job in one table
-        (UI plan #13). [] for other runs or when nothing earlier is found."""
+    def earlier_steps(self, plan: dict | None) -> list[dict]:
+        """For a finished-file run: the steps the episode's latest Download-and-prepare run did that this run does
+        not (download, the first combine and sound steps …), so the Progress tab shows the whole job in one table
+        under each stage (UI plan #13). Each is {"id", "stage", "status", "took" (seconds or None), "run"
+        ("Download and prepare, 16 Dec")}, in that run's plan order. [] for other runs or when nothing earlier
+        is found."""
         from datetime import UTC, datetime
 
-        from fstk.ui.step_help import STAGE_OF_GROUP
-        from fstk.workflow.progress import format_duration
-        from fstk.workspace.overview import GROUPS
+        from fstk.workflow.progress import _duration
 
         if not plan or not str(plan.get("job", "")).startswith(("delivery", "reencode")) or not plan.get("episode"):
             return []
@@ -1196,27 +1196,20 @@ class Services:
             return []
         job, state = max(intakes, key=lambda js: js[0].rsplit("-", 1)[-1])
         steps = state.get("steps") or {}
+        order: list[tuple[str, str]] = []
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            their_plan = json.loads((self.workspace(episode).job_dir(job) / "plan.json").read_text(encoding="utf-8"))
+            order = [(st["id"], st["stage"]) for st in their_plan["steps"]]
+        if not order:
+            order = [(sid, sid) for sid in steps]
         when = ""
         with contextlib.suppress(ValueError):
             when = (datetime.strptime(job.rsplit("-", 1)[-1], "%Y%m%dt%H%M%S").replace(tzinfo=UTC).astimezone()
                     .strftime("%d %b"))
-        out = []
-        for group, ids in GROUPS:
-            here = [sid for sid in steps if sid in ids and sid not in mine]
-            if not here:
-                continue
-            done = all(steps[sid].get("status") == "passed" for sid in here)
-            took = 0.0
-            for sid in here:
-                with contextlib.suppress(ValueError, TypeError, KeyError):
-                    a = datetime.fromisoformat(str(steps[sid]["started_utc"]).replace("Z", "+00:00"))
-                    b = datetime.fromisoformat(str(steps[sid]["finished_utc"]).replace("Z", "+00:00"))
-                    took += max(0.0, (b - a).total_seconds())
-            state_words = ("✓ done" + (f" · {format_duration(took)}" if took else "")) if done else \
-                f"{sum(1 for sid in here if steps[sid].get('status') == 'passed')} of {len(here)} done"
-            out.append(f"{STAGE_OF_GROUP[group]}   ·   {state_words} (Download and prepare"
-                       + (f", {when})" if when else ")"))
-        return out
+        run = "Download and prepare" + (f", {when}" if when else "")
+        return [{"id": sid, "stage": stage, "status": str(steps[sid].get("status", "pending")),
+                 "took": _duration(steps[sid]), "run": run}
+                for sid, stage in order if sid in steps and sid not in mine]
 
     def runs(self, episode: str | EpisodeId) -> list[tuple[str, str]]:
         """The episode's jobs, newest first, as (job id, label) for the run picker:

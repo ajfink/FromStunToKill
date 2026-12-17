@@ -124,7 +124,8 @@ class ProgressPanel(QWidget):
         self.table.cellClicked.connect(lambda row, _col: self.toggle_stage(row))
         self._step_row: dict[str, int] = {}               # step id → table row (stage rows sit between, #13)
         self._row_step: dict[int, str] = {}
-        self._stage_rows: dict[int, tuple[str, list[str]]] = {}   # row → (stage name, its step ids)
+        #: row → (stage name, its step ids, its earlier-run rows, those earlier steps)
+        self._stage_rows: dict[int, tuple[str, list[str], list[int], list[dict]]] = {}
         self._folded: set[int] = set()
         self._auto_folded: set[int] = set()
         head = self.table.horizontalHeader()
@@ -156,7 +157,7 @@ class ProgressPanel(QWidget):
         #: the episode's final output file (set by the window); the "Finished file" row after a delivery's steps
         self.final_file_source: Callable[[], Path | None] | None = None
         #: plan → lines for the stages an earlier run did (the window sets it; UI plan #13)
-        self.earlier_source: Callable[[dict], list[str]] | None = None
+        self.earlier_source: Callable[[dict], list[dict]] | None = None
         self.final_path: Path | None = None
         self.final_exists = False
         self.final_row: int | None = None
@@ -249,29 +250,25 @@ class ProgressPanel(QWidget):
             self.overall_label.setText("")
             self.detail.setText("")
             return
-        earlier: list[str] = []
+        earlier: list[dict] = []
         if self.earlier_source is not None:
             try:
                 earlier = list(self.earlier_source(getattr(tracker, "plan", None)) or [])
-            except Exception:                                # a summary of the past, never a reason not to show
+            except Exception:                                # a record of the past, never a reason not to show
                 earlier = []
-        layout = [("earlier", line) for line in earlier] + stage_layout(
-            list(tracker.steps.values()), seen={line.split("   ·")[0] for line in earlier})
+        layout = stage_layout(list(tracker.steps.values()), earlier)
         self.table.setRowCount(len(layout))
         import fstk.stages  # noqa: F401 - registers every stage, for the titles
         from fstk.stages.base import REGISTRY
 
         for row, entry in enumerate(layout):
             if entry[0] == "stage":
-                self._add_stage_row(row, entry[1], entry[2])
+                stage_row = row
+                self._add_stage_row(row, entry[1], entry[2], entry[3])
                 continue
             if entry[0] == "earlier":
-                item = QTableWidgetItem("▸ " + entry[1])
-                item.setFlags(Qt.ItemFlag.ItemIsEnabled)
-                item.setForeground(status_colour("passed") if "✓" in entry[1] else item.foreground())
-                item.setToolTip("Done by the Download and prepare run; pick it in Run ▾ to see its steps.")
-                self.table.setItem(row, 0, item)
-                self.table.setSpan(row, 0, 1, len(self.COLUMNS))
+                self._add_earlier_row(row, entry[1])
+                self._stage_rows[stage_row][2].append(row)
                 continue
             step = entry[1]
             self._step_row[step.id], self._row_step[row] = row, step.id
@@ -417,7 +414,26 @@ class ProgressPanel(QWidget):
         return self._step_row.get(step_id)
 
     # ------------------------------------------------------------------ stage rows (UI plan #13)
-    def _add_stage_row(self, row: int, name: str, step_ids: list[str]) -> None:
+    def _add_earlier_row(self, row: int, e: dict) -> None:
+        """A step an earlier Download-and-prepare run did: shown read-only under its stage (no bar, no actions)."""
+        done = e.get("status") == "passed"
+        help_ = step_tooltip(e["stage"], step_name(e["stage"], e["id"])).removeprefix("<qt>").removesuffix("</qt>")
+        tip = (f"<qt>{help_}<br><br>Done by the "
+               f"<b>{e.get('run', 'Download and prepare')}</b> run. Pick that run in Run ▾ for its messages and "
+               "actions.</qt>")
+        cells = [step_name(e["stage"], e["id"]),
+                 f"{DONE_MARK}done" if done else STATUS_WORDS.get(e.get("status", ""), e.get("status", "")),
+                 "", format_duration(e["took"]) if e.get("took") else "", "",
+                 f"in the {e.get('run', 'Download and prepare')} run"]
+        for col, text in enumerate(cells):
+            item = QTableWidgetItem(text)
+            item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            item.setToolTip(tip)
+            if col == 1 and done:
+                item.setForeground(status_colour("passed"))
+            self.table.setItem(row, col, item)
+
+    def _add_stage_row(self, row: int, name: str, step_ids: list[str], earlier: list[dict] | None = None) -> None:
         item = QTableWidgetItem(name)
         f = item.font()
         f.setBold(True)
@@ -427,7 +443,7 @@ class ProgressPanel(QWidget):
                         "hide its steps.</qt>")
         self.table.setItem(row, 0, item)
         self.table.setSpan(row, 0, 1, len(self.COLUMNS))
-        self._stage_rows[row] = (name, step_ids)
+        self._stage_rows[row] = (name, step_ids, [], list(earlier or []))
 
     def toggle_stage(self, row: int, fold: bool | None = None) -> None:
         """Show or hide a stage's steps (a click on its row)."""
@@ -439,11 +455,13 @@ class ProgressPanel(QWidget):
             r = self._step_row.get(sid)
             if r is not None:
                 self.table.setRowHidden(r, fold)
+        for r in self._stage_rows[row][2]:
+            self.table.setRowHidden(r, fold)
         self._stage_row_text(row)
 
     def scroll_to_stage(self, name: str) -> None:
         """Open a stage's steps and scroll to it (a click on the stage strip)."""
-        for row, (stage, _ids) in sorted(self._stage_rows.items()):
+        for row, (stage, *_rest) in sorted(self._stage_rows.items()):
             if stage.split(" (")[0] == name:
                 self.toggle_stage(row, fold=False)
                 self.table.scrollToItem(self.table.item(row, 0), QAbstractItemView.ScrollHint.PositionAtTop)
@@ -452,28 +470,33 @@ class ProgressPanel(QWidget):
     def _stage_row_text(self, row: int) -> None:
         if self.tracker is None or row not in self._stage_rows:
             return
-        name, ids = self._stage_rows[row]
+        name, ids, _rows, earlier = self._stage_rows[row]
         steps = [self.tracker.steps[sid] for sid in ids if sid in self.tracker.steps]
-        done = sum(1 for st in steps if st.done)
-        took = sum(st.took or 0.0 for st in steps)
+        total = len(steps) + len(earlier)
+        done = sum(1 for st in steps if st.done) + sum(1 for e in earlier if e.get("status") == "passed")
+        took = sum(st.took or 0.0 for st in steps) + sum(e.get("took") or 0.0 for e in earlier)
         arrow = "▸" if row in self._folded else "▾"
-        if steps and done == len(steps):
+        finished = bool(total) and done == total
+        if finished:
             state = f"{DONE_MARK}done" + (f" · {format_duration(took)}" if took else "")
         elif any(st.status == "running" for st in steps):
             state = "running"
         else:
-            state = f"{done} of {len(steps)} done" if done else ""
+            state = f"{done} of {total} done" if done else ""
         item = self.table.item(row, 0)
         if item is not None:
             item.setText(f"{arrow} {name}" + (f"   ·   {state}" if state else ""))
+            # a finished stage reads green, like a finished step's status
+            item.setData(Qt.ItemDataRole.ForegroundRole, status_colour("passed") if finished else None)
 
     def _refresh_stage_rows(self) -> None:
         """Update each stage row; a stage that is all done folds once by itself (the person can open it again)."""
         if self.tracker is None:
             return
-        for row, (_name, ids) in self._stage_rows.items():
+        for row, (_name, ids, _rows, earlier) in self._stage_rows.items():
             steps = [self.tracker.steps[sid] for sid in ids if sid in self.tracker.steps]
-            if steps and all(st.done for st in steps) and row not in self._auto_folded:
+            if ((steps or earlier) and all(st.done for st in steps)
+                    and all(e.get("status") == "passed" for e in earlier) and row not in self._auto_folded):
                 self._auto_folded.add(row)
                 self.toggle_stage(row, fold=True)
             self._stage_row_text(row)
@@ -715,25 +738,30 @@ class ProgressPanel(QWidget):
             self.table.item(row, 0).setData(Qt.ItemDataRole.ForegroundRole, None)
 
 
-def stage_layout(steps: list, seen: set[str] | None = None) -> list[tuple]:
-    """The Progress table's rows: a ("stage", name, [step ids]) row before each run of steps of one stage, then
-    ("step", step) rows, in plan order (UI plan #13). A stage the plan comes back to later (the sound checks after
-    the encode) gets a second row, "Sound (continued)"."""
+def stage_layout(steps: list, earlier: list[dict] | None = None) -> list[tuple]:
+    """The Progress table's rows: one ("stage", name, [step ids], [earlier steps]) row per stage, in stage order
+    (Download, Combine, Line up, Sound, Picture, Encode, Check), each followed by its steps: first the ones an
+    earlier Download-and-prepare run did (("earlier", {...}) rows, see `Services.earlier_steps`), then this run's
+    (("step", step) rows, in plan order). A stage appears once even when the plan comes back to it (the sound
+    checks after the encode) (UI plan #13)."""
     from fstk.workspace.overview import GROUPS
 
     group_of = {sid: g for g, ids in GROUPS for sid in ids}
-    out: list[tuple] = []
-    seen = set(seen or ())
-    current, ids = None, None
-    for step in steps:
-        group = group_of.get(step.id) or group_of.get(step.stage) or current or "QC"
-        if group != current:
-            name = STAGE_OF_GROUP.get(group, group)
-            label = f"{name} (continued)" if name in seen else name
-            seen.add(name)
-            ids = []
-            out.append(("stage", label, ids))
+    order = [g for g, _ids in GROUPS]
+    found: dict[str, tuple[list, list]] = {}
+    current = None
+    for kind, items in (("earlier", earlier or []), ("step", steps)):
+        for item in items:
+            sid, stage = (item["id"], item["stage"]) if kind == "earlier" else (item.id, item.stage)
+            group = group_of.get(sid) or group_of.get(stage) or current or "QC"
             current = group
-        ids.append(step.id)
-        out.append(("step", step))
+            found.setdefault(group, ([], []))[0 if kind == "earlier" else 1].append(item)
+    out: list[tuple] = []
+    for group in order + [g for g in found if g not in order]:
+        if group not in found:
+            continue
+        before, here = found[group]
+        out.append(("stage", STAGE_OF_GROUP.get(group, group), [st.id for st in here], before))
+        out.extend(("earlier", e) for e in before)
+        out.extend(("step", st) for st in here)
     return out

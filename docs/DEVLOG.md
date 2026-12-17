@@ -8,8 +8,9 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP232 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
-branch `fromstuntokill-app`) is at CP231 (pushed 2026-12-16 on the owner's word); CP232 is not pushed.
+**HEAD:** CP233 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP231 (pushed 2026-12-16 on the
+owner's word); CP232–CP233 are not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-17 by Claude (session 01MFvbB3).
 
@@ -30,6 +31,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP233 README rewritten for the official FromStunToKill repository
 - CP232 a download's space reservation shrinks as it writes (no double count); old temp files in the device folder are swept
 - CP231 Help › About opens again
 - CP230 About window: Acknowledgements of the projects the app is built on, with links
@@ -4729,3 +4731,19 @@ reservation. Owner: "fix the space double count, and add the temporary-file clea
   count, never below zero, and a second job fits once the bytes are written; an unreadable folder keeps the whole
   reservation; the sweep removes only old temps of that pattern (a fresh one, `heartbeat.json`, `notes.tmp` stay;
   subfolders only when asked); claiming the device folder sweeps it. Full suite 1330 passed, 1 skipped.
+
+
+## CP233 — README for the official repository (2026-12-17)
+
+Owner: "The app branch is now the official and only branch in this GitHub project (which is also now officially
+renamed FromStunToKill). Let's clean up the project's Readme accordingly." The README still described an
+early-development rebuild whose production reference was the v38 tree, and most of it was v38 import commands.
+
+- `README.md` rewritten for people who find the project on GitHub: what the app does (sources, stacking, audio,
+  picture, delivery, checks, several computers), requirements, install and start (details stay in `INSTALL.md`),
+  the four steps of using it, documentation map, development, the v38 import in two lines (`docs/v38-reference.md`),
+  and acknowledgements pointing to Help › About / `ui/about.py`. Every relative link checked to exist.
+- Not changed: `pyproject.toml` still says `license = "Proprietary"` and the repository has no LICENSE file; the
+  README names no licence until the owner picks one. The screenshots in `docs/screenshots/` (2026-11-21) predate the
+  current window and are not linked.
+- The push clone's `origin` now points at `https://github.com/ajfink/FromStunToKill`.

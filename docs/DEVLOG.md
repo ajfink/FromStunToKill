@@ -9,7 +9,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 # Current plan (living — read first, update at every checkpoint)
 
 **HEAD:** CP230 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/ds9redefined-ld-pipeline-fork`,
-branch `fromstuntokill-app`) is at CP228 plus a plan update (pushed 2026-12-16 on the owner's word); CP229–CP230 are not pushed.
+branch `fromstuntokill-app`) is at CP230 plus this plan update (pushed 2026-12-16 on the owner's word).
 Push only when the owner says so.
 **Updated:** 2026-12-14 by Claude (session 01MFvbB3).
 
@@ -41,6 +41,7 @@ Push only when the owner says so.
 - CP222 chroma test on S01E01/E02 (Emissary, one DVD) and S04E03
 - CP221 chroma cleanup test run on S04E04 without a DVD
 - CP220 QC checks the video against its encode, not an earlier deliverable's hash
+- CP229–CP230 pushed to GitHub (2026-12-16)
 - CP220–CP228 pushed to GitHub (2026-12-16)
 - CP216–CP219 pushed to GitHub (2026-12-14) · CP219 chroma test without a DVD · CP218 removed episodes added back, never the shown one started · CP217 capture
   SNR, RF dropouts and honest figures in the quality report · CP216 Orc dropout correction (single captures, other

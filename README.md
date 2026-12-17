@@ -10,6 +10,8 @@ you name yourself.
 measure is guessed. When a decision needs a person (for example, whether picture and sound are in sync), the
 app asks, shows you what it measured, and records your answer.
 
+![A finished delivery in the Progress tab: every step done, with its time, and the finished file](docs/screenshots/progress.png)
+
 ## What it does
 
 - **Sources.** Downloads *Star Trek* LaserDisc captures from the Internet Archive's
@@ -60,6 +62,11 @@ including offline install kits for more machines: [`INSTALL.md`](INSTALL.md).
 4. **Answer the reviews.** The app stops for the decisions that need a person, such as the A/V sync check, and continues after you answer.
 
 Everything the app does is also available on the command line: run the launcher with `cli --help`.
+
+<p>
+<img src="docs/screenshots/settings-video.png" alt="Settings, Video page: x265 10-bit, 4:2:2, constant quality" width="49%">
+<img src="docs/screenshots/about.png" alt="The About window's acknowledgements" width="40%">
+</p>
 
 ## Documentation
 

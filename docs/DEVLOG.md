@@ -8,9 +8,9 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP233 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP231 (pushed 2026-12-16 on the
-owner's word); CP232–CP233 are not pushed.
+**HEAD:** CP234 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP234 (pushed 2026-12-17 on the
+owner's word).
 Push only when the owner says so.
 **Updated:** 2026-12-17 by Claude (session 01MFvbB3).
 
@@ -31,6 +31,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP234 README screenshots; GitHub CI fixed (it had failed on every push: pytest-qt without a Qt binding)
 - CP233 README rewritten for the official FromStunToKill repository
 - CP232 a download's space reservation shrinks as it writes (no double count); old temp files in the device folder are swept
 - CP231 Help › About opens again
@@ -4747,3 +4748,25 @@ early-development rebuild whose production reference was the v38 tree, and most 
   README names no licence until the owner picks one. The screenshots in `docs/screenshots/` (2026-11-21) predate the
   current window and are not linked.
 - The push clone's `origin` now points at `https://github.com/ajfink/FromStunToKill`.
+
+
+## CP234 — README screenshots; CI runs the tests again (2026-12-17)
+
+Owner: "Go ahead and generate / take some screenshots of the app to include, and then push to GitHub", and, with a
+screenshot of GitHub's "All checks have failed" (ci / test on macos-latest, ubuntu-latest, windows-latest):
+"Something to note is this repeated error showing in GitHub".
+
+- **CI.** 29 of the repository's last 30 workflow runs failed (the one success was Dependabot's graph update). Every
+  test job stopped before running a test: `pytest-qt requires either PySide6, PyQt5 or PyQt6 installed`. The dev
+  extra has carried pytest-qt since the baseline, and the workflow installed `.[dev]` without the `gui` extra.
+  `.github/workflows/ci.yml` now installs `.[dev,gui]`, runs with `QT_QPA_PLATFORM=offscreen`, installs the Qt
+  runtime libraries on Linux, allows 45 minutes, and uses `actions/checkout@v6` and `actions/setup-python@v6`
+  (Node 24; the v4/v5 actions drew the Node 20 deprecation warning). Checked here in a clean Python 3.12 venv with
+  `.[dev,gui]`: ruff clean, 1330 passed, 1 skipped. The Windows and macOS runners have never run the suite;
+  their first results are owed (they may show platform-specific test failures).
+- **Screenshots.** `docs/screenshots/` held five images from 2026-11-21 of a window that no longer looks like that;
+  none was linked. Replaced with three rendered from the real windows (offscreen, Inter font) on copies of the
+  owner's 2026-12-16 debug bundles (S04E05's finished delivery from the Legion, with its real step times; other
+  episodes as they stood in those bundles; machine names neutral; the bundles carry no media, so the screenshot
+  marks the finished file as present, as it is on the Legion): `progress.png` (Progress tab, all 15 steps done),
+  `settings-video.png` (Settings → Video) and `about.png` (Acknowledgements). README shows them.

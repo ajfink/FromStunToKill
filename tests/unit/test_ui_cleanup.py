@@ -227,6 +227,9 @@ def test_details_tab_groups_and_hides_empty_fields(services, qtbot):  # noqa: F8
     qtbot.addWidget(w)
     d = w.details
     assert readable("stack.fell_back_to_mean") == "Fell back to mean" and readable("audio.dvd_clock") == "DVD clock"
+    assert w.tabs.tabText(w.tabs.indexOf(d)) == "Files and values"
+    assert all(r.key.startswith("paths.") for r in d._visible()) and d.show_empty.isHidden()
+    d.show_all.setChecked(True)
     shown = d.rowCount()
     d.show_empty.setChecked(True)
     assert d.rowCount() > shown
@@ -649,3 +652,15 @@ def test_earlier_decisions_are_listed_newest_first_with_who_and_why(services, qt
     monkeypatch.setattr(w, "open_delivery_review", lambda: opened.append("delivery"))
     w._open_decision(w.review_history.item(1))
     assert opened == ["delivery"]
+
+
+@pytest.mark.gui
+def test_queue_explains_itself_and_one_computer_shows_no_machines_table(services, qtbot):  # noqa: F811
+    """UI plan #22."""
+    from fstk.ui.app import MainWindow
+
+    w = MainWindow(services, actor="op")
+    qtbot.addWidget(w)
+    assert "Add to queue" in w.queue_panel.explain.text() and "Make the finished file" in w.queue_panel.explain.text()
+    assert not services.profile.shared_root
+    assert w.machines_view.tree.isHidden() and "Shared folder" in w.machines_view.note.text()

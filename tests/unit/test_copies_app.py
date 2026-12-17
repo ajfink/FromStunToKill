@@ -375,7 +375,7 @@ def test_settings_general_has_the_local_copy_switch(svc, qtbot, monkeypatch, tmp
     dlg = SettingsDialog(svc, None, None, actor="op")
     qtbot.addWidget(dlg)
     assert not dlg.local_copy.isChecked() and "shared network folder" in dlg.local_copy.toolTip() and "network share" in dlg.local_copy.text()
-    general = dlg.copies.parentWidget()
+    general = dlg.pages["General"]
     assert dlg.local_copy.parentWidget() is general                       # beside the other General settings
     dlg.local_copy.setChecked(True)
     dlg.save()
@@ -393,7 +393,7 @@ def test_settings_open_on_general_with_developer_mode_off(svc, qtbot, monkeypatc
     qtbot.addWidget(dlg)
     assert PAGES[dlg.groups.currentRow()] == "General" and dlg.stack.currentWidget() is dlg.pages["General"]
     assert not dlg.developer.isChecked() and "contributing" in dlg.developer.toolTip()
-    assert dlg.developer.parentWidget() is dlg.copies.parentWidget()
+    assert dlg.developer.parentWidget() is dlg.pages["General"]
     dlg.developer.setChecked(True)
     dlg.save()
     assert svc.app_prefs()["developer_mode"] is True
@@ -453,3 +453,25 @@ def test_a_restart_goes_through_the_launcher_once_the_local_copy_is_turned_on(mo
     assert app_mod.restart_command() == [sys.executable, str(localcopy.launcher())]
     localcopy.set_enabled(False)
     assert app_mod.restart_command() == [sys.executable, *sys.argv]
+
+
+@pytest.mark.gui
+def test_settings_speak_plainly_and_group_processing_choices(svc, qtbot):
+    """UI plan #20: Your name; Show developer tools; captures, dropout correction and the saved finished picture
+    under Processing; Color detail; tune and extra options only with developer tools; the scope in the title."""
+    from fstk.ui.settings import PAGES, SettingsDialog
+
+    dlg = SettingsDialog(svc, None)
+    qtbot.addWidget(dlg)
+    assert dlg.windowTitle() == "Settings: defaults for every episode"
+    general = dlg.pages["General"].layout()
+    processing = dlg.pages["Processing"].layout()
+    assert general.labelForField(dlg.operator).text() == "Your name:"
+    assert general.labelForField(dlg.developer).text() == "Advanced:"
+    for w in (dlg.copies, dlg.dropouts_all, dlg.lossless):
+        assert processing.labelForField(w) is not None and general.labelForField(w) is None
+    assert dlg.video.form.labelForField(dlg.video.chroma).text() == "Color detail:"
+    assert not dlg.video.form.isRowVisible(dlg.video.tune)
+    dlg.developer.setChecked(True)
+    assert dlg.video.form.isRowVisible(dlg.video.tune) and dlg.video.form.isRowVisible(dlg.video.extra)
+    assert "General" in PAGES

@@ -498,6 +498,7 @@ class MainWindow(QMainWindow):
         from fstk.ui.machines_view import MachinesView
 
         self.machines_view = MachinesView(self.services.machines, problem=lambda: self.services.shared_problem)
+        self.machines_view.set_single(not getattr(getattr(services, "profile", None), "shared_root", None))
         self.machines_view.offer_accepted.connect(self._offer_accepted)
         self.machines_view.offer_dismissed.connect(self._offer_dismissed_for)
         self.queue_panel.attach_below(self.machines_view, splitter_args={
@@ -506,7 +507,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.queue_panel, "Queue")
         self.tabs.currentChanged.connect(
             lambda i: self.tabs.widget(i) is self.queue_panel and self.machines_view.refresh())
-        self.tabs.addTab(self.details, "Details")
+        self.tabs.addTab(self.details, "Files and values")
         from fstk.ui.overview import OverviewView
 
         self.overview = OverviewView(self.services.overview_rows)

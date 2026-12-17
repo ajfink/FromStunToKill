@@ -68,8 +68,8 @@ use a term from the glossary below; then they get the glossary's plain word.
 | D | Stages on screen: #12 stage strip, #14 episode list by stage, #18 Overview as "All episodes" home | Claude 2026-12-17 | **done** (home view: see log) | CP240 |
 | E | #13 Progress grouped by stage, intake and delivery in one table | Claude 2026-12-17 | **done** | CP241 |
 | F | Reviews: #15 A/V check window as numbered steps, #16 Earlier decisions list | Claude 2026-12-17 | **done** | CP241 |
-| G | #19 Details → Files and values, #20 Settings regroup and labels, #22 Queue explanation + Machines panel | Claude 2026-12-17 | in progress | |
-| H | #23 plain first sentence in tooltips/messages, #24 films say the title | | not started | |
+| G | #19 Details → Files and values, #20 Settings regroup and labels, #22 Queue explanation + Machines panel | Claude 2026-12-17 | **done** (Output page kept: see log) | CP242 |
+| H | #23 plain first sentence in tooltips/messages, #24 films say the title | Claude 2026-12-17 | in progress | |
 
 ## Item specs
 
@@ -165,3 +165,10 @@ Each item's full text is in the walkthrough doc. Short specs for handoff:
   saying what each button does; Approve's tooltip says why it is not available). After a Reject the banner says
   nothing runs by itself and how to continue. Reviews tab: "Earlier decisions" (`review_history`,
   `Services.decision_history`, `_open_decision`) replaces the "Also: …" links. Batch G started.
+- CP242 batch G done (Claude): Details tab → "Files and values" (`DetailsPanel.show_all`, locations only by
+  default, double-click a location opens its folder); Settings (`Your name`, `Advanced: Show developer tools`,
+  captures / dropout correction / finished picture under Processing, `Color detail` with plain choices, preset ends
+  labeled, tune and extra options only with developer tools via `VideoPage.set_advanced`, scope in the window
+  title); Queue explanation (`QueuePanel.explain`); `MachinesView.set_single` with no shared folder. Kept: the
+  Output page (it explains the file names and what a later settings change re-runs; folding it would hide that).
+  Batch H started.

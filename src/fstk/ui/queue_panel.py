@@ -106,6 +106,14 @@ class QueuePanel(QWidget):
         self.bridge.idle.connect(self._idle)
 
         lay = QVBoxLayout(self)
+        # how the queue relates to the Run button (UI plan #22)
+        self.explain = QLabel("Episodes run one heavy step at a time, in this order; downloads run beside them. "
+                              "<i>Download and prepare</i> or <i>Make the finished file</i> puts the selected "
+                              "episode in the queue and starts it; <i>Add to queue</i> lines up one or more episodes "
+                              "behind the others.")
+        self.explain.setWordWrap(True)
+        self.explain.setObjectName("queue_explain")
+        lay.addWidget(self.explain)
         bar = QHBoxLayout()
         self.start_button = QPushButton("Start queue")
         self.start_button.setToolTip("Run the queued items in order. One heavy job (stack, decode, encode) runs at a "
@@ -186,8 +194,9 @@ class QueuePanel(QWidget):
         qa.addWidget(self.table, 1)
         lay.addWidget(self._queue_area, 1)
         self._lay = lay
-        self.empty_hint = QLabel("The queue is empty. Use “Add to queue” to line up intake, delivery or a re-encode "
-                                 "for one or more episodes; Start queue runs them one after another, unattended.")
+        self.empty_hint = QLabel("The queue is empty. Use “Add to queue” to line up Download and prepare, Make the "
+                                 "finished file or a re-encode for one or more episodes; Start queue runs them one "
+                                 "after another, unattended.")
         self.empty_hint.setWordWrap(True)
         self.empty_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         qa.addWidget(self.empty_hint, 1)

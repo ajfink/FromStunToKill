@@ -112,7 +112,7 @@ class MachinesView(QWidget):
         self.statuses: list[MachineStatus] = []
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        head = QLabel("<b>Machines</b> — what each computer in the shared workspace is doing")
+        self.head = head = QLabel("<b>Computers</b> — what each computer in the shared folder is doing")
         self.refresh_button = QPushButton("Refresh")
         self.refresh_button.clicked.connect(self.refresh)
         self.refresh_button.setToolTip("Read the machines' latest status from the shared folder again.")
@@ -149,7 +149,18 @@ class MachinesView(QWidget):
         lay.addWidget(self.note)
         lay.addWidget(self.refresh_button, 0, Qt.AlignmentFlag.AlignLeft)
 
+    def set_single(self, single: bool) -> None:
+        """One computer, no shared folder: no empty table, one line on how to add more (UI plan #22)."""
+        self.single = single
+        for w in (self.head, self.tree, self.refresh_button):
+            w.setVisible(not single)
+        if single:
+            self.note.setText("Using several computers? Settings › Folders › Shared folder lets them share one "
+                              "queue and hand episodes to each other.")
+
     def refresh(self) -> None:
+        if getattr(self, "single", False):              # nothing to read: no shared folder
+            return
         load_async(self.loader, self.show_statuses, self)
 
     def show_offer(self, offer) -> None:

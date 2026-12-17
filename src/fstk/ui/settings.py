@@ -64,7 +64,7 @@ DEVELOPER_TIP = ("For people contributing to FromStunToKill, not for making vide
                  "default.")
 PAGES = ("General", "Folders", "Video", "Audio", "Output", "Processing", "Tools", "Logging")
 PER_EPISODE = ("Video", "Audio")
-CHROMA_TEXT = {"422": "4:2:2 (keeps the master's chroma)", "420": "4:2:0 (plays on more devices)"}
+CHROMA_TEXT = {"422": "Full, as captured (4:2:2)", "420": "Standard (4:2:0, plays on more devices)"}
 TUNE_TEXT = {"grain": "Grain", "film": "Film", "none": "None", "visual": "Visual quality", "psnr": "PSNR"}
 PRIORITY_TEXT = {"normal": "Normal", "below_normal": "Below normal (recommended)", "idle": "Low (only when idle)"}
 
@@ -77,6 +77,12 @@ def _note(text: str) -> QLabel:
 
 
 class VideoPage(QWidget):
+    def set_advanced(self, on: bool) -> None:
+        """Encoder tune and extra options show only with developer tools on (UI plan #20); the Result line states
+        the tune either way."""
+        for w in (self.tune, self.extra):
+            self.form.setRowVisible(w, on)
+
     def __init__(self, available: set[str]):
         super().__init__()
         self.available = available
@@ -86,6 +92,7 @@ class VideoPage(QWidget):
         self.body = QWidget()
         lay.addWidget(self.body)
         form = QFormLayout(self.body)
+        self.form = form
         self.encoder = QComboBox()
         for enc in VIDEO_ENCODERS.values():
             ok = not available or enc.codec in available
@@ -96,7 +103,7 @@ class VideoPage(QWidget):
         self.encoder_note = _note("")
         form.addRow("", self.encoder_note)
         self.chroma = QComboBox()
-        form.addRow("Chroma:", self.chroma)
+        form.addRow("Color detail:", self.chroma)
 
         quality = QGroupBox("Quality")
         q = QVBoxLayout(quality)
@@ -130,11 +137,13 @@ class VideoPage(QWidget):
         form.addRow(quality)
 
         prow = QHBoxLayout()
+        prow.addWidget(QLabel("faster"))
         self.preset = QSlider(Qt.Orientation.Horizontal)
         self.preset.setTickPosition(QSlider.TickPosition.TicksBelow)
         self.preset_value = QLabel()
         self.preset_value.setMinimumWidth(90)
         prow.addWidget(self.preset, 1)
+        prow.addWidget(QLabel("smaller file, same quality"))
         prow.addWidget(self.preset_value)
         form.addRow("Encoder preset:", prow)
         self.tune = QComboBox()
@@ -143,6 +152,7 @@ class VideoPage(QWidget):
         self.extra.setPlaceholderText("advanced: key=value:key=value (color, range, tune and profile are fixed)")
         form.addRow("Extra options:", self.extra)
         form.addRow("Color range:", QLabel("Limited (LaserDisc video; fixed)"))
+        self.set_advanced(False)
         self.summary = _note("")
         form.addRow("Result:", self.summary)
 
@@ -480,8 +490,8 @@ class SettingsDialog(QDialog):
         form = QFormLayout(w)
         prefs = self.services.app_prefs()
         self.operator = QLineEdit(str(prefs["operator"]))
-        self.operator.setPlaceholderText("your name (recorded on reviews and decisions); blank = user@computer")
-        form.addRow("Operator name:", self.operator)
+        self.operator.setPlaceholderText("recorded with your review decisions; blank = user@computer")
+        form.addRow("Your name:", self.operator)
         self.notifications = QCheckBox("Desktop notification when a step needs you, fails, or a run ends")
         self.notifications.setChecked(bool(prefs["notifications"]))
         form.addRow("Notifications:", self.notifications)
@@ -495,7 +505,8 @@ class SettingsDialog(QDialog):
         form.addRow("Updates:", self.restart_idle)
         self.lossless = QCheckBox("Render the finished picture once to a lossless file that the encode reads")
         self.lossless.setChecked(bool(prefs["lossless_intermediate"]))
-        form.addRow("Lossless intermediate:", self.lossless)
+        self.lossless.setText("Save the finished picture once before encoding (about halves the video time; about "
+                              "30 GB more per episode)")
         from fstk.workspace import copies
 
         self.copies = QComboBox()
@@ -504,12 +515,12 @@ class SettingsDialog(QDialog):
             self.copies.addItem(f"{n} (no stacking)" if n == 1 else str(n), n)
         self.copies.setCurrentIndex(self.copies.findData(copies.profile_default(prefs)))
         self.copies.setToolTip(copies.tooltip())
-        form.addRow("Captures to download and stack:", self.copies)
+
         self.dropouts_all = QCheckBox("Correct dropouts on stacked episodes too")
         self.dropouts_all.setObjectName("dropout_correction")
         self.dropouts_all.setChecked(prefs.get("dropout_correction") == "all")
         self.dropouts_all.setToolTip(DROPOUT_TIP)
-        form.addRow("Dropout correction:", self.dropouts_all)
+
         from fstk.install import localcopy
 
         self.local_copy = QCheckBox("Run the app from a copy on this computer (only when the app folder is on a network share)")
@@ -517,16 +528,18 @@ class SettingsDialog(QDialog):
         self.local_copy.setChecked(self.services.local_copy_enabled())
         self.local_copy.setToolTip(localcopy.TOOLTIP)
         form.addRow("App code:", self.local_copy)
-        self.developer = QCheckBox("Developer mode")
+        self.developer = QCheckBox("Show developer tools (tool paths, plan files, encoder tune and options)")
         self.developer.setObjectName("developer_mode")
         self.developer.setChecked(bool(prefs["developer_mode"]))
         self.developer.setToolTip(DEVELOPER_TIP)
-        form.addRow("Contributing:", self.developer)
+        form.addRow("Advanced:", self.developer)
         return w
 
     def _wire_developer(self) -> None:
         self.developer.toggled.connect(self._tools_editable)
+        self.developer.toggled.connect(self.video.set_advanced)
         self._tools_editable(self.developer.isChecked())
+        self.video.set_advanced(self.developer.isChecked())
 
     def _folders(self) -> QWidget:
         w = QWidget()
@@ -628,13 +641,17 @@ class SettingsDialog(QDialog):
         form.addRow("", _note("Below normal keeps the computer responsive while Orc, VapourSynth and the encoder "
                               "use every core. Takes effect for tools started from now on."))
         form.addRow("Heavy jobs at once:", QLabel("1 (one stack/encode at a time; downloads run alongside, limited only by free space)"))
+        # moved here from General (UI plan #20): they decide how an episode is processed
+        form.addRow("Captures to download and stack:", self.copies)
+        form.addRow("Dropout correction:", self.dropouts_all)
+        form.addRow("Finished picture:", self.lossless)
         return w
 
     def _tools(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.addWidget(_note("Leave a path blank to use the copy found on PATH."))
-        self.tools_locked = _note("The paths can be changed in Developer mode (General). The app finds its tools by "
+        self.tools_locked = _note("The paths can be changed with Show developer tools (General). The app finds its tools by "
                                   "itself; Check tools shows which copies it uses.")
         lay.addWidget(self.tools_locked)
         self.tool_table = QTableWidget(0, 3)
@@ -714,6 +731,8 @@ class SettingsDialog(QDialog):
     # ------------------------------------------------------------------ scope
     def _scope_changed(self) -> None:
         ep = self.scope.currentData()
+        # the scope in the title too, so a change meant for one episode is not missed (UI plan #20)
+        self.setWindowTitle(f"Settings: {ep} only" if ep else "Settings: defaults for every episode")
         if ep:
             own = self.services.project_output(ep)
             defaults = self.services.output_defaults()

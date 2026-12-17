@@ -68,7 +68,9 @@ def test_main_window_smoke(services, tmp_path, qtbot):
     w = MainWindow(services, actor="op")
     qtbot.addWidget(w)
     assert w.episodes.count() == 1 and w.title.text().startswith("DS9:S01E20")
-    assert 0 < w.values.rowCount() < 114                                     # set fields only, by default
+    locations = w.values.rowCount()                                          # the locations only, by default
+    w.details.show_all.setChecked(True)                                      # every recorded value (#19)
+    assert locations < w.values.rowCount() < 114                             # set fields only, by default
     w.details.show_empty.setChecked(True)
     assert w.values.rowCount() > 60                                          # every declared field
     w.details.search.setText("frames")

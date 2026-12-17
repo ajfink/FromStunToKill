@@ -73,6 +73,12 @@ class DetailsPanel(QWidget):
         self.search.setClearButtonEnabled(True)
         self.search.setToolTip("Type part of a field's name or value to list only those fields.")
         self.search.textChanged.connect(self._fill)
+        # the locations first, for everyone; the rest of the recorded values only on request (UI plan #19)
+        self.show_all = QCheckBox("Show all recorded values (advanced)")
+        self.show_all.setObjectName("show_all")
+        self.show_all.setToolTip("Every value the app recorded for this episode (measurements, settings, files), "
+                                 "and who or what set it. Mostly useful when something went wrong.")
+        self.show_all.toggled.connect(self._fill)
         self.show_empty = QCheckBox("Show empty fields")
         self.show_empty.setToolTip("Also list the fields nothing has set yet for this episode.")
         self.show_empty.toggled.connect(self._fill)
@@ -83,10 +89,13 @@ class DetailsPanel(QWidget):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(22)
-        self.table.setToolTip("Every value recorded for this episode, and who or what set it. Hover a field for "
-                              "its meaning and key.")
+        self.table.setToolTip("Where this episode's files are; with \"Show all recorded values\", every value "
+                              "recorded for it and who or what set it. Hover a field for its meaning and key; "
+                              "double-click a folder or file to open where it is.")
+        self.table.cellDoubleClicked.connect(self._open_place)
         top = QHBoxLayout()
         top.addWidget(self.search, 1)
+        top.addWidget(self.show_all)
         top.addWidget(self.show_empty)
         top.addWidget(self.count)
         lay = QVBoxLayout(self)
@@ -100,7 +109,11 @@ class DetailsPanel(QWidget):
     def _visible(self) -> list:
         needle = self.search.text().strip().lower()
         out = []
+        everything = self.show_all.isChecked() or bool(needle)
+        self.show_empty.setVisible(everything)
         for r in self.rows:
+            if not everything and not r.key.startswith("paths."):
+                continue
             if not r.set and not self.show_empty.isChecked():
                 continue
             if needle and needle not in f"{r.key} {readable(r.key)} {r.value}".lower():
@@ -154,6 +167,23 @@ class DetailsPanel(QWidget):
         shown = len(rows)
         total = sum(1 for r in self.rows if r.set)
         self.count.setText(f"{shown} shown · {total} set of {len(self.rows)}")
+
+    def _open_place(self, row: int, _col: int) -> None:
+        """Double-click a location: open the folder (or the folder a file is in)."""
+        from pathlib import Path
+
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        item = self.table.item(row, 0)
+        key = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        if not key or not str(key).startswith("paths."):
+            return
+        value = self.table.item(row, 1).text() if self.table.item(row, 1) else ""
+        p = Path(value)
+        target = p if p.is_dir() else p.parent
+        if value and target.is_dir():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
 
     def rowCount(self) -> int:              # the number of fields listed (section headings not counted)
         return len(self._visible())

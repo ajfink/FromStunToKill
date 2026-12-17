@@ -8,9 +8,9 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP241 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP242 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP234 (pushed 2026-12-17 on the
-owner's word); CP235–CP241 are not pushed.
+owner's word); CP235–CP242 are not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-17 by Claude (session 01MFvbB3).
 
@@ -28,10 +28,11 @@ Push only when the owner says so.
 | O8 | Speeding up video-quality option 2 (merge nearby repair spots) | unassigned | open since 2026-11-24 | See project doc OPEN-DECISIONS. |
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
 | O12 | Optional "Upscale with Topaz": a second `… - LD Upscale.mkv` from Topaz Video AI's CLI (project doc `claude/TOPAZ-UPSCALE-SPEC.md`) | owner | **parked** (owner 2026-12-16: "save this for later"); spec drafted; Legion has the perpetual Video AI 7.1.5 (CLI allowed) | When picked up: owner's stills test of candidates A/B (spec §6.1), then decisions T2–T7, then build. |
-| O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–G, 2026-12-17); H unassigned | batches A–F done (CP237–CP241); batch G in progress | Take a batch in `docs/UI-PLAN.md` (name + date in its Who cell), tick its items, log the CP there and here. Rules for every batch are at the top of that file (nothing lost, stored ids unchanged, a test per visible change). |
+| O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–H, 2026-12-17) | batches A–G done (CP237–CP242); batch H in progress | Take a batch in `docs/UI-PLAN.md` (name + date in its Who cell), tick its items, log the CP there and here. Rules for every batch are at the top of that file (nothing lost, stored ids unchanged, a test per visible change). |
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP242 UI plan batch G: Files and values tab, Settings labels and grouping, Queue explanation, no machines table on one computer
 - CP241 UI plan batches E–F: Progress steps grouped under the eight stages; the sync check as numbered steps; earlier decisions listed
 - CP240 UI plan batch D: stage strip under the episode title, episode list by stage, "All episodes" tab
 - CP239 UI plan batch C: welcome panel on a first start, Help › How it works / Glossary / Keyboard shortcuts / README, missing-tool notice
@@ -4985,3 +4986,27 @@ Batch F, walkthrough items #15, #16:
   "Also: …" links, which looked like tasks; those windows stay under Episode › Reviews.
 - Tests: `test_review_windows` (counter, tabs, endings), `test_ui_cleanup` (earlier decisions). Full suite: 1341
   passed, 1 skipped.
+
+
+## CP242 — UI plan batch G: Files and values, Settings, Queue (2026-12-17)
+
+Walkthrough items #19, #20, #22 (`docs/UI-PLAN.md`).
+
+- **Files and values (#19)** (was Details): shows the episode's locations by default (DVD, downloads, working and
+  output folders, episode data); "Show all recorded values (advanced)" lists the rest as before, and "Show empty
+  fields" appears with it. A search shows every match. Double-click a location to open its folder.
+- **Settings (#20)**: "Your name" (was Operator name; recorded with your review decisions); "Advanced: Show
+  developer tools (tool paths, plan files, encoder tune and options)" (was "Contributing: Developer mode"); captures
+  to download and stack, dropout correction and "Finished picture: Save the finished picture once before encoding
+  (about halves the video time; about 30 GB more per episode)" (was Lossless intermediate) moved from General to
+  Processing; Video "Color detail: Full, as captured (4:2:2) / Standard (4:2:0, plays on more devices)"; the preset
+  slider's ends read "faster" and "smaller file, same quality"; encoder tune and extra options show only with
+  developer tools (`VideoPage.set_advanced`; the Result line states the tune either way); the window title says
+  the scope ("Settings: DS9:S01E01 only"). The Output page stays: it explains the file names and what a later
+  settings change re-runs.
+- **Queue (#22)**: a line at the top says how the queue and the Run button relate; the empty hint uses the new run
+  names. With no shared folder the Computers panel (was Machines) shows one line pointing to Settings › Folders ›
+  Shared folder instead of an empty table (`MachinesView.set_single`).
+- Tests: `test_copies_app::test_settings_speak_plainly_and_group_processing_choices`,
+  `test_ui_cleanup::test_queue_explains_itself_and_one_computer_shows_no_machines_table`, the Details tests
+  tick "Show all". Full suite: 1343 passed, 1 skipped.

@@ -160,12 +160,12 @@ def cmd_manifest_import(args) -> int:
         if not v38_equivalent(doc, export_v38(manifest)):
             raise FstkError("round-trip check failed after resolving artifact paths; refusing to import")
     ws = _workspace(args, str(manifest.episode))
-    ws.store.create(manifest, by=_actor(args), reason=f"import from v38 {Path(args.v38_manifest).name}",
+    ws.store.create(manifest, by=_actor(args), reason=f"import from legacy manifest {Path(args.v38_manifest).name}",
                     origin="v38")
     _print(args, {"episode": str(manifest.episode), "manifest": str(ws.store.path),
                   "values": len(manifest.set_keys()), "artifacts": resolved},
            f"imported {manifest.episode} → {ws.store.path} ({len(manifest.set_keys())} values; "
-           "v38 records are historical until re-confirmed)")
+            "approval records remain historical until re-confirmed)")
     return 0
 
 
@@ -663,8 +663,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     prof = sub.add_parser("profile").add_subparsers(dest="sub", required=True)
-    pi = prof.add_parser("import", help="convert a v38 machine.json")
-    pi.add_argument("v38_profile")
+    pi = prof.add_parser("import", help="convert a legacy machine profile")
+    pi.add_argument("v38_profile", metavar="PROFILE")
     pi.add_argument("--data-root", help="state folder (default: <home>/FromStunToKill/data)")
     pi.add_argument("--media-root", help="working media folder (default: <home>/FromStunToKill/work)")
     pi.add_argument("--out")
@@ -691,10 +691,11 @@ def build_parser() -> argparse.ArgumentParser:
     pf.set_defaults(func=cmd_profile_folders)
 
     man = sub.add_parser("manifest").add_subparsers(dest="sub", required=True)
-    mi = man.add_parser("import", help="import a v38 episode manifest (never modifies the source)")
-    mi.add_argument("v38_manifest")
-    mi.add_argument("--v38-profile", help="that machine's v38 machine.json: resolve artifact files to absolute "
-                                          "paths so the episode can continue in fstk")
+    mi = man.add_parser("import", help="import a legacy episode manifest (never modifies the source)")
+    mi.add_argument("v38_manifest", metavar="MANIFEST")
+    mi.add_argument("--v38-profile", metavar="PROFILE",
+                    help="that machine's legacy profile: resolve artifact files to absolute paths "
+                         "so the episode can continue in fstk")
     mi.set_defaults(func=cmd_manifest_import)
     for name, func in (("show", cmd_manifest_show), ("verify", cmd_manifest_verify),
                        ("history", cmd_manifest_history)):

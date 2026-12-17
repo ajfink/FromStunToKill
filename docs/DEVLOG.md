@@ -8,11 +8,11 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP249 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP250 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP249 (pushed 2026-12-17 after the owner
 confirmed CP248 works on Flex and requested the push).
 Push only when the owner says so.
-**Updated:** 2026-12-17 by OpenCode (O17 claimed).
+**Updated:** 2026-12-17 by OpenCode (O17 complete).
 
 ## In progress / open
 
@@ -30,10 +30,11 @@ Push only when the owner says so.
 | O12 | Optional "Upscale with Topaz": a second `… - LD Upscale.mkv` from Topaz Video AI's CLI (project doc `claude/TOPAZ-UPSCALE-SPEC.md`) | owner | **parked** (owner 2026-12-16: "save this for later"); spec drafted; Legion has the perpetual Video AI 7.1.5 (CLI allowed) | When picked up: owner's stills test of candidates A/B (spec §6.1), then decisions T2–T7, then build. |
 | O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–H, 2026-12-17) | **done** (CP237–CP243) | Owner: update each machine and try the window as a first-time user would (welcome panel with an empty list, the picker, the stage strip, a review). Follow-ups not in the walkthrough are listed at the end of `docs/UI-PLAN.md`. |
 | O15 | Verify the S01E08 delivery resumes after the Windows lock-release fix (CP246) | owner (Flex) | code fixed; real-machine check pending | Update the Flex, then Retry the failed S01E08 delivery. Confirm audio-quality, remux and QC run without a lock-release error; send a new bundle if it recurs. |
-| O17 | Retire obsolete legacy inventory and superseded startup docs | OpenCode (2026-12-17) | in progress | Archive the original refactor/runbook/patch records; retire the superseded crosswalk and Windows setup scripts; neutralize current user wording. Preserve the read-only source guard and data-import compatibility. |
+| O17 | Retire obsolete legacy inventory and superseded startup docs | OpenCode (2026-12-17) | done (CP250) | None. The audit crosswalk is retired; the frozen reference and import paths remain deliberate. |
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP250 (OpenCode): superseded legacy guidance and inventory retired; current wording neutralized while import and safety boundaries stay.
 - CP249: Flex confirmed CP248 works; published to the official GitHub branch at the owner's request.
 - CP248 (OpenCode): selected episode stage strip refreshes on queue step events.
 - CP247 a lost internet connection is said plainly and waited out (30 min); downloads stopped late by a restart resume
@@ -369,9 +370,9 @@ picker over the DS9/VOY/TNG catalog, intake, EFM decode, QC report, and review w
 Intake plan is now download → inventory → (stack-reference ∥ efm-decode) → efm-select; `qc-report`
 and the two review windows exist. Nothing committed; v38 untouched.
 
-**Needs the owner:**
-1. Apply `docs/v38-patches/2026-11-21-findings-0001-0002/` to v38 yourself if you keep that line
-   (`build_map.ps1` change is untested on Windows).
+**Owner follow-ups at the time (historical; see the current plan at the top of this file):**
+1. Retired request: the patch package is archived for provenance only and must not be applied to
+   the frozen source tree.
 2. Finding 0003: run `grep -n "issing" <capture>-efm.wav.txt` on any real EFMSink report so the
    missing-sections label can be confirmed.
 3. First real run on Windows: `efm-decode` against an episode with EFM (Orc's log wording is
@@ -385,11 +386,12 @@ and the two review windows exist. Nothing committed; v38 untouched.
     cross-method origin agreement gate; `ORIGIN_AGREEMENT_S` = ¼ output frame ≈ 10.4 ms,
     **provisional until calibrated** on S01E20 saved windows + E07 (no saved audio-rate TSV exists
     on the device yet). Findings 0001/0002 updated with the decisions.
-  - v38: patch prepared in `docs/v38-patches/2026-11-21-findings-0001-0002/` (center-referenced
+  - The former application: patch prepared in
+    `docs/archive/v38-patches/2026-11-21-findings-0001-0002/` (center-referenced
     block in `measure_audio_rate.py` reports + explicit tail-trim/assert in `build_map.ps1` + a new
     v38 test + a `Versioning/` change note). Verified: applies cleanly; v38 non-GUI suite 515 passed
-    (512 + 3 new). **Writing into the live v38 tree was denied by the session's safety layer**, so
-    the owner applies it (`git apply`). `build_map.ps1` change inspected only (no PowerShell here;
+    (512 + 3 new). **The package was never applied** (writing into the live source tree was denied);
+    it is now archived for provenance only. `build_map.ps1` change inspected only (no PowerShell here;
     fetching PowerShell to test it was also denied).
   - Catalog: `fstk/catalog/archive.py` (v38 `archive_catalog.py` verbatim; 7 v38 tests + 2
     hand-ported snapshot tests), bundled snapshot `templates/section_31_tree.json.gz` (275 items,
@@ -564,7 +566,7 @@ CLI · PySide6 shell.
 
 ## 2026-11-21 — Session 1 (Claude, unattended overnight build)
 
-**Goal:** begin the clean-sheet refactor per `docs/REFACTOR-PLAN.md`; build as much as possible
+**Goal:** begin the clean-sheet refactor per `docs/archive/REFACTOR-PLAN-2026-11-20.md`; build as much as possible
 without owner input. v38 treated as read-only reference.
 
 ### Setup
@@ -576,8 +578,8 @@ without owner input. v38 treated as read-only reference.
 ### Done
 - **Phase 0 scaffold:** `pyproject.toml` (src layout, `fstk` + `fstk-gui` entry points,
   extras `gui`/`dev`), ruff + pytest config, `.gitignore` (no device data/media in tree),
-  `AGENTS.md`, this log, `tools/v38_inventory.py` → `docs/v38-inventory.md` (all 121 v38
-  Python/PowerShell files mapped; `--check` mode fails on unmapped/stale entries).
+  `AGENTS.md`, this log, `a temporary crosswalk of the former application's Python/PowerShell
+  files (later retired when the porting backlog was superseded).
 - **core/**: `errors`, `identity` (series registry DS9/VOY/TNG; DS9 keeps v38 un-namespaced
   paths), `hashing` (full + head/tail fingerprints, **byte-compatible with v38
   `local_source.fingerprint_file`** so imported capture fingerprints can be re-verified),
@@ -729,11 +731,11 @@ without owner input. v38 treated as read-only reference.
    motion trace stage (v38 `build_motion_trace.py`), IVTC encode-script stage using
    `ivtc_vpy_script` with `expected_frames = video.frames`. **Owner/Windows:** run
    `cadence-evidence` on a real episode on Windows VapourSynth and compare against v38's AviSynth
-   TFM log (period-5 %, unmatched, combed spans, frame count) — REFACTOR-PLAN Phase 4 exit.
+   TFM log (period-5 %, unmatched, combed spans, frame count) — original refactor-plan exit.
 1. EFM decode stage (v38 `efm_decode.py`, `decode_efm_captures.py`, `verify_efm_capture.py`) and
    capture selection as a review.
 2. VapourSynth cadence/map stage (v38 `build_map_vpy.py`, `build_motion_trace.py`) — this is
-   where the Windows VapourSynth re-validation (REFACTOR-PLAN §7.3) happens.
+   where the Windows VapourSynth re-validation (archived refactor plan §7.3) happens.
 3. Encode/remux/QC stages (v38 `encode_episode_mac.py`, `remux_padfixed_mac.py`, `qc_report.py`).
 4. Episode intake stages (local source inventory, Archive download in Python).
 2. Wrap them as stages (intake/local-source, stack reference/render via Orc, EFM decode,
@@ -800,7 +802,7 @@ only as a reviewed, opt-in source with side-by-side and in-context previews.
   stretches (MVTools is used; RIFE remains the PAD engine).
 
 ## CP21 — 2026-11-22 ready for the first real Windows run
-- `docs/WINDOWS-RUN.md`: the owner's runbook for DS9:S01E20 tonight (setup → smoke → create → intake → delivery
+- `docs/archive/WINDOWS-RUN-2026-11-22.md`: a historical runbook for DS9:S01E20 (setup → smoke → create → intake → delivery
   → review, and what to send back per failure). `tools/windows/setup-fstk.ps1` + `make_profile.py`: Python 3.12
   venv outside Z:, `pip install -e .[gui,media]`, profile from the v38 machine.json with the venv's vspipe, doctor.
 - `media` extra: VapourSynth R82 and every plugin from PyPI wheels (all exist for win_amd64, checked, resize2
@@ -5150,3 +5152,13 @@ stage strip still said "Download ? not started." `show_episode` built the strip 
 
 Owner confirmed the stage-strip fix works on Flex. O16 is complete. At the owner's explicit request, publish CP248
 and this confirmation to the official `fromstuntokill-app` branch on GitHub; no app code changed in this checkpoint.
+
+
+## CP250 — Retire superseded legacy guidance and neutralize current wording (2026-12-17)
+
+- Archived the original refactor plan, the superseded Windows runbook, and the historical patch package. Added explicit warnings not to use the old run instructions or apply the patch; updated the related findings links.
+- Retired the generated port inventory and its generator. Removed the obsolete Windows setup scripts and the checked-in shortcut that pointed to the retired launcher. Kept the current launchers, data importers, characterization fixtures, and read-only shared-workspace guard.
+- Updated current contributor, install, CLI, profile-error, approval, stage-help, and README wording. Removed retired RIFE setup instructions. Kept calibration provenance in developer-facing records and comments.
+- Preserved byte-exact line endings for the archived patch material. The unrelated opening-pack index edit and two untracked packs were left unstaged and untouched.
+- Validation: 90 focused tests passed, 1 platform-specific profile test deselected; `compileall`, CLI help checks, and `git diff --cached --check --find-renames` passed. Full suite attempt: 1,163 passed, 33 failed, 160 errors, 4 skipped, 14 subtests passed; this Windows runtime lacks `pytest-qt` (`qtbot`), and the run also hit Windows-path/process and opening-pack fixture mismatches. Ruff is unavailable in the runtime environment (`No module named ruff`).
+- GitHub remains at CP249; do not publish without the owner's request.

@@ -50,7 +50,8 @@ def intake_plan(episode: str | EpisodeId, *, download: bool, job: str | None = N
 
 
 #: Disk estimates from real data (owner's PC-A): the S01E20 stack master is 287 KB/frame;
-#: delivered v38 episodes are 4.1–4.7 GiB for ~65,200 frames (≈ 72 KB/frame). Margins included.
+#: Earlier delivery data: 4.1–4.7 GiB for ~65,200 frames (about 72 KB/frame).
+#: The output estimate includes a margin.
 MASTER_BYTES_PER_STACK_FRAME = 500_000     # FFV1 10-bit 4:2:2: 415 KB/frame measured on S01E20 (ProRes HQ: 287)
 ENCODE_BYTES_PER_OUTPUT_FRAME = 110_000
 
@@ -159,7 +160,7 @@ def delivery_plan(manifest, *, job: str | None = None, dropouts_every_episode: b
     add("frame-fixes", "frame-fixes", trim_done)
     add("video-quality", "video-quality", ["frame-fixes"])
     add("encode", "encode-final", ["video-quality", *(["episode-splits"] if splits else [])], planned_gib=round(encode_gib, 2),
-        estimate_basis=f"{out_frames} output frames × {ENCODE_BYTES_PER_OUTPUT_FRAME} B (v38 deliveries ≈ 72 KB/frame)")
+        estimate_basis=f"{out_frames} output frames × {ENCODE_BYTES_PER_OUTPUT_FRAME} B (typical output ≈ 72 KB/frame)")
     add("audio-quality", "audio-quality", [*audio_done])
     add("remux", "remux", ["encode", "audio-quality", *(["disc-chapters"] if disc_chapters else [])])
     add("qc", "qc-report", ["remux"])

@@ -1,8 +1,10 @@
-# Pending core changes (applied 2026-11-21 at the owner's request; version NOT incremented)
+# Historical proposed core changes (2026-11-21; not applied to the source tree)
 
-Source: findings from the fstk rebuild (`Z:\FromStunToKill\docs\findings\`). These are core
-workflow changes under `WORKFLOW_VERSIONING.md`; `WORKFLOW_VERSION` was deliberately left at 38
-so the owner can fold them into the next increment and record `FROM Version 38 -> Version 39`.
+> **Historical record only. Do not copy or apply these changes to the frozen source tree.** The
+> current application already contains the relevant behavior; see the parent README.
+
+Source: findings from the fstk rebuild (`Z:\FromStunToKill\docs\findings\`). These were proposed as
+core workflow changes under `WORKFLOW_VERSIONING.md`; the frozen source tree was not modified.
 
 ## 1. Window-centre audio-rate origin (fstk finding 0001)
 * **Files:** `scripts/measure_audio_rate.py`, `tests/test_audio_rate_centre_reference.py` (new).
@@ -28,5 +30,5 @@ so the owner can fold them into the next increment and record `FROM Version 38 -
   when the manifest has a measured `video.frames`, the generated script also asserts
   `out.FrameCount == video.frames`.
 * **Validation:** reviewed by inspection only — PowerShell/AviSynth were not available in the
-  container. **Owner: run `build_map.ps1 -Episode <code> -DryRun`, then open the generated .avs
-  once (e.g. in AvsPmod or with ffprobe) on an episode with tail_trim > 0 before relying on it.**
+  container. At the time, the owner was asked to run a DryRun and inspect a generated `.avs`;
+  that request is retired along with this patch package.

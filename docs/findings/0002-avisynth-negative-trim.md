@@ -22,15 +22,16 @@ incorrect AviSynth reading.
 * Episodes delivered with `tail_trim = 0` are unaffected (`Trim(start, 0)` = to end).
 
 ## In fstk
-AviSynth is retired (REFACTOR-PLAN §7.3). `fstk.media.cadence_map.ivtc_vpy_script` keeps the
+AviSynth is retired (see the [historical refactor plan](../archive/REFACTOR-PLAN-2026-11-20.md), §7.3).
+`fstk.media.cadence_map.ivtc_vpy_script` keeps the
 VapourSynth trim and asserts the expected output frame count inside the generated script, so a
 trim error fails at script evaluation instead of at QC. Test:
 `tests/unit/test_cadence_map.py::test_tail_trim_drops_frames_from_end`.
 
 ## v38 fix (owner approved 2026-11-21)
 
-Prepared in `docs/v38-patches/2026-11-21-findings-0001-0002/` (applies cleanly to v38 at
-`WORKFLOW_VERSION` 38; inspected, not executed — no PowerShell/AviSynth in the dev container):
+Preserved as a [historical patch package](../archive/v38-patches/2026-11-21-findings-0001-0002/)
+(it was inspected, not executed — no PowerShell/AviSynth in the dev container). Do not apply it:
 `dec = fm.TDecimate(...)`, `out = dec.Trim($TrimStart, dec.FrameCount - 1 - $TrimEnd)`, plus an
 `Assert(out.FrameCount == video.frames)` when the manifest has a measured frame count.
 All delivered/worked v38 examples used `tail_trim = 0`, so nothing shipped was affected.

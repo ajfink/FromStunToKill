@@ -16,7 +16,7 @@ macOS chain (``generate_cadence_evidence`` + ``build_map_vpy``) with one path:
    check, so ``cadence-review`` is held only when a measurement falls outside those ranges.
 
 Re-validating this chain on Windows VapourSynth against v38's AviSynth output is still owed
-(REFACTOR-PLAN Phase 4 exit criterion).
+(original refactor-plan exit criterion).
 """
 from __future__ import annotations
 
@@ -59,15 +59,15 @@ def cadence_issues_plain(analysis: dict) -> list[str]:
     out = []
     if float(analysis["period5_agreement_pct"]) < AUTO_ACCEPT["min_period5_pct"]:
         out.append(f"the film pattern is steady in only {analysis['period5_agreement_pct']:.0f}% of the episode "
-                   f"(finished episodes: {AUTO_ACCEPT['min_period5_pct']:.0f}% or more)")
+                   f"(usual range: {AUTO_ACCEPT['min_period5_pct']:.0f}% or more)")
     if int(analysis["unmatched_count"]) > AUTO_ACCEPT["max_unmatched"]:
         out.append(f"{analysis['unmatched_count']} frame(s) have fields that match no neighbor")
     if float(analysis["repair_frame_pct"]) > AUTO_ACCEPT["max_repair_pct"]:
         out.append(f"{analysis['repair_frame_pct']:.1f}% of frames would be repaired "
-                   f"(finished episodes: up to {AUTO_ACCEPT['max_repair_pct']:.0f}%)")
+                   f"(usual range: up to {AUTO_ACCEPT['max_repair_pct']:.0f}%)")
     if int(analysis["insert_count"]) > AUTO_ACCEPT["max_inserts"]:
         out.append(f"{analysis['insert_count']} stretches look like video inserts "
-                   f"(finished episodes: up to {AUTO_ACCEPT['max_inserts']})")
+                   f"(usual range: up to {AUTO_ACCEPT['max_inserts']})")
     return out
 
 
@@ -76,7 +76,7 @@ class CadenceEvidence(Stage):
     id = "cadence-evidence"
     title = "Measure cadence (TFM) and build the repair map"
     description = ("Full-side VapourSynth TFM log, cadence analysis, and repair ranges; accepted automatically "
-                   "inside the ranges of every completed v38 episode, otherwise held for review.")
+                   "inside the established ranges, otherwise held for review.")
     requires = (ValueSet("stack.frames"), ValueSet("audio.pad_frames"), ArtifactExists("stack_master"))
     writes = ("video.tfm_period5_pct", "video.tfm_unmatched", "video.tfm_combed_count",
               "video.tfm_combed_spans", "video.inserts", "video.repair_frames", "video.repair_pct",
@@ -84,7 +84,7 @@ class CadenceEvidence(Stage):
     writes_artifacts = ("tfm_log", "di_map", "cadence_summary", "hybrid_plan", "cadence_sheet")
     resource = "compute"
     review = "cadence-review"
-    review_when = "only when a cadence measurement is outside the v38-calibrated ranges"
+    review_when = "only when a cadence measurement is outside the established ranges"
 
     def plan(self, ctx, params):
         m = ctx.manifest

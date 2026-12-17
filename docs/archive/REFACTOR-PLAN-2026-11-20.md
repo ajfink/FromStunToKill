@@ -1,5 +1,8 @@
 # FromStunToKill — clean-sheet refactor plan
 
+> **Historical planning document; not current contributor guidance.** The application described here has since been built.
+> Current plans are in `docs/DEVLOG.md`; current design decisions and behavior are documented in the ADRs and specifications.
+
 Source: `Z:\fromstuntokill-v15-app` (app branch, `WORKFLOW_VERSION` 38; a git worktree of `Z:\ld-pipeline`)
 Target: `Z:\FromStunToKill` (empty, new tree)
 Status: **approved direction; decisions in §7 recorded 2026-11-20**. Nothing in the source tree or `Z:\ld-pipeline` is modified, and no commits are made by Claude.

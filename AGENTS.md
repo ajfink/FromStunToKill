@@ -1,12 +1,12 @@
 # AGENTS.md — handoff guide for anyone (human or agent) continuing this work
 
-Read this file first, then `docs/DEVLOG.md` (newest entry at the top), then `docs/REFACTOR-PLAN.md`.
+Read this file first, then the current plan at the top of `docs/DEVLOG.md`. Consult the relevant ADRs and specifications
+for the task.
 
 ## What this is
 
-`fstk` (FromStunToKill) is a clean-sheet rebuild of the v38 LaserDisc-to-video pipeline
-(Star Trek LD captures → stacked, IVTC'd, audio-synced deliverable, optionally
-referenced against a DVD). The **goal is output quality**: local CPU time does not matter, and
+`fstk` (FromStunToKill) is a desktop application for turning LaserDisc captures into stacked, IVTC'd, audio-synced
+video, optionally referenced against a DVD. The **goal is output quality**: local CPU time does not matter, and
 replacing or improving components (including Orc) is allowed.
 
 ## Hard rules
@@ -23,8 +23,7 @@ replacing or improving components (including Orc) is allowed.
    verified sync, with the session trailers; they never rewrite history and push to GitHub only when the owner has
    said so.
 3. **Measured, not assumed.** Unknown values stay unset. Never default, never copy another
-   episode's numbers, never infer a convention the runbook does not define. See the ten
-   invariants in `docs/REFACTOR-PLAN.md` §2; each must end up enforced by code + a test.
+   episode's numbers, never infer an undocumented convention. Enforce these invariants in code + a test.
 4. **Validate artifacts, not exit codes.** Every tool call is followed by an artifact check.
 5. **Fail closed.** Unparseable or skipped input fails the check; report expected vs checked.
 6. **No device data in the code tree.** Profiles, manifests, logs, and media live under the
@@ -35,17 +34,17 @@ replacing or improving components (including Orc) is allowed.
 
 - UI: **PySide6** (optional extra `fstk[gui]`), over a service API; the UI never edits manifests directly.
 - **App first, CLI for scripting.** OpenCode/Qwen runbooks are retired.
-- **VapourSynth on every platform.** AviSynth and the PowerShell scripts are retired.
-- In-flight v38 episodes (S01E12/17/18/20) get **imported** after the workflow engine lands;
-  v38 approvals come in as historical and must be re-confirmed.
+- **VapourSynth on every platform.** The old AviSynth processing chain is retired.
+- Existing profiles and episode manifests can be imported without changing their source files.
+  Imported approvals are historical and must be reconfirmed.
 
 ## Layout
 
 ```
 src/fstk/
   core/       errors, identity, hashing/fingerprints, atomic IO + locks, time, redaction
-  config/     machine profile (typed, v38 converter)
-  manifest/   field registry, Manifest model, journaled store, v38 import/export
+  config/     machine profile (typed, legacy-profile importer)
+  manifest/   field registry, Manifest model, journaled store, legacy-manifest importer
   tools/      process runner + external tool adapters (ffmpeg/ffprobe/orc/vspipe/7z)
   media/      pure algorithms (no I/O side effects)
   stages/     declared stages: inputs, outputs, gates, plan/run/verify
@@ -55,19 +54,16 @@ src/fstk/
   ui/         PySide6 app
   cli/        `fstk` entry point
 tests/{unit,characterization,integration,fixtures}
-tools/v38_inventory.py   → docs/v38-inventory.md (v38 file → new home + status)
-docs/  REFACTOR-PLAN.md, DEVLOG.md, adr/, v38-inventory.md
+docs/  DEVLOG.md, adr/, findings/, specs/, archive/
 ```
 
 ## Working conventions
 
 - Python ≥ 3.12, `pip install -e .[dev]` (add `[gui]` for the app).
 - Run `ruff check src tests tools` and `pytest -q` before you hand off; both must be clean.
-- Characterization tests port v38 tests (or real v38 data) to pin behavior **before** improving it.
-  When you deliberately change v38 behavior, say so in the test name/docstring and in DEVLOG.
+- Characterization tests use pinned historical tests or evidence to preserve behavior **before** improving it.
+  Record deliberate behavior changes in the test name/docstring and in DEVLOG.
 - Every manifest field is declared in `fstk/manifest/registry.py`; never write ad hoc keys.
-- Keep `tools/v38_inventory.py` MAP statuses honest (`planned` → `partial` → `ported`), regenerate
-  the inventory with `python tools/v38_inventory.py <v38-tree>`, and check with `--check`.
 - New architectural decisions get an ADR in `docs/adr/NNNN-title.md`.
 - **US English** in everything a person reads (app text, messages, docs, comments): color, center, program, gray,
   behavior, canceled, analyze, -ize (owner, 2026-12-17). Data keys, stage ids, file and schema names that already

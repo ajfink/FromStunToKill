@@ -14,8 +14,8 @@ from .base import ArtifactExists, Stage, StepOutput, StepPlan, register
 class DvdProbe(Stage):
     """Inventory a DVD reference: streams, packet-order (seekability), decoded frame count, hash.
 
-    Replaces the probe half of v38 ``dvd_prep.py``. The packet scan decides whether later
-    stages may ever seek this file (non-monotonic PTS → sequential decode only). Writes a
+    The packet scan decides whether later stages may ever seek this file (non-monotonic PTS →
+    sequential decode only). Writes a
     report; records no manifest values (the DVD's role is an operator choice).
     """
 

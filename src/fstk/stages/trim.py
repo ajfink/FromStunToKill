@@ -150,7 +150,7 @@ class VideoTrim(Stage):
     id = "video-trim"
     title = "Trims, DELTA and the encode script"
     description = ("Exact IVTC frame map (tagged probe); head at the program's fade-up (DVD origin, or the "
-                   "v38-prior fade-up without a DVD); tail only if the LD has picture the DVD lacks; writes "
+                   "established no-DVD fade-up); tail only if the LD has picture the DVD lacks; writes "
                    "the verified encode script.")
     requires = (Custom("route", _route), Custom("program start", _start_chosen), Custom("picture", _picture_chosen),
                 Custom("side end", _end_chosen), ValueSet("audio.pad_frames"),

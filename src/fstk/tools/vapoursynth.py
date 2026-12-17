@@ -1,4 +1,4 @@
-"""VapourSynth adapter (``vspipe``) — the frame server on every platform (REFACTOR-PLAN §7.3).
+"""VapourSynth adapter (``vspipe``) — the frame server on every platform (archived refactor plan §7.3).
 
 Carried over from v38 ``vspipe_util.py`` / ``generate_cadence_evidence.py``:
 * vspipe stderr is always drained (it can emit > 64 KB of warnings and deadlock otherwise) —

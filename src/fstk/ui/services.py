@@ -1847,7 +1847,7 @@ class Services:
             if stage == "encode-final":
                 frames = int(ws.store.load().get("video.frames") or 0)
                 params = {"planned_gib": round(frames * 110_000 / 2**30, 2),
-                          "estimate_basis": f"{frames} output frames × 110000 B (v38 deliveries ≈ 72 KB/frame)"}
+                          "estimate_basis": f"{frames} output frames × 110000 B (typical output ≈ 72 KB/frame)"}
             steps.append({"id": sid, "stage": stage, "after": [prev] if prev else [], "params": params})
             prev = sid
         plan = {"schema": PLAN_SCHEMA, "episode": ws.episode.canonical, "job": job, "steps": steps}
@@ -2304,7 +2304,7 @@ class Services:
             params: dict[str, Any] = {}
             if stage == "encode-final":
                 params = {"planned_gib": round(frames * 110_000 / 2**30, 2),
-                          "estimate_basis": f"{frames} output frames × 110000 B (v38 deliveries ≈ 72 KB/frame)"}
+                          "estimate_basis": f"{frames} output frames × 110000 B (typical output ≈ 72 KB/frame)"}
             steps.append({"id": sid, "stage": stage, "after": [prev] if prev else [], "params": params})
             prev = sid
         plan = {"schema": PLAN_SCHEMA, "episode": ws.episode.canonical, "job": job, "steps": steps}

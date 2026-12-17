@@ -32,7 +32,7 @@ computer's Python environment; it is rebuilt on the next start).
    VapourSynth and the plugin set. Versions are pinned in `vendor/vapoursynth-plugins/LOCK.json`; on an Apple
    Silicon Mac the verified wheels in `vendor/` are installed first.
 3. **Setup wizard** (only when the computer has no profile yet, or on `setup`). It finds FFmpeg, FFprobe, VapourSynth,
-   Decode-Orc, RIFE, 7-Zip and curl; offers to install FFmpeg and 7-Zip through the system package manager
+   Decode-Orc, 7-Zip and curl; offers to install FFmpeg and 7-Zip through the system package manager
    (winget / Homebrew / apt / pacman) and shows the exact command first; asks for the data and media folders
    (checking free space), and optionally the downloads, DVD and shared folders. It then runs the readiness check
    and lists anything still failing.
@@ -53,8 +53,6 @@ Where things live on each computer (never inside the app folder):
 | 7-Zip (unpacks the .7z EFM archives) | `winget install 7zip.7zip` | `brew install sevenzip` (the program is `7zz`) | p7zip |
 | VapourSynth + plugins | in fstk's own environment (pinned wheels) | same | same |
 | Decode-Orc 2.11.1 | downloaded from its GitHub release: MSI (+ Visual C++ runtime if missing) | DMG → `~/Applications/orc-gui.app` | Flatpak for this user + `orc-cli` wrapper |
-| RIFE engine (rife-ncnn-vulkan) | downloaded from nihui's GitHub release (zip) into fstk's tools folder | same | same (Vulkan driver needed) |
-| RIFE model `rife-v4.26` | downloaded (ncnn files, pinned + verified) next to the engine | same | same |
 
 Setup offers each install and shows the exact command first; nothing is installed without a yes. It looks for
 programs on PATH **and** in the places a double-clicked launcher cannot see — on macOS `/opt/homebrew/bin`,
@@ -64,19 +62,11 @@ is not on the launcher's PATH. If a tool is still missing, run `FromStunToKill.c
 installing it by hand; `check` re-reports without changing anything.
 
 If you keep tools in the shared folder (Settings → Folders → shared folder), setup also looks in
-`<shared folder>/tools`, so one copy of the RIFE engine and model can serve every machine. A file there is used
-even without the executable bit, which a Windows share often drops.
+`<shared folder>/tools`. A file there is used even without the executable bit, which a Windows share often drops.
 
-## What is never installed for you
+## Manual installation notes
 
-* **The RIFE model** is `rife-v4.26` on every platform (it changes the repaired frames, so all machines must match).
-  The engine zip only carries models up to 4.6, so setup downloads 4.26 separately: the ncnn files from
-  TNTwise's `rife-ncnn-vulkan` at one fixed commit, each checked against a recorded size and SHA-256, into the folder
-  next to the engine. It is a converted Practical-RIFE 4.26; if your other machines use a different conversion, copy
-  that folder over it so every machine matches. A `rife-v4.26` folder already next to the engine or in the shared
-  `tools` folder is used instead of downloading. A profile that still names another model is moved to the standard one
-  (and the start-time check reports it).
-* **Decode-Orc** is installed for you, but only the *pinned* release (2.11.1 on the owner's machines), because its
+* **Decode-Orc** can be installed for you, but only the *pinned* release (2.11.1 on the owner's machines), because its
   version changes the pixels and the audio. Setup asks first, reads GitHub's release list, downloads the file
   for your system, checks its size and SHA-256, and installs it: Windows runs the (unsigned) MSI, so Windows asks
   for permission once, after installing the Visual C++ runtime if the PC lacks it; macOS (Apple silicon) copies
@@ -85,11 +75,6 @@ even without the executable bit, which a Windows share often drops.
   wrapper. If 2.11.1 is not on GitHub's list setup names the newest one and asks before installing it; if the
   network or the installer fails it prints the manual steps and carries on.
 * Fedora/RHEL: FFmpeg with x265 needs RPM Fusion, so the wizard gives instructions instead of installing.
-* **RIFE on macOS and Linux.** Only needed to repair single-frame PAD blanks. Unpack the release to
-  `~/tools/rife-ncnn-vulkan` (the macOS build runs on Metal through MoltenVK; Linux needs a Vulkan driver) and put
-  **the same model folder the other machines use** beside it — `rife-v4.26` on the owner's Windows machines — or in
-  the shared folder's `tools` directory. A different model repairs frames differently, which is why setup never
-  picks one for you.
 
 ## Using one folder from several computers
 
@@ -107,8 +92,6 @@ Notes:
   (Debian/Ubuntu: `sudo apt install libxcb-cursor0 libegl1 libgl1 libxkbcommon-x11-0 libdbus-1-3 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0`)
   and `python3-venv` if the `venv` module is split out.
 * Windows may show a SmartScreen prompt for a launcher run from a network location: choose "Run anyway".
-* Retire `tools\windows\setup-fstk.ps1` / `tools\windows\FromStunToKill.cmd` (the old Windows-only scripts): this
-  launcher does the same and more.
 
 ## Install kit: setting up more computers without the internet
 
@@ -136,5 +119,5 @@ kit's copy is skipped when it does not run and setup falls back to Homebrew as b
 ## Every start checks the tools
 
 `FromStunToKill.command` / `.cmd` / `.sh` look at this computer's profile on every start. A tool whose file has
-disappeared, a required tool that was never found, or an optional one (RIFE, 7-Zip) that was never set up is listed,
+disappeared, a required tool that was never found, or an optional one (7-Zip) that was never set up is listed,
 and — in a terminal only — setup is offered right there. Answer `n` to start the app anyway.

@@ -333,7 +333,7 @@ class EfmDecode(Stage):
             caps = [c for c in caps if c["label"] in wanted]
         (video, source, amplitude), formats_from = _source_formats(ctx, m)
         if source != "Composite":
-            raise GateError("automatic EFM decoding requires composite TBC sources (v38 rule); "
+            raise GateError("automatic EFM decoding requires composite TBC sources (legacy capture rule); "
                             f"{formats_from} declares {source}")
         existing = m.get("audio.efm_provenance") or {}
         run = f"{utc_stamp()[:15].lower()}-{secrets.token_hex(3)}"

@@ -2,7 +2,7 @@
 
 FromStunToKill (`fstk`) turns LaserDisc captures into finished video files. It combines several captures of the
 same disc into one cleaner picture and decodes the disc's digital audio. It also restores the original film frames
-and encodes a single Matroska file, optionally checked against the DVD of the same programme. The app
+and encodes a single Matroska file, optionally checked against the DVD of the same program. The app
 started with *Star Trek: Deep Space Nine* and *Voyager* LaserDiscs; it works with any LaserDisc: films, and series
 you name yourself.
 
@@ -36,7 +36,7 @@ app asks, shows you what it measured, and records your answer.
 - Plenty of disk space: one episode needs several hundred GiB while it is being worked on. The app checks free space
   before every step.
 - The launcher installs or finds everything else: a private Python, FFmpeg (with x265), VapourSynth and its plugins,
-  Decode-Orc, RIFE and 7-Zip. It asks before installing anything.
+  Decode-Orc and 7-Zip. It asks before installing anything.
 
 ## Install and start
 
@@ -91,9 +91,8 @@ Read [`AGENTS.md`](AGENTS.md) before contributing: it has the project's rules (m
 rewrites, an ADR for each design decision) and the checkpoint log format. The code is in `src/fstk/`; its layout
 is described in [`docs/adr/0001-architecture.md`](docs/adr/0001-architecture.md).
 
-FromStunToKill began as a rebuild of an earlier script pipeline ("v38"). Data from that pipeline can still be
-imported, read-only (`fstk profile import`, `fstk manifest import`); see
-[`docs/v38-reference.md`](docs/v38-reference.md).
+Existing profiles and episode manifests can be imported without changing their source files (`fstk profile import`,
+`fstk manifest import`). See the [legacy import notes](docs/v38-reference.md).
 
 ## Acknowledgements
 

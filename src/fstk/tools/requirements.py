@@ -7,7 +7,7 @@ Policy (owner decision 2026-11-22):
   the QTGMC option rename that broke the S01E20 smoke run was a *newer* library). ``None`` = no known ceiling.
 * ``probe``        — a capability test that does not trust version numbers (plugin loads, encoder and pixel
   format exist, API symbol present). A failed probe FAILS regardless of version.
-* ``pinned``       — output-affecting tools (Orc, RIFE model, x265 build): never fail on version, but any
+* ``pinned``       — output-affecting tools (Orc, x265 build): never fail on version, but any
   difference from the version an episode was last built with is reported as drift (see ``compare_versions``).
 
 Actual resolved versions are recorded per run (``record_versions``) so every output is traceable.

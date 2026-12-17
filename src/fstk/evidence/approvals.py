@@ -10,7 +10,7 @@ An approval record is an immutable JSON file (exclusive create, never edited) ho
 ``status()`` re-verifies all bindings. If any evidence file changed or any bound manifest
 value differs, the approval is **stale** and no longer satisfies a gate; the stage must
 regenerate evidence and a human must decide again. Records imported from v38 carry
-``origin: "v38"`` and are always treated as historical (never current) — REFACTOR-PLAN §7.4.
+``origin: "v38"`` and are always treated as historical (never current) — archived refactor plan §7.4.
 """
 from __future__ import annotations
 
@@ -90,7 +90,7 @@ class ApprovalBook:
             return ApprovalStatus("missing", None, ("no decision recorded",))
         latest = rows[-1]
         if latest.get("origin") == "v38":
-            return ApprovalStatus("historical", latest, ("imported from v38; re-confirm in fstk",))
+            return ApprovalStatus("historical", latest, ("imported earlier; re-confirm in fstk",))
         if latest["decision"] == "REJECTED":
             return ApprovalStatus("rejected", latest, (latest.get("note", ""),))
         reasons: list[str] = []

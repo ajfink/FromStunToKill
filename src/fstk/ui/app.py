@@ -13,9 +13,7 @@ Plans run on a worker ``QThread`` and stream engine events back through a signal
 thread never blocks on media work. Review decisions require a non-empty note and are bound
 to exactly the evidence files listed for the step.
 
-Review windows (``fstk.ui.reviews``): EFM capture choice with A/B audition, and the delivery QC
-review. Other workbenches (alignment, cadence, PAD, retime) are not ported yet; v38's Tkinter
-workbenches remain the reference (docs/v38-inventory.md).
+Review windows (``fstk.ui.reviews``): EFM capture choice with A/B audition, and the delivery QC review.
 """
 from __future__ import annotations
 
@@ -1456,7 +1454,7 @@ class MainWindow(QMainWindow):
             note = d["note"].splitlines()[0] if d["note"] else ""
             item = QListWidgetItem(f"{when}  {name}: {word} by {d['actor'] or 'unknown'}"
                                    + (f" — {note[:90]}{'…' if len(note) > 90 else ''}" if note else "")
-                                   + (" (imported from v38)" if d.get("origin") == "v38" else ""))
+                                   + (" (imported earlier decision)" if d.get("origin") == "v38" else ""))
             item.setData(Qt.ItemDataRole.UserRole, d)
             item.setToolTip(d["note"] or "(no note)")
             self.review_history.addItem(item)

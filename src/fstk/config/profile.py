@@ -313,7 +313,7 @@ class Profile:
     def from_dict(cls, data: Mapping[str, Any], *, path: Path | None = None) -> Profile:
         if data.get("schema") != SCHEMA:
             raise ConfigError(f"{path or 'profile'}: schema must be {SCHEMA!r} "
-                              f"(v38 machine.json files are converted with `fstk profile import`)")
+                              f"(legacy machine.json files are converted with `fstk profile import`)")
         tools, retired = _without_retired(data.get("tools") or {})
         try:
             limits_raw = dict(data.get("limits") or {})
@@ -361,7 +361,7 @@ class Profile:
         p = Path(path) if path else default_profile_path()
         if not p.exists():
             raise ConfigError(f"no machine profile at {p}; create one with `fstk profile init` "
-                              "or convert a v38 machine.json with `fstk profile import`")
+                              "or convert a legacy machine.json with `fstk profile import`")
         try:
             doc = read_json(p)
         except ValueError as exc:
@@ -562,11 +562,11 @@ def convert_v38_profile(v38: Mapping[str, Any], *, data_root: str, media_root: s
     pure = PureWindowsPath if os_name == "windows" else PurePosixPath
     media = media_root or (str(pure(work).parent) if work else "")
     if not media:
-        raise ConfigError("cannot infer media_root from v38 roots.work; pass media_root explicitly")
+        raise ConfigError("cannot infer media_root from legacy roots.work; pass media_root explicitly")
     sources = {k: roots_v38[k] for k in ("downloads_root", "dvd_root") if roots_v38.get(k)}
     template = roots_v38.get("downloads_template") or ""
     if template and "{episode}" not in template:
-        notes.append(f"v38 downloads_template {template!r} is episode-specific; replaced with the default")
+        notes.append(f"legacy downloads_template {template!r} is episode-specific; replaced with the default")
         template = ""
     for retired in ("runbook_dir", "archive_share", "avs"):
         if roots_v38.get(retired):

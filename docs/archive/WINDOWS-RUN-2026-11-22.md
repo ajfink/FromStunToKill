@@ -1,7 +1,7 @@
 # First real Windows run — DS9:S01E20 (2026-11-22)
 
-> Installing and starting on a new computer is now `FromStunToKill.cmd` (see `INSTALL.md`); the setup steps below
-> that use `tools\windows\setup-fstk.ps1` are superseded.
+> **Historical run record; do not use as setup instructions.** Use the current launcher and `INSTALL.md`.
+> The Windows-only setup scripts formerly referenced here have been retired.
 
 The first full fstk run on PC-A. The aim is a finished episode and the A/V review in the app.
 Several parts have only run on Linux so far, so this run's second job is to show where Windows breaks.

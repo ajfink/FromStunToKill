@@ -79,7 +79,7 @@ def is_final_output(name: str, code: str, stem: str | None = None) -> bool:
 
 @register
 class Remux(Stage):
-    """Stream-copy only; LD stereo default; packet-identity proof per copied stream (v38 remux)."""
+    """Stream-copy only; LD stereo default; packet-identity proof per copied stream."""
 
     id = "remux"
     title = "Remux (stream copy)"

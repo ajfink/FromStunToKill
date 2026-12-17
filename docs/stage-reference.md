@@ -34,10 +34,10 @@ Records one A/V review round (per-chunk in sync / audio early / audio late) and 
 
 ## `cadence-evidence` — Measure cadence (TFM) and build the repair map
 
-Full-side VapourSynth TFM log, cadence analysis, and repair ranges; accepted automatically inside the ranges of every completed v38 episode, otherwise held for review.
+Full-side VapourSynth TFM log, cadence analysis, and repair ranges; accepted automatically inside the established ranges, otherwise held for review.
 
 - resource: compute
-- human review: cadence-review (only when a cadence measurement is outside the v38-calibrated ranges)
+- human review: cadence-review (only when a cadence measurement is outside the established ranges)
 - requires: value:stack.frames, value:audio.pad_frames, artifact:stack_master
 - writes: video.tfm_period5_pct, video.tfm_unmatched, video.tfm_combed_count, video.tfm_combed_spans, video.inserts, video.repair_frames, video.repair_pct, video.hybrid_seconds
 - artifacts: tfm_log, di_map, cadence_summary, hybrid_plan, cadence_sheet
@@ -86,8 +86,8 @@ Measures the LD audio clock against the DVD stereo through the picture alignment
 
 Inventory a DVD reference: streams, packet-order (seekability), decoded frame count, hash.
 
-Replaces the probe half of v38 ``dvd_prep.py``. The packet scan decides whether later
-stages may ever seek this file (non-monotonic PTS → sequential decode only). Writes a
+The packet scan decides whether later stages may ever seek this file (non-monotonic PTS →
+sequential decode only). Writes a
 report; records no manifest values (the DVD's role is an operator choice).
 
 - resource: prep
@@ -178,7 +178,7 @@ Full decode + single black frames, frame count, stream inventory, seekability, p
 
 ## `remux` — Remux (stream copy)
 
-Stream-copy only; LD stereo default; packet-identity proof per copied stream (v38 remux).
+Stream-copy only; LD stereo default; packet-identity proof per copied stream.
 
 - resource: prep
 - human review: —
@@ -228,7 +228,7 @@ One sequential pass over the chain: levels, grain, chroma noise, dropouts, activ
 
 ## `video-trim` — Trims, DELTA and the encode script
 
-Exact IVTC frame map (tagged probe); head at the program's fade-up (DVD origin, or the v38-prior fade-up without a DVD); tail only if the LD has picture the DVD lacks; writes the verified encode script.
+Exact IVTC frame map (tagged probe); head at the program's fade-up (DVD origin, or the established no-DVD fade-up); tail only if the LD has picture the DVD lacks; writes the verified encode script.
 
 - resource: compute
 - human review: —

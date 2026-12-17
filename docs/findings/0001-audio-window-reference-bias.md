@@ -39,10 +39,10 @@ rate-proportional term.
   `ORIGIN_AGREEMENT_S` = ¼ output frame ≈ 10.4 ms. **Provisional** until calibrated on S01E20's saved
   window data and E07 — record the calibration here when done. Disagreement → A/V review clips;
   nothing is chosen automatically.
-* **v38:** `docs/v38-patches/2026-11-21-findings-0001-0002/` adds an exact center-referenced fit
-  block to `measure_audio_rate.py` reports (additive; existing fields unchanged). Writing into the
-  live v38 tree was blocked, so the owner applies it. Nothing delivered used the biased intercepts
-  (DVD-backed correction was always blocked; E07/E10 used the duration/PAD route).
+* **Historical patch:** `docs/archive/v38-patches/2026-11-21-findings-0001-0002/` records the
+  proposed center-referenced fit change to the former application. It is not to be applied to the
+  frozen source tree. Nothing delivered used the biased intercepts (DVD-backed correction was
+  always blocked; E07/E10 used the duration/PAD route).
 
 ## Original proposal
 * fstk's measurement stage records **window-centre** pairs (`wav_start + W/2`,

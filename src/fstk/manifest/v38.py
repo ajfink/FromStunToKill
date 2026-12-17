@@ -7,7 +7,7 @@ equivalent to ``doc``. Equivalence treats v38's null/empty placeholders (``null`
 
 Imported values are tagged ``origin: "v38"``. Records (capture selection, trim/cadence
 reviews) are carried as historical: the new approval model requires them to be confirmed
-again before they can gate a stage (REFACTOR-PLAN §7.4).
+again before they can gate a stage (archived refactor plan §7.4).
 """
 from __future__ import annotations
 

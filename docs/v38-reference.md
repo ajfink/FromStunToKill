@@ -18,4 +18,5 @@ What "reference" means:
   finding (`docs/findings/`) or ADR with the measured reason. Owner instruction: accepted v38
   values are not assumed to be ideal; where fstk can determine a better value automatically, it
   does, and the finding records how the two compare.
-- `docs/v38-inventory.md` is generated from this tree with `tools/v38_inventory.py`.
+- The rebuild-time file crosswalk was a temporary planning aid and has been retired; it is not a
+  current backlog or contributor guide.

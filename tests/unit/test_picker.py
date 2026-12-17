@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -127,7 +128,7 @@ def test_picker_downloads_one_episode_to_its_own_folder(services, qtbot, tmp_pat
     assert str(big) not in str(sources.sources.get("downloads_root"))
     ep = services.episodes()[0]
     manifest = services.profile.episode_state_dir(ep) / "manifest" / "manifest.json"
-    assert str(big) in manifest.read_text()
+    assert json.loads(manifest.read_text(encoding="utf-8"))["sources"]["downloads_base"] == str(big)
 
 
 def test_special_extended_episode_creates_emissary_as_a_linked_pair(services, qtbot):

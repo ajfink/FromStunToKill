@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import json
 import shutil
+from pathlib import Path
 
 import pytest
 
-from fstk.config.profile import SCHEMA, Profile
+from fstk.config.profile import SCHEMA, Profile, current_os
 from fstk.core.errors import ConfigError, WorkflowError
 from fstk.core.identity import EpisodeId
 from fstk.evidence.approvals import ApprovalBook
@@ -24,7 +25,7 @@ EP = EpisodeId.parse("VOY:S01E01")
 def machine(tmp_path, name, shared, volume_mount):
     base = tmp_path / name
     (base / "cfg").mkdir(parents=True)
-    prof = Profile.from_dict({"schema": SCHEMA, "machine": name, "os": "linux", "data_root": str(base / "data"),
+    prof = Profile.from_dict({"schema": SCHEMA, "machine": name, "os": current_os(), "data_root": str(base / "data"),
                               "media_root": str(base / "media"), "shared_root": str(shared),
                               "volumes": {"media-hdd": str(volume_mount)}, "limits": {"min_free_gb": 0.001}},
                              path=base / "cfg" / "machine.json")
@@ -62,12 +63,12 @@ def test_a_host_name_matches_whatever_case_it_is_spelled_in(tmp_path, pair):
     pc_a, _, _ = pair
     ident = load_or_create(pc_a)
     devices = tmp_path / "devices"
-    folder = claim_folder(devices, ident, os_name="linux")
+    folder = claim_folder(devices, ident, os_name=pc_a.os)
     for spelling in ("pc-a", "Pc-A", " PC-A "):
         renamed = Profile.from_dict({**pc_a.to_dict(), "machine": spelling}, path=pc_a.path)
         same = load_or_create(renamed)
         assert same.instance_id == ident.instance_id and same.name == ident.name
-        assert claim_folder(devices, same, os_name="linux") == folder
+        assert claim_folder(devices, same, os_name=pc_a.os) == folder
 
 
 def test_portable_paths_round_trip_across_os_spellings():
@@ -122,7 +123,7 @@ def test_presence_handoff_adopt_and_freeze(pair):
     rep = mt.adopt(EP, source=lt.device, actor="op@mac")
     assert rep["from"]["device"] == lt.device and rep["unmapped_tokens"] == []
     m = EpisodeWorkspace(mac, EP).store.load()
-    assert m.doc["sources"]["downloads_override"] == str(mac.volumes["media-hdd"] + "/" + folder.name)
+    assert m.doc["sources"]["downloads_override"] == str(Path(mac.volumes["media-hdd"]) / folder.name)
     assert m.capture_labels == ["L1", "P2"]
     mws = EpisodeWorkspace(mac, EP)
     assert mws.store.journal()[0]["origin"] == "shared-adopt"
@@ -193,7 +194,7 @@ def test_media_inventory_reports_missing_and_different(pair):
     status = {r["artifact"]: r["status"] for r in rep["media"] if not r.get("capture")}
     assert status == {"ld_native": "present", "stack_master": "missing"}
 
-    assert json.loads((mac.episode_state_dir(EP) / "adopted.json").read_text())["media"] == rep["media"]
+    assert json.loads((mac.episode_state_dir(EP) / "adopted.json").read_text(encoding="utf-8"))["media"] == rep["media"]
 
 
 def test_media_travels_through_the_shared_folder_and_is_verified(pair, tmp_path):
@@ -219,7 +220,7 @@ def test_media_travels_through_the_shared_folder_and_is_verified(pair, tmp_path)
     assert row["status"] == "missing" and "not in the shared folder yet" in row["how"]
     from fstk.workspace import machines
 
-    machines.publish(mt.devices, device=mt.device, machine="MAC", os_name="linux", running=[], queued=[], medians={},
+    machines.publish(mt.devices, device=mt.device, machine="MAC", os_name=mac.os, running=[], queued=[], medians={},
                      volumes=list(mac.volumes))              # the Mac says it reaches the media disk itself
     seen = []
     staged = lt.stage_media(EP, progress=lambda done, total, name: seen.append((done, total)))
@@ -688,7 +689,7 @@ def test_a_hand_off_the_target_took_over_can_be_removed_by_hand_on_the_sender(pa
     assert svc.taken_over_by(EP) == mt.device
     svc.remove_episode(EP, {"project", "files"})
     assert not master.exists() and not pc_a.episode_state_dir(EP).exists()
-    assert json.loads((lt._own(EP) / "status.json").read_text())["state"] == "released"
+    assert json.loads((lt._own(EP) / "status.json").read_text(encoding="utf-8"))["state"] == "released"
 
 
 def _handed_to_mac(pair, *, base=r"D:\LaserDisc"):
@@ -715,7 +716,7 @@ def test_an_adopted_episode_downloads_to_this_machines_default_not_the_senders_d
     assert "downloads_base" not in sources
     assert rep["downloads_choices_dropped"] == {"downloads_base": r"D:\LaserDisc"} and rep["downloads_localized"]
     # a folder both machines reach (a named volume) is the same folder here: that choice stays
-    assert sources["downloads_override"] == str(mac.volumes["media-hdd"] + "/" + folder.name)
+    assert sources["downloads_override"] == str(Path(mac.volumes["media-hdd"]) / folder.name)
     receiver = Profile.from_dict({**mac.to_dict(), "sources": {"downloads_root": str(tmp_path / "mac-downloads")}},
                                  path=mac.path)
     ep_sources = {k: v for k, v in sources.items() if k != "downloads_override"}
@@ -728,7 +729,7 @@ def test_an_episode_adopted_before_the_rule_is_repaired_once(pair):
     mt.adopt(EP, source=lt.device, actor="op@mac")
     store = EpisodeWorkspace(mac, EP).store
     marker = mac.episode_state_dir(EP) / "adopted.json"
-    old = json.loads(marker.read_text())
+    old = json.loads(marker.read_text(encoding="utf-8"))
     old.pop("downloads_localized"), old.pop("downloads_choices_dropped")
     marker.write_text(json.dumps(old))                             # as an earlier version left it
     with store.transaction(by="t", reason="an older adoption kept the sender's choices") as w:
@@ -738,7 +739,7 @@ def test_an_episode_adopted_before_the_rule_is_repaired_once(pair):
     assert mt.localize_downloads(EP) == {"downloads_base": r"D:\LaserDisc"}
     sources = store.load().doc["sources"]
     assert "downloads_base" not in sources and "downloads_override" in sources     # the folder holding the captures stays
-    assert json.loads(marker.read_text())["downloads_localized"]
+    assert json.loads(marker.read_text(encoding="utf-8"))["downloads_localized"]
     with store.transaction(by="t", reason="the person chooses a folder on this machine afterwards") as w:
         src = dict(w.doc["sources"])
         src["downloads_base"] = str(mac.data_root / "mine")
@@ -752,7 +753,7 @@ def test_an_override_that_does_not_hold_the_captures_here_is_dropped_by_the_repa
     mt.adopt(EP, source=lt.device, actor="op@mac")
     store = EpisodeWorkspace(mac, EP).store
     marker = mac.episode_state_dir(EP) / "adopted.json"
-    old = json.loads(marker.read_text())
+    old = json.loads(marker.read_text(encoding="utf-8"))
     old.pop("downloads_localized")
     marker.write_text(json.dumps(old))
     with store.transaction(by="t", reason="the sender's folder, which this machine does not have") as w:
@@ -785,7 +786,7 @@ def test_a_hand_off_during_the_download_brings_what_is_downloaded_and_the_downlo
         base = tmp_path / name
         (base / "cfg").mkdir(parents=True)
         (base / "dl").mkdir()
-        profs.append(Profile.from_dict({"schema": SCHEMA, "machine": name, "os": "linux",
+        profs.append(Profile.from_dict({"schema": SCHEMA, "machine": name, "os": current_os(),
                                         "data_root": str(base / "data"), "media_root": str(base / "media"),
                                         "shared_root": str(shared), "sources": {"downloads_root": str(base / "dl")},
                                         "limits": {"min_free_gb": 0.001}}, path=base / "cfg" / "machine.json"))

@@ -538,6 +538,71 @@ def test_wind_down_finishes_the_running_step_then_resumes_at_the_next_one(env):
     assert all(st["status"] == "passed" for st in again["steps"].values()) and CALLS["space"] == 3
 
 
+def test_wind_down_lock_cleanup_error_keeps_the_queue_item_resumable(env, monkeypatch):
+    """A sharing violation removing the job lock must not turn a saved restart wind-down into a queue failure."""
+    from fstk.core import fsio
+    from fstk.workflow.queue import QUEUED, outcome
+
+    prof, _ws, _src, ledger = env
+    p = plan("wind-lock", step("a", "t-space", gib=0.001),
+             step("b", "t-space", ["a"], gib=0.001))
+    engine = None
+
+    def request_restart(ev):
+        if ev.get("kind") == "step-start" and ev.get("step") == "a":
+            engine.wind_down.set()
+
+    engine = Engine(prof, p, actor="tester", ledger=ledger, events=request_restart)
+    real_unlink = fsio.Path.unlink
+
+    def unlink(path, *args, **kwargs):
+        if path == engine.lock_path:
+            exc = PermissionError(13, "sharing violation", str(path))
+            exc.winerror = 32
+            raise exc
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(fsio.Path, "unlink", unlink)
+    monkeypatch.setattr(fsio.time, "sleep", lambda _delay: None)
+    state = engine.run()
+
+    assert state["steps"]["a"]["status"] == "passed"
+    assert state["steps"]["b"]["status"] == "interrupted"
+    assert outcome(state, cancelled=False)[0] == QUEUED
+    assert engine.lock_path.is_file()                 # old PID's lock is reclaimed after the restart
+    assert not engine.episode_lock_path.exists()
+
+
+def test_wind_down_lock_cleanup_error_does_not_undo_a_finished_job(env, monkeypatch):
+    from fstk.core import fsio
+    from fstk.workflow.queue import DONE, outcome
+
+    prof, _ws, _src, ledger = env
+    p = plan("wind-finished-lock", step("a", "t-space", gib=0.001))
+    engine = None
+
+    def request_restart(ev):
+        if ev.get("kind") == "step-start" and ev.get("step") == "a":
+            engine.wind_down.set()
+
+    engine = Engine(prof, p, actor="tester", ledger=ledger, events=request_restart)
+    real_unlink = fsio.Path.unlink
+
+    def unlink(path, *args, **kwargs):
+        if path == engine.lock_path:
+            exc = PermissionError(13, "sharing violation", str(path))
+            exc.winerror = 32
+            raise exc
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(fsio.Path, "unlink", unlink)
+    monkeypatch.setattr(fsio.time, "sleep", lambda _delay: None)
+    state = engine.run()
+
+    assert state["steps"]["a"]["status"] == "passed"
+    assert outcome(state, cancelled=False)[0] == DONE
+
+
 @register
 class TDownload(Stage):
     id = "t-download"

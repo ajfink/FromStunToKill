@@ -8,11 +8,11 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP245 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP246 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP234 (pushed 2026-12-17 on the
-owner's word); CP235–CP245 are not pushed.
+owner's word); CP235–CP246 are not pushed.
 Push only when the owner says so.
-**Updated:** 2026-12-17 by OpenCode (O15 claimed).
+**Updated:** 2026-12-17 by OpenCode (O15 follow-up).
 
 ## In progress / open
 
@@ -29,10 +29,11 @@ Push only when the owner says so.
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
 | O12 | Optional "Upscale with Topaz": a second `… - LD Upscale.mkv` from Topaz Video AI's CLI (project doc `claude/TOPAZ-UPSCALE-SPEC.md`) | owner | **parked** (owner 2026-12-16: "save this for later"); spec drafted; Legion has the perpetual Video AI 7.1.5 (CLI allowed) | When picked up: owner's stills test of candidates A/B (spec §6.1), then decisions T2–T7, then build. |
 | O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–H, 2026-12-17) | **done** (CP237–CP243) | Owner: update each machine and try the window as a first-time user would (welcome panel with an empty list, the picker, the stage strip, a review). Follow-ups not in the walkthrough are listed at the end of `docs/UI-PLAN.md`. |
-| O15 | Prevent Windows lock-release sharing violations from marking restart wind-downs failed | OpenCode (2026-12-17) | in progress | Retry WinError 32 unlink failures; preserve the saved interrupted outcome only during restart wind-down; test locks remain exclusive and stale locks recover after exit. |
+| O15 | Verify the S01E08 delivery resumes after the Windows lock-release fix (CP246) | owner (Flex) | code fixed; real-machine check pending | Update the Flex, then Retry the failed S01E08 delivery. Confirm audio-quality, remux and QC run without a lock-release error; send a new bundle if it recurs. |
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP246 (OpenCode): WinError 32 during lock cleanup retries; restart wind-down keeps its saved, resumable queue result.
 - CP245 a download restarted mid-file reads again only the file it stopped in (sidecars now remembered too)
 - CP244 Progress: one row per stage, the earlier run's steps inside it, finished stages green; All episodes sorted by show, season, episode
 - CP243 UI plan batch H: plain first sentences in step tooltips, films show their title; README screenshots retaken — UI plan complete
@@ -5070,3 +5071,22 @@ Owner asked to confirm that when the app restarts during a download, only the in
   `test_intake_flow::test_a_restarted_download_reads_again_only_the_file_it_stopped_in` (the whole step through
   the engine, with copies ranked; fails without the fix: a sidecar was read again). Full suite: 1348 passed,
   1 skipped.
+
+
+## CP246 — Lock sharing violations no longer mask restart wind-down (2026-12-17)
+
+The LenovoFlex CP236 bundle's S01E08 delivery had passed encode. The retimed 5.1 had one local mismatch at 3:03,
+which was approved as "Close enough"; `audio-quality` had not started. The app was winding down for restart, so
+unfinished stages were saved as interrupted. Queue status became failed only because Windows raised WinError 32
+while `exclusive_lock` unlinked `.job.lock` during context cleanup, masking the engine's resumable result.
+
+- `core/fsio.py`: lock removal retries only WinError 32 with short bounded backoff, both on release and stale-lock
+  takeover. Other permission errors still fail immediately; a persistently held lock raises `LockReleaseError` and is
+  not silently treated as free.
+- `workflow/engine.py`: if lock cleanup still fails during a restart wind-down, and the saved state has no failed or
+  blocked stage, return that state instead of converting it to a queue crash. The queue can report queued (or done); the
+  next process reclaims the lock after the old PID exits. Outside that case, the lock error remains visible and fail-closed.
+- Tests: transient and persistent WinError 32; a still-live owner cannot be bypassed; restart-wind-down returns a
+  queued outcome, and a completed run remains done. Focused lock/engine/stale-lock tests: 9 passed. `compileall` and
+  `git diff --check` passed. A broader Windows subset printed 118 passed, 1 skipped and 2 deselected but exited nonzero;
+  `ruff` is not installed in the test environment. Real Flex verification remains open under O15.

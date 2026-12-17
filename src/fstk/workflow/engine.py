@@ -632,17 +632,31 @@ class Engine:
         return self.ws.state_dir / ".episode-run.lock"
 
     def _run_locked(self) -> dict[str, Any]:
-        from fstk.core.fsio import LockHeldError
+        from fstk.core.fsio import LockHeldError, LockReleaseError
 
-        with contextlib.ExitStack() as held:
-            self._phase("taking the episode lock")
-            try:
-                held.enter_context(exclusive_lock(self.episode_lock_path, purpose=f"job:{self.job}", break_stale=True))
-            except LockHeldError as exc:
-                other = (exc.info.purpose or "").removeprefix("job:").removeprefix("job_") or "another job"
-                raise WorkflowError(f"{self.episode} is already being run by {other}; one job of an episode runs at "
-                                    "a time. Nothing was started.") from None
-            return self._run_job_locked()
+        try:
+            with contextlib.ExitStack() as held:
+                self._phase("taking the episode lock")
+                try:
+                    held.enter_context(exclusive_lock(self.episode_lock_path, purpose=f"job:{self.job}",
+                                                      break_stale=True))
+                except LockHeldError as exc:
+                    other = (exc.info.purpose or "").removeprefix("job:").removeprefix("job_") or "another job"
+                    raise WorkflowError(f"{self.episode} is already being run by {other}; one job of an episode runs "
+                                        "at a time. Nothing was started.") from None
+                return self._run_job_locked()
+        except LockReleaseError as exc:
+            steps = (self.state or {}).get("steps") or {}
+            statuses = {st.get("status") for st in steps.values()}
+            # Restart wind-down already saved the truthful result. A remaining sharing violation must not turn a
+            # resumable (or finished) job into a queue crash; the next process can reclaim the file once this PID exits.
+            if self.wind_down.is_set() and steps and not statuses.intersection({"failed", "blocked"}) and \
+                    (statuses <= {"passed", "awaiting-review", "interrupted"}
+                     and ("interrupted" in statuses or statuses == {"passed"})):
+                LOG.warning("preserving job state after restart despite deferred lock cleanup job=%s path=%s: %s",
+                            self.job, exc.path, exc)
+                return self.state
+            raise
 
     def _run_job_locked(self) -> dict[str, Any]:
         self._phase("taking the job lock")

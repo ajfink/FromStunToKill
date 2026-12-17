@@ -418,6 +418,15 @@ class LockHeldError(FstkError):
         self.info = info
 
 
+class LockReleaseError(FstkError):
+    """A lock file could not be removed after retrying a Windows sharing violation."""
+
+    def __init__(self, path: str | os.PathLike, attempts: int):
+        self.path = Path(path)
+        self.attempts = attempts
+        super().__init__(f"could not release lock {self.path} after {attempts} attempts; the file is still in use")
+
+
 def read_lock(path: str | os.PathLike) -> LockInfo | None:
     p = Path(path)
     try:
@@ -435,6 +444,25 @@ def read_lock(path: str | os.PathLike) -> LockInfo | None:
     except ValueError:
         ptime = None
     return LockInfo(p, pid, fields.get("host"), fields.get("started_utc"), fields.get("purpose"), ptime)
+
+
+_LOCK_UNLINK_BACKOFF_S = (0.05, 0.1, 0.2, 0.4, 0.8)
+
+
+def _unlink_lock(path: Path) -> None:
+    """Remove a lock, retrying only Windows' transient sharing violation (WinError 32)."""
+    attempts = 0
+    while True:
+        attempts += 1
+        try:
+            path.unlink(missing_ok=True)
+            return
+        except PermissionError as exc:
+            if getattr(exc, "winerror", None) != 32:
+                raise
+            if attempts > len(_LOCK_UNLINK_BACKOFF_S):
+                raise LockReleaseError(path, attempts) from exc
+            time.sleep(_LOCK_UNLINK_BACKOFF_S[attempts - 1])
 
 
 @contextmanager
@@ -459,7 +487,7 @@ def exclusive_lock(path: str | os.PathLike, *, purpose: str = "", break_stale: b
         logging.getLogger("fstk.fsio").warning(
             "taking over a lock whose owner is gone: %s (pid=%s since=%s purpose=%s)", p, info.pid, info.started_utc,
             info.purpose)
-        p.unlink(missing_ok=True)
+        _unlink_lock(p)
         try:
             stream = p.open("x", encoding="utf-8", newline="\n")
         except FileExistsError:                       # someone else took it in the meantime
@@ -475,4 +503,4 @@ def exclusive_lock(path: str | os.PathLike, *, purpose: str = "", break_stale: b
     finally:
         if not stream.closed:
             stream.close()
-        p.unlink(missing_ok=True)
+        _unlink_lock(p)

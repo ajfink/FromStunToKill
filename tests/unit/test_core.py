@@ -146,6 +146,53 @@ class TestFsio:
                 pass
         assert not lock.exists()
 
+    def test_lock_release_retries_a_transient_windows_sharing_violation(self, tmp_path, monkeypatch):
+        from fstk.core import fsio
+
+        lock = tmp_path / ".lock"
+        real_unlink = fsio.Path.unlink
+        denied = {"remaining": 2}
+        delays = []
+
+        def unlink(path, *args, **kwargs):
+            if path == lock and denied["remaining"]:
+                denied["remaining"] -= 1
+                exc = PermissionError(13, "sharing violation", str(path))
+                exc.winerror = 32
+                raise exc
+            return real_unlink(path, *args, **kwargs)
+
+        monkeypatch.setattr(fsio.Path, "unlink", unlink)
+        monkeypatch.setattr(fsio.time, "sleep", delays.append)
+        with exclusive_lock(lock):
+            assert lock.is_file()
+        assert denied["remaining"] == 0 and not lock.exists()
+        assert delays == [0.05, 0.1]
+
+    def test_lock_release_reports_a_persistent_windows_sharing_violation(self, tmp_path, monkeypatch):
+        from fstk.core import fsio
+
+        lock = tmp_path / ".lock"
+        attempts = []
+        real_unlink = fsio.Path.unlink
+
+        def locked_unlink(path, *args, **kwargs):
+            if path == lock:
+                attempts.append(path)
+                exc = PermissionError(13, "sharing violation", str(path))
+                exc.winerror = 32
+                raise exc
+            return real_unlink(path, *args, **kwargs)
+
+        monkeypatch.setattr(fsio.Path, "unlink", locked_unlink)
+        monkeypatch.setattr(fsio.time, "sleep", lambda _delay: None)
+        with pytest.raises(fsio.LockReleaseError, match="still in use"):
+            with exclusive_lock(lock):
+                pass
+        assert len(attempts) == len(fsio._LOCK_UNLINK_BACKOFF_S) + 1 and lock.is_file()
+        with pytest.raises(LockHeldError, match="owner is running"), exclusive_lock(lock, break_stale=True):
+            pass
+
     def test_lock_contention_across_threads(self, tmp_path):
         lock = tmp_path / ".lock"
         wins, errors = [], []

@@ -64,8 +64,8 @@ use a term from the glossary below; then they get the glossary's plain word.
 |---|---|---|---|---|
 | A | Wording and small fixes: #2 menus/Run with no episode, #3 step names, #4 Run button words, #5 decision dialog, #6 approval banner (bug), #9 review how-to + sentence-case verdicts, #11 Progress Actions column + restart tooltip + "Work time", #17 Episode submenus | Claude 2026-12-17 | **done** | CP237 |
 | B | Picker: #7 buttons, #8 columns and status words, #21 detail pane | Claude 2026-12-17 | **done** | CP238 |
-| C | First window and Help: #1 welcome panel, #10 Help › How it works / Glossary / Shortcuts / README, #25 missing-tool banner | Claude 2026-12-17 | in progress | |
-| D | Stages on screen: #12 stage strip, #14 episode list by stage, #18 Overview as "All episodes" home | | not started | |
+| C | First window and Help: #1 welcome panel, #10 Help › How it works / Glossary / Shortcuts / README, #25 missing-tool banner | Claude 2026-12-17 | **done** | CP239 |
+| D | Stages on screen: #12 stage strip, #14 episode list by stage, #18 Overview as "All episodes" home | Claude 2026-12-17 | in progress | |
 | E | #13 Progress grouped by stage, intake and delivery in one table | | not started | |
 | F | Reviews: #15 A/V check window as numbered steps, #16 Earlier decisions list | | not started | |
 | G | #19 Details → Files and values, #20 Settings regroup and labels, #22 Queue explanation + Machines panel | | not started | |
@@ -140,3 +140,8 @@ Each item's full text is in the walkthrough doc. Short specs for handoff:
   this computer (`STATE_WORDS`, `state_words`), header tooltips (`HEADER_TIPS`); detail pane facts first
   (`plain_warning`, `_dvd_line` for episodes already in the list), Archive details under "More details";
   "Two-part episode (joined into one file)" (`PAIR_NOTE`, `PAIR_ONLY_REASON` reworded). Batch C started.
+- CP239 batch C done (Claude): new `ui/guide.py` holds the texts (`STAGE_LINES`, `GLOSSARY`, `how_it_works_html`,
+  `glossary_html`, `shortcuts_html`), `WelcomePanel` (shown instead of the tabs while the list is empty;
+  `MainWindow.welcome`), `GuideDialog`, `missing_tools`. Help menu: How it works (F1), Glossary, Keyboard
+  shortcuts, Open the README. `MainWindow.open_settings(page=)`; `_check_required_tools` 2.5 s after start. Batch D
+  started; the stage strip should reuse `guide.STAGE_LINES` for its tooltips.

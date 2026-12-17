@@ -8,9 +8,9 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP238 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP239 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP234 (pushed 2026-12-17 on the
-owner's word); CP235–CP238 are not pushed.
+owner's word); CP235–CP239 are not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-17 by Claude (session 01MFvbB3).
 
@@ -28,10 +28,11 @@ Push only when the owner says so.
 | O8 | Speeding up video-quality option 2 (merge nearby repair spots) | unassigned | open since 2026-11-24 | See project doc OPEN-DECISIONS. |
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
 | O12 | Optional "Upscale with Topaz": a second `… - LD Upscale.mkv` from Topaz Video AI's CLI (project doc `claude/TOPAZ-UPSCALE-SPEC.md`) | owner | **parked** (owner 2026-12-16: "save this for later"); spec drafted; Legion has the perpetual Video AI 7.1.5 (CLI allowed) | When picked up: owner's stills test of candidates A/B (spec §6.1), then decisions T2–T7, then build. |
-| O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–C, 2026-12-17); D–H unassigned | batches A–B done (CP237–CP238); batch C in progress | Take a batch in `docs/UI-PLAN.md` (name + date in its Who cell), tick its items, log the CP there and here. Rules for every batch are at the top of that file (nothing lost, stored ids unchanged, a test per visible change). |
+| O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–D, 2026-12-17); E–H unassigned | batches A–C done (CP237–CP239); batch D in progress | Take a batch in `docs/UI-PLAN.md` (name + date in its Who cell), tick its items, log the CP there and here. Rules for every batch are at the top of that file (nothing lost, stored ids unchanged, a test per visible change). |
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP239 UI plan batch C: welcome panel on a first start, Help › How it works / Glossary / Keyboard shortcuts / README, missing-tool notice
 - CP238 UI plan batch B: the episode picker speaks plainly (one main button, plain columns, facts first)
 - CP237 UI plan batch A: plain step and review names, Run button words, no-episode state, grouped Episode menu, decision dialog, review checklist
 - CP236 run time line names what has no timing; "captures" instead of "copies"; US English everywhere
@@ -4906,3 +4907,23 @@ Walkthrough items #7, #8, #21 (`docs/UI-PLAN.md`). `ui/picker.py`:
   under "More details". The shared-folder problem line shows only when a shared folder is set.
 - Tests: `test_picker::test_picker_speaks_plainly`; wording in `test_picker`, `test_linked_pair`,
   `test_review_windows`. Full suite: 1337 passed, 1 skipped.
+
+
+## CP239 — UI plan batch C: welcome panel, Help, missing tools (2026-12-17)
+
+Walkthrough items #1, #10, #25 (`docs/UI-PLAN.md`).
+
+- **`ui/guide.py`** (new) holds the help texts in one place: `STAGE_LINES` (one line per stage, with when it can
+  stop for you), `GLOSSARY` (plain word, the technical word, meaning: the walkthrough's table), `how_it_works_html`,
+  `glossary_html`, `shortcuts_html`, `GuideDialog`.
+- **Welcome panel (#1)** `guide.WelcomePanel`, `MainWindow.welcome`: while the episode list is empty it replaces the
+  tabs: "Turn LaserDisc captures into one finished video file", buttons *Find an episode in the Archive…*, *Add my
+  own captures…*, *Check setup* (Settings › Tools; `open_settings(page=)` is new), and the eight stages with one line
+  each. Selecting an episode brings the tabs back.
+- **Help (#10)**: How it works (F1), Glossary, Keyboard shortcuts (from the window's own actions), Open the README
+  (the app folder's README.md, else the GitHub page), above the log and bundle items.
+- **Missing tools (#25)** `_check_required_tools`, 2.5 s after start: if FFmpeg, FFprobe, Decode-Orc or VapourSynth
+  cannot be found (`guide.missing_tools`, profile lookups only, nothing started), the banner names them with a
+  *Check setup* button (an app notice, kept until it is replaced).
+- Test `test_ui_cleanup::test_a_first_start_shows_where_to_begin_and_help_explains_the_app`. Full suite: 1338
+  passed, 1 skipped.

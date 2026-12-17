@@ -513,6 +513,7 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(3000, self._adopt_queue)
         QTimer.singleShot(2000, self._offer_direct_media)
         QTimer.singleShot(1500, self._check_volumes)
+        QTimer.singleShot(2500, self._check_required_tools)
 
         # ---- the log: a one-line strip with the latest message; the full log opens on demand or on a problem
         self.log = QPlainTextEdit()
@@ -600,6 +601,14 @@ class MainWindow(QMainWindow):
         cl.addWidget(self.override_flag)
         cl.addWidget(self.banner)
         cl.addWidget(self.tabs, 1)
+        from fstk.ui.guide import WelcomePanel
+
+        self.welcome = WelcomePanel()                     # instead of the tabs while the list is empty (#1)
+        self.welcome.find_episode.connect(self.open_picker)
+        self.welcome.add_folder.connect(self.add_from_folder)
+        self.welcome.check_setup.connect(lambda: self.open_settings(page="Tools"))
+        self.welcome.setVisible(False)
+        cl.addWidget(self.welcome, 1)
 
         from fstk.ui.panes import splitter
 
@@ -739,9 +748,49 @@ class MainWindow(QMainWindow):
         for a in (self.intake_button, self.deliver_button, self.no_dvd_run_action, None, self.pause_action,
                   self.cancel_action, None, self.run_button):
             m.addSeparator() if a is None else m.addAction(a)
+        self.how_action = A("How it works", lambda: self.show_guide("how"),
+                            "The eight stages an episode goes through, and when the app stops for you", "F1")
+        self.glossary_action = A("Glossary", lambda: self.show_guide("glossary"),
+                                 "The words the app uses, and the technical words in logs and reports")
+        self.shortcuts_action = A("Keyboard shortcuts", lambda: self.show_guide("shortcuts"), "")
+        self.readme_action = A("Open the README", self.open_readme,
+                               "The project's README: what the app does, installing, documentation")
         m = bar.addMenu("&Help")
-        for a in (self.show_log_action, self.logs_button, self.bundle_button, None, self.about_action):
+        for a in (self.how_action, self.glossary_action, self.shortcuts_action, self.readme_action, None,
+                  self.show_log_action, self.logs_button, self.bundle_button, None, self.about_action):
             m.addSeparator() if a is None else m.addAction(a)
+
+    def show_guide(self, which: str) -> None:
+        """Help › How it works / Glossary / Keyboard shortcuts (UI plan #10)."""
+        from fstk.ui.guide import GuideDialog, glossary_html, how_it_works_html, shortcuts_html
+
+        if which == "glossary":
+            GuideDialog("Glossary", glossary_html(), self).exec()
+        elif which == "shortcuts":
+            GuideDialog("Keyboard shortcuts", shortcuts_html(self.findChildren(QAction)), self).exec()
+        else:
+            GuideDialog("How it works", how_it_works_html(), self).exec()
+
+    def open_readme(self) -> None:
+        """The README in the app's folder, or the project page when the folder has none."""
+        import fstk
+
+        readme = Path(fstk.__file__).resolve().parents[2] / "README.md"
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(readme)) if readme.is_file()
+                                 else QUrl("https://github.com/ajfink/FromStunToKill#readme"))
+
+    def _check_required_tools(self) -> None:
+        """At start: say which required tool is missing, before a run fails on it (UI plan #25)."""
+        from fstk.ui.guide import missing_tools
+
+        try:
+            missing = missing_tools(self.services.profile)
+        except Exception:                                # a hint at start, never a reason not to start
+            return
+        if missing:
+            self.set_banner(f"{', '.join(missing)} {'is' if len(missing) == 1 else 'are'} not set up on this "
+                            "computer, so episodes cannot run yet.", "warn",
+                            [("Check setup", lambda: self.open_settings(page="Tools"))], kind="app")
 
     def _bell(self, on: bool) -> None:
         self.notify_button.setText("🔔" if on else "🔕")
@@ -855,6 +904,9 @@ class MainWindow(QMainWindow):
         clicked, and the Run button says why (UI plan #2)."""
         self.title.setText("No episode selected")
         self.details.set_rows([])
+        if not self.episodes.count():                    # a first start: where to begin, not empty tabs (#1)
+            self.tabs.setVisible(False)
+            self.welcome.setVisible(True)
         if self.thread is None:
             self.set_run_enabled(False)
             self.main_run.setToolTip("Choose or add an episode first (Episode › Find or add episode…)")
@@ -1062,6 +1114,8 @@ class MainWindow(QMainWindow):
                 title += "   [Originally on " + ", ".join(_machine_of(p) for p in came_from) + "]"
             if active:
                 title += "   [also on: " + ", ".join(f"{_machine_of(p)} ({p.state})" for p in active) + "]"
+        self.welcome.setVisible(False)
+        self.tabs.setVisible(True)
         for a in self._episode_only_actions():          # show_no_episode disabled them; the code below narrows
             a.setEnabled(True)
         for m in self.episode_menu.actions():
@@ -2835,11 +2889,13 @@ class MainWindow(QMainWindow):
                                 "It contains logs, settings and job state, no media.")
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(res["path"]).parent)))
 
-    def open_settings(self) -> None:
-        from fstk.ui.settings import SettingsDialog
+    def open_settings(self, page: str | None = None) -> None:
+        from fstk.ui.settings import PAGES, SettingsDialog
 
         LOG.info("action open-settings episode=%s", self.episode)
         dlg = SettingsDialog(self.services, self.episode or None, self, actor=self.actor)
+        if page in PAGES:
+            dlg.groups.setCurrentRow(PAGES.index(page))
         if not dlg.exec():
             return
         prefs = self.services.app_prefs()

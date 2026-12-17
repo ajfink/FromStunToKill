@@ -527,3 +527,36 @@ def test_how_to_look_is_a_numbered_checklist_and_verdicts_do_not_shout():
     assert how_to_look_html("") == "" and "<li>" not in how_to_look_html("One step.")
     assert verdict_words("CHECK THE FLAGGED PLACES") == "Check the flagged places"
     assert ">&nbsp;Looks good&nbsp;<" in headline_html("LOOKS GOOD", "x", "good")
+
+
+def test_a_first_start_shows_where_to_begin_and_help_explains_the_app(tmp_path, qtbot, monkeypatch):
+    """UI plan batch C (walkthrough #1, #10, #25)."""
+    from fstk.config.profile import SCHEMA, Profile
+    from fstk.ui import guide
+    from fstk.ui.app import MainWindow
+    from fstk.ui.services import Services
+
+    prof = Profile.from_dict({"schema": SCHEMA, "machine": "PC", "os": "linux", "data_root": str(tmp_path / "d"),
+                              "media_root": str(tmp_path / "m"), "limits": {"min_free_gb": 0.001}})
+    w = MainWindow(Services(prof), actor="op")
+    qtbot.addWidget(w)
+    # the welcome panel instead of empty tabs, with three ways in and the eight stages
+    assert not w.welcome.isHidden() and w.tabs.isHidden()
+    opened = []
+    monkeypatch.setattr(w, "open_picker", lambda: opened.append("picker"))
+    monkeypatch.setattr(w, "open_settings", lambda page=None: opened.append(page))
+    w.welcome.find_btn.click()
+    w.welcome.setup_btn.click()
+    assert opened == ["picker", "Tools"]
+    assert all(name in w.welcome.stages.text() for name, _ in guide.STAGES)
+    # Help: How it works, Glossary, Keyboard shortcuts, README, above the log items
+    help_menu = w.menuBar().actions()[3].menu()
+    assert [a.text() for a in help_menu.actions()][:4] == ["How it works", "Glossary", "Keyboard shortcuts",
+                                                          "Open the README"]
+    assert "Download and prepare" in guide.how_it_works_html() and "Make the finished file" in guide.how_it_works_html()
+    assert "Digital sound" in guide.glossary_html() and "EFM" in guide.glossary_html()
+    assert "Ctrl+R" in guide.shortcuts_html(w.findChildren(type(w.deliver_button)))
+    # a missing required tool is named at start, with a way to fix it
+    monkeypatch.setattr(guide, "missing_tools", lambda profile: ["Decode-Orc"])
+    w._check_required_tools()
+    assert "Decode-Orc is not set up" in w.banner.text()

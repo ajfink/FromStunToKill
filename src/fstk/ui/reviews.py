@@ -339,7 +339,7 @@ class EfmCaptureReview(QDialog):
             self.headline.setText(headline_html("YOUR CHOICE", "No capture is clearly best: listen and choose one.",
                                                 "warn"))
         else:
-            self.headline.setText(headline_html("", "No decoded captures yet: run intake first.", "neutral"))
+            self.headline.setText(headline_html("", "No decoded captures yet: press Download and prepare first.", "neutral"))
         self._build_strips(rows)
         if rows:
             self.table.selectRow(0)

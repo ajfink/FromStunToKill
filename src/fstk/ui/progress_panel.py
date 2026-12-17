@@ -64,9 +64,9 @@ class ProgressPanel(QWidget):
     run_chosen = Signal(str)            # the run picker: show this job's steps
     reveal_file = Signal(str)           # the Finished file row's "show in folder" link: this path
 
-    COLUMNS: ClassVar[list[str]] = ["Step", "Status", "Progress", "Time", "", "What it is doing"]
+    COLUMNS: ClassVar[list[str]] = ["Step", "Status", "Progress", "Time", "Actions", "What it is doing"]
     #: starting widths; every column can be dragged wider or narrower, and the widths are remembered
-    WIDTHS: ClassVar[dict[str, int]] = {"Step": 150, "Status": 110, "Progress": 200, "Time": 130, "": 56,
+    WIDTHS: ClassVar[dict[str, int]] = {"Step": 150, "Status": 110, "Progress": 200, "Time": 130, "Actions": 64,
                                         "What it is doing": 360}
     HEADER_TIPS: ClassVar[dict[str, str]] = {
         "Step": "The step. Hover over a step's name to see what it does; right-click for its actions. Drag a "
@@ -77,7 +77,7 @@ class ProgressPanel(QWidget):
         "Progress": "How far the running step has got. “working…” means the tool gives no honest percentage.",
         "Time": "How long the step took (or has taken so far), and roughly how long is left when earlier runs give "
                 "a guide.",
-        "": ("Restart from here (on steps that have run and could start now), and re-check free disk space (on "
+        "Actions": ("Restart from here (on steps that have run and could start now), and re-check free disk space (on "
              "steps blocked by disk space)."),
         "What it is doing": "What the step is doing right now, or what it reported when it finished. Double-click "
                             "a row to read all of it.",
@@ -486,7 +486,7 @@ class ProgressPanel(QWidget):
         """Make the narrow icon column wide enough for the Clean up button (and the restart icon beside it)."""
         btn = next(iter(self.delete_buttons.values()))
         need = btn.sizeHint().width() + 30
-        col = self.COLUMNS.index("")
+        col = self.COLUMNS.index("Actions")
         if self.table.columnWidth(col) < need:
             was, self._restoring = self._restoring, True        # not the person's resize: do not remember it
             try:
@@ -544,7 +544,7 @@ class ProgressPanel(QWidget):
         else:
             worked = sum(s.took or 0.0 for s in snap.steps)
             if worked:
-                parts.append(f"machine time so far {format_duration(worked)}")
+                parts.append(f"work time so far {format_duration(worked)} (the steps' own times added up)")
         if snap.paused:
             parts.append("PAUSED: tools are frozen and resume exactly where they stopped")
         if self.tracker.note:

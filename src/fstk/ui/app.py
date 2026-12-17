@@ -382,7 +382,7 @@ class MainWindow(QMainWindow):
         self.review_headline.setTextFormat(Qt.TextFormat.RichText)
         self.review_how = QLabel("")
         self.review_how.setWordWrap(True)
-        self.review_how.setStyleSheet(f"color: {quiet_css()};")
+        self.review_how.setTextFormat(Qt.TextFormat.RichText)
         self.review_timeline = TimelineBar()
         self.review_timeline.tick_clicked.connect(lambda key: self.review_spots.show_spot(int(key)))
         self.review_spots = SpotViewer()
@@ -406,8 +406,8 @@ class MainWindow(QMainWindow):
         self.review_empty = QLabel("Nothing is waiting for you.")
         self.review_empty.setStyleSheet("font-size: 14px;")
         self.review_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.review_other = QLabel('Also: <a href="efm">EFM capture choice…</a> · '
-                                   '<a href="delivery">Delivery A/V check…</a>')
+        self.review_other = QLabel('Also: <a href="efm">Choose the digital sound…</a> · '
+                                   '<a href="delivery">Sync check and approval…</a>')
         self.review_other.setToolTip("The review windows you can open at any time, waiting or not.")
         self.review_other.linkActivated.connect(lambda which: self.open_efm_review() if which == "efm"
                                                 else self.open_delivery_review())
@@ -425,13 +425,13 @@ class MainWindow(QMainWindow):
         ml = QVBoxLayout(middle)
         ml.setContentsMargins(0, 0, 0, 0)
         ml.addWidget(self.review_headline)
+        ml.addWidget(self.review_how)                     # what to look for, before the pictures (UI plan #9)
         ml.addWidget(self.review_timeline)
         ml.addWidget(self.review_spots, 5)
         ml.addWidget(self.review_scroll, 5)
         notes = QWidget()                                 # how to judge it, and the details
         nl = QVBoxLayout(notes)
         nl.setContentsMargins(0, 0, 0, 0)
-        nl.addWidget(self.review_how)
         nl.addWidget(self.review_detail, 1)
         self.review_split = splitter(
             Qt.Orientation.Vertical, [self.reviews, middle, notes], name="reviews", sizes=[120, 380, 160],
@@ -669,9 +669,9 @@ class MainWindow(QMainWindow):
         self.picture_action = A("Picture…", self.choose_picture,
                                 "How this disc's picture is delivered: film (23.976p / 25p), every field a frame "
                                 "(59.94p / 50p) or interlaced (29.97i / 25i). Discs that are not Star Trek, no DVD.")
-        self.efm_button = A("EFM capture choice…", self.open_efm_review,
+        self.efm_button = A("Choose the digital sound…", self.open_efm_review,
                             "Review the decoded EFM audio of this episode's captures and choose which one to use.")
-        self.delivery_button = A("Delivery A/V check…", self.open_delivery_review,
+        self.delivery_button = A("Sync check and approval…", self.open_delivery_review,
                                  "Review a finished delivery: the A/V check and the evidence, then approve or send it "
                                  "back for corrections.")
         self.handoff_button = A("Hand off to another machine…", self.ask_handoff,
@@ -692,19 +692,21 @@ class MainWindow(QMainWindow):
                                   "when that was skipped.")
         self.remove_button = A("Remove episode…", self.open_remove,
                                "Remove the selected episode (and, if you choose, its files)")
-        self.intake_button = A("Run intake", self.run_intake,
-                               "Intake: download the captures (if needed), inventory them, choose the stack reference "
-                               "and decode the EFM audio. Heavy steps run one at a time; while another episode is "
-                               "running, this episode's intake is added to the queue so its download can start beside "
-                               "it.")
-        self.deliver_button = A("Run to delivery", self.run_delivery,
-                                "Stack render → … → QC, then the A/V check (DVD or no-DVD route)", "Ctrl+R")
+        self.intake_button = A("Download and prepare", self.run_intake,
+                               "The first part of an episode (also called intake): download the captures if needed, "
+                               "list them, line them up and decode their digital sound. Heavy steps run one at a "
+                               "time; while another episode is running, this one is added to the queue so its "
+                               "download can start beside it.")
+        self.deliver_button = A("Make the finished file", self.run_delivery,
+                                "The second part (also called delivery): combine the captures, line up with the DVD, "
+                                "sound, picture, encode and check, then your sync check. Uses the DVD if one is "
+                                "chosen, otherwise the LaserDisc only.", "Ctrl+R")
         self.no_dvd_run_action = A("Run without a DVD (LaserDisc only)", self.run_without_dvd,
                                    "Record that this episode has no DVD (the LaserDisc-only route: no DVD alignment, "
                                    "no DVD 5.1 or subtitles) and run its next job: intake until it is done, then "
                                    "delivery. Episode › Choose DVD… changes it back.")
         self.run_button = A("Run a plan file… (advanced)", self.choose_and_run,
-                            "Run a saved plan file for this episode (advanced; Run intake and Run to delivery write "
+                            "Run a saved plan file for this episode (advanced; Download and prepare and Make the finished file write "
                             "and run the usual plans for you).")
         self.settings_button = A("Settings…", self.open_settings,
                                  "Video and audio quality (defaults and per episode), folders, tools, logging",
@@ -731,11 +733,8 @@ class MainWindow(QMainWindow):
         m.addAction(self.notify_button)
         m.addSeparator()
         m.addAction(quit_action)
-        m = bar.addMenu("&Episode")
-        for a in (self.pick_button, self.add_folder_action, None, self.dvd_button, self.start_action, self.end_action, self.splits_action, self.rf_system_action, self.rf_ac3_action, self.rf_delete_action, self.letterbox_action, self.sound_action, self.picture_action, self.efm_button,
-                  self.delivery_button, None, self.release_action, self.join_action, self.leftovers_action,
-                  self.handoff_button, self.bring_media_action, self.remove_button):
-            m.addSeparator() if a is None else m.addAction(a)
+        self.episode_menu = bar.addMenu("&Episode")
+        self._fill_episode_menu(self.episode_menu)
         m = bar.addMenu("&Run")
         for a in (self.intake_button, self.deliver_button, self.no_dvd_run_action, None, self.pause_action,
                   self.cancel_action, None, self.run_button):
@@ -831,6 +830,41 @@ class MainWindow(QMainWindow):
             self.episodes.setCurrentItem(target)
             if current and self._canonical(target) == current:
                 self.show_episode(current)
+        else:
+            self.show_no_episode()
+
+    #: Episode-menu items that only make sense for a disc of a certain kind: hidden while no episode is selected
+    #: (show_episode shows the ones that apply)
+    def _disc_specific_actions(self) -> tuple:
+        return (self.start_action, self.end_action, self.splits_action, self.rf_system_action, self.rf_ac3_action,
+                self.rf_delete_action, self.letterbox_action, self.sound_action, self.picture_action,
+                self.join_action)
+
+    def _episode_only_actions(self) -> list:
+        """Every Episode-menu item except the two that add an episode."""
+        out = []
+        for a in self.episode_menu.actions():
+            if a.menu():
+                out += a.menu().actions()
+            elif not a.isSeparator() and a not in (self.pick_button, self.add_folder_action):
+                out.append(a)
+        return out
+
+    def show_no_episode(self) -> None:
+        """No episode selected (a first start, or the last one removed): nothing that needs an episode can be
+        clicked, and the Run button says why (UI plan #2)."""
+        self.title.setText("No episode selected")
+        self.details.set_rows([])
+        if self.thread is None:
+            self.set_run_enabled(False)
+            self.main_run.setToolTip("Choose or add an episode first (Episode › Find or add episode…)")
+        for a in self._episode_only_actions():
+            a.setEnabled(False)
+        for a in self._disc_specific_actions():
+            a.setVisible(False)
+        for m in self.episode_menu.actions():
+            if m.menu():
+                m.setEnabled(False)
 
     def _label_episode(self, item, canonical: str) -> None:
         try:
@@ -978,12 +1012,33 @@ class MainWindow(QMainWindow):
         if item is not None:
             self.episodes.setCurrentItem(item)
         menu = QMenu(self)
-        for a in (self.pick_button, None, self.dvd_button, self.start_action, self.end_action, self.splits_action, self.rf_system_action, self.rf_ac3_action, self.rf_delete_action, self.letterbox_action, self.sound_action, self.picture_action, self.efm_button, self.delivery_button,
-                  None,
-                  self.release_action, self.join_action, self.leftovers_action, self.handoff_button,
-                  self.remove_button):
-            menu.addSeparator() if a is None else menu.addAction(a)
+        self._fill_episode_menu(menu)
         menu.exec(self.episodes.viewport().mapToGlobal(pos))
+
+    def _fill_episode_menu(self, m: QMenu) -> None:
+        """The Episode menu (menu bar and right-click on the list), grouped so a first-time user can find things
+        (UI plan #17): adding episodes at the top, then setup, reviews, freeing space and other computers."""
+        m.addAction(self.pick_button)
+        m.addAction(self.add_folder_action)
+        m.addSeparator()
+        groups = [
+            ("Disc setup", (self.dvd_button, self.start_action, self.end_action, self.splits_action,
+                            self.rf_system_action, self.rf_ac3_action, self.letterbox_action, self.sound_action,
+                            self.picture_action)),
+            ("Reviews", (self.efm_button, self.delivery_button)),
+            ("Free up space", (self.release_action, self.rf_delete_action, self.leftovers_action)),
+            ("Other computers", (self.handoff_button, self.bring_media_action)),
+        ]
+        for name, actions in groups:
+            sub = m.addMenu(name)
+            sub.setObjectName(f"menu-{name.lower().replace(' ', '-')}")
+            sub.setToolTipsVisible(True)
+            for a in actions:
+                sub.addAction(a)
+        m.addAction(self.join_action)
+        m.addSeparator()
+        m.addAction(self.remove_button)
+        m.setToolTipsVisible(True)
 
     @property
     def episode(self) -> str | None:
@@ -1007,6 +1062,12 @@ class MainWindow(QMainWindow):
                 title += "   [Originally on " + ", ".join(_machine_of(p) for p in came_from) + "]"
             if active:
                 title += "   [also on: " + ", ".join(f"{_machine_of(p)} ({p.state})" for p in active) + "]"
+        for a in self._episode_only_actions():          # show_no_episode disabled them; the code below narrows
+            a.setEnabled(True)
+        for m in self.episode_menu.actions():
+            if m.menu():
+                m.setEnabled(True)
+        self.main_run.setToolTip("")
         self.title.setText(title)
         self.title.setToolTip(frozen or "\n".join(p.describe() for p in others))
         self.show_override_flag(episode)
@@ -1104,13 +1165,13 @@ class MainWindow(QMainWindow):
         self.tabs.tabBar().setTabTextColor(idx, tone("warn") if n else self.palette().color(self.foregroundRole()))
         self.show_review(self.reviews.currentRow())
 
-    REVIEW_NAMES: ClassVar[dict[str, str]] = {"dvd-alignment": "DVD alignment", "cadence-review": "Film cadence",
-                    "programme-start": "Program start", "retime-audio": "Retimed 5.1 audio",
-                    "delivery": "Delivery A/V check"}
+    REVIEW_NAMES: ClassVar[dict[str, str]] = {"dvd-alignment": "LaserDisc-to-DVD match", "cadence-review": "Film frames",
+                    "programme-start": "Program start", "retime-audio": "Moved DVD 5.1",
+                    "delivery": "Sync check and approval"}
 
     @Slot(int)
     def show_review(self, row: int) -> None:
-        from fstk.ui.visual import headline_html, load_review_view
+        from fstk.ui.visual import headline_html, how_to_look_html, load_review_view
 
         has = 0 <= row < len(getattr(self, "_pending", []))
         for b in (self.open_evidence, self.approve, self.reject):
@@ -1141,7 +1202,8 @@ class MainWindow(QMainWindow):
                 + "Pick one of the thumbnails from the first two minutes, or choose Include everything. "
                 "The delivery will continue with that start.\n\n"
                 + f"Review: {name} ({p.review})\nStage: {p.stage}\nJob/step: {p.job}/{p.step}")
-            self.review_how.setText("Select Choose start… to open the pictures and record your choice.")
+            self.review_how.setText(how_to_look_html("Select Choose start… to open the pictures and record "
+                                                     "your choice."))
             self.review_timeline.setVisible(False)
             self.review_spots.set_spots(None, [])
             self.open_evidence.setVisible(False)
@@ -1176,7 +1238,7 @@ class MainWindow(QMainWindow):
                                            for i, s in enumerate(spots)])
             self.review_timeline.setVisible(True)
             self.review_spots.set_spots(sheet if sheet and sheet.is_file() else None, spots)
-            self.review_how.setText(view.get("how_to_look", ""))
+            self.review_how.setText(how_to_look_html(view.get("how_to_look", "")))
             self._show_picture(None if self.review_spots.spots else
                                (str(sheet) if sheet and sheet.is_file() else None))
             return
@@ -1244,9 +1306,14 @@ class MainWindow(QMainWindow):
         if p.review == "delivery":   # delivery decisions go through the QC review window
             self.open_delivery_review()
             return
-        note, ok = QInputDialog.getMultiLineText(self, f"{decision.title()} {p.review}",
-                                                 "Explain the decision (required):")
+        name = self.REVIEW_NAMES.get(p.review, p.review)
+        title, label, text = self.decision_prompt(p, decision)
+        note, ok = QInputDialog.getMultiLineText(self, title, label, text)
         if not ok:
+            return
+        if not note.strip():
+            QMessageBox.warning(self, "Decision not recorded", "The note cannot be empty: it is kept with the "
+                                "decision so you, or someone else, can see later why it was made.")
             return
         try:
             path = self.services.decide(self.episode, p, decision=decision, note=note, actor=self.actor)
@@ -1256,14 +1323,34 @@ class MainWindow(QMainWindow):
         self.append_log(f"{decision} recorded: {path}")
         self._log_cleanup(getattr(self.services, "last_cleanup", None))
         self.show_episode(self.episode)
-        name = self.REVIEW_NAMES.get(p.review, p.review)
         if decision == "APPROVED":
-            self.continue_job(p.job, what=f"{name} approved")
+            self.continue_job(p.job, what=f"{name} approved", step=p.step)
         elif self.ask_redo(name):
             self.continue_job(p.job, what=f"{name} rejected — redoing it")
         else:
-            self.set_banner(f"{name} rejected. It is redone the next time this job runs (Run to delivery).", "warn",
+            self.set_banner(f"{name} rejected. It is redone the next time this job runs (Make the finished file).", "warn",
                             [("Redo now", lambda: self.continue_job(p.job, what=f"{name} rejected — redoing it"))])
+
+    #: the note an Approve starts with (editable): what a person checked when the automatic checks were unsure
+    APPROVE_NOTES: ClassVar[dict[str, str]] = {
+        "dvd-alignment": "Checked the flagged spots with Blink: LaserDisc and DVD show the same moments.",
+        "cadence-review": "Checked the flagged places: they are real video-shot or edited moments, not a broken "
+                          "capture.",
+        "retime-audio": "Listened at the flagged places: the 5.1 track lines up with the LaserDisc picture.",
+    }
+
+    def decision_prompt(self, p, decision: str) -> tuple[str, str, str]:
+        """Title, question and starting text of the Approve / Reject note (UI plan #5): the review's name, not its
+        id; what happens next; a suggested note on Approve that the person can change."""
+        name = self.REVIEW_NAMES.get(p.review, p.review)
+        if decision == "APPROVED":
+            nxt = self._next_steps(p.job, skip=p.step)
+            return (f"Approve {name}",
+                    f"Your note is kept with the decision. After this, the run continues with {nxt}.",
+                    self.APPROVE_NOTES.get(p.review, ""))
+        return (f"Reject {name}",
+                "What was wrong? Your note is kept with the decision. You are then asked whether to measure this "
+                "step again now.", "")
 
     def ask_redo(self, name: str) -> bool:
         """After a rejection: redo the step now? (A method so tests can answer.)"""
@@ -1278,7 +1365,7 @@ class MainWindow(QMainWindow):
         box.exec()
         return box.clickedButton() is now
 
-    def continue_job(self, job: str, *, what: str = "Approved") -> bool:
+    def continue_job(self, job: str, *, what: str = "Approved", step: str = "") -> bool:
         """Carry on a job that was waiting for a review that has just been approved.
 
         The run that stopped at the review has ended, so the saved plan is run again: finished steps are kept,
@@ -1290,7 +1377,7 @@ class MainWindow(QMainWindow):
         path = self.services.job_plan_path(self.episode, job)
         if path is None:
             self.append_log(f"approved, but the plan for job {job} is not saved; use Run plan… to continue")
-            self.set_banner(f"{what}, but its plan was not found: press Run to delivery to carry on.", "warn")
+            self.set_banner(f"{what}, but its plan was not found: press Make the finished file to carry on.", "warn")
             return False
         from fstk.workflow.engine import retired_steps, retired_steps_message
 
@@ -1299,12 +1386,12 @@ class MainWindow(QMainWindow):
             self.append_log(f"cannot continue job {job}: {retired_steps_message(job, retired)}")
             self.set_banner(f"{what}, but this job was made by an older version of FromStunToKill and cannot run. "
                             "Start a new run: its finished steps are carried over.", "warn",
-                            [("Run to delivery", lambda: self.main_run.defaultAction().trigger())])
+                            [("Make the finished file", lambda: self.main_run.defaultAction().trigger())])
             return False
         if self.thread is not None and self._running_plan and Path(self._running_plan).parent.name == job:
             self.set_banner(f"{what} — the running job picks it up and carries on.", "good")
             return True
-        nxt = self._next_steps(job)
+        nxt = self._next_steps(job, skip=step)
         self.append_log(f"continuing job {job} after the approval")
         started = self.start_plan(str(path))
         if started:
@@ -1313,16 +1400,27 @@ class MainWindow(QMainWindow):
             self.set_banner(f"{what} — queued: it continues ({nxt}) as soon as the current run ends.", "info")
         return True
 
-    def _next_steps(self, job: str) -> str:
-        """The steps still to do in a saved job, for the banner."""
+    def _next_steps(self, job: str, skip: str = "") -> str:
+        """The steps still to do in a saved job, for the banner and the approval note: person-facing names, in the
+        plan's order, without the step just approved (Legion 2026-12-16: "continuing: audio-quality,
+        dvd-alignment, encode and 9 more" listed ids alphabetically, the approved step among them)."""
+        from fstk.ui.step_help import step_name
+
         try:
             steps = self.services.job_state(self.episode, job)["steps"]
         except (OSError, ValueError, KeyError, FstkError):
             return "the remaining steps"
-        todo = [sid for sid, st in steps.items() if st.get("status") != "passed"]
+        order: list[str] = []
+        with contextlib.suppress(OSError, ValueError, KeyError, FstkError, TypeError):
+            order = [st["id"] for st in self.services.job_plan(self.episode, job)["steps"]]
+        ids = [sid for sid in order if sid in steps] + [sid for sid in steps if sid not in order]
+        todo = [sid for sid in ids if steps[sid].get("status") != "passed" and sid != skip]
         if not todo:
             return "the remaining steps"
-        return ", ".join(todo[:3]) + (f" and {len(todo) - 3} more" if len(todo) > 3 else "")
+        names = [step_name(steps[sid].get("stage") or sid, sid) for sid in todo]
+        if len(names) <= 3:
+            return ", ".join(names[:-1]) + (" and " if len(names) > 1 else "") + names[-1]
+        return ", ".join(names[:2]) + f" and {len(names) - 2} more steps"
 
     def apply_developer_mode(self, on: bool) -> None:
         """Settings › General › Developer mode (owner 2026-12-12): tools for people contributing to the project.
@@ -1747,8 +1845,8 @@ class MainWindow(QMainWindow):
             if pending.review == "delivery":
                 self.continue_job(pending.job, what="Delivery approved")
                 return
-        self.set_banner("Delivery approved, but the run it answers was not found: press Run to delivery to carry on.",
-                        "warn", [("Run to delivery", lambda: self.main_run.defaultAction().trigger())])
+        self.set_banner("Delivery approved, but the run it answers was not found: press Make the finished file to carry on.",
+                        "warn", [("Make the finished file", lambda: self.main_run.defaultAction().trigger())])
 
     # ---------------------------------------------------------------- review windows
     def open_dvd(self) -> None:
@@ -1915,7 +2013,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Letterbox", str(exc))
             return
         self.set_banner(f"{episode.split(':')[-1]}: letterbox bars {'cut' if on else 'kept'} from the next delivery "
-                        "(Run to delivery measures the picture again).", "info")
+                        "(Make the finished file measures the picture again).", "info")
 
     def open_splits(self):
         """Episode › Episodes on this side…: where each episode starts (ADR 0018)."""
@@ -2706,8 +2804,7 @@ class MainWindow(QMainWindow):
                 self.progress_panel.set_runs([], None)
             self.refresh()
             if not self.episodes.count():
-                self.title.setText("No episode selected")
-                self.details.set_rows([])
+                self.show_no_episode()
 
     def open_logs(self) -> None:
         from fstk.core.applog import log_dir
@@ -2761,7 +2858,7 @@ class MainWindow(QMainWindow):
         if gib and QMessageBox.question(
                 self, "Download the captures again?",
                 f"The captures of {self.episode} were deleted after the stack. Intake reads them, so it downloads "
-                f"them again first ({gib:,.1f} GiB). The delivery does not need them. Run intake anyway?",
+                f"them again first ({gib:,.1f} GiB). The finished file does not need them. Download and prepare anyway?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return
@@ -3497,8 +3594,7 @@ class MainWindow(QMainWindow):
             self.progress_panel.set_runs([], None)
         self.refresh()
         if not self.episodes.count():
-            self.title.setText("No episode selected")
-            self.details.set_rows([])
+            self.show_no_episode()
         self.set_banner(text, "good")
         self.publish_machine_status()
         self._recheck_space_after_freeing(episode)

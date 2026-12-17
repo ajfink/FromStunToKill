@@ -79,7 +79,7 @@ def delivery_plan(manifest, *, job: str | None = None, dropouts_every_episode: b
             "for LD-only)")
     stack_frames = manifest.get("stack.frames")
     if not stack_frames:
-        raise FstkError("run intake first: stack.frames is not measured")
+        raise FstkError("Download and prepare this episode first: the combined picture has not been measured yet (stack.frames)")
     master_gib = stack_frames * MASTER_BYTES_PER_STACK_FRAME / 2**30
     from fstk.media.rates import project_rates
 

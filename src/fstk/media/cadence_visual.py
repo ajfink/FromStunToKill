@@ -231,6 +231,7 @@ def review_view(analysis: dict, spots: list[CadenceSpot], *, sheet: str, rendere
     return {"title": "Film cadence", "verdict": "CHECK THE FLAGGED PLACES" if held else "LOOKS GOOD",
             "tone": "warn" if held else "good", "headline": headline(issues_plain), "duration_s": duration,
             "timeline": marks, "sheet": sheet, "spots": rows,
-            "how_to_look": "Compare a flagged close-up with a clean one. Approve if the flagged places are real "
-                           "video-shot or edited moments; reject if the whole picture is torn or the capture looks "
-                           "broken."}
+            "how_to_look": "Open a flagged close-up, then a clean one, and compare them.\n"
+                           "Flagged places that are real video-shot or edited moments (effects, titles, a cut): "
+                           "approve.\n"
+                           "A torn picture everywhere, or a capture that looks broken: reject."}

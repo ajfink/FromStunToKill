@@ -45,7 +45,25 @@ def clock(seconds: float) -> str:
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
+def how_to_look_html(text: str) -> str:
+    """A review's "how to look" text as a short numbered checklist under a heading (UI plan #9). Steps are
+    separated by new lines; a text written as one sentence shows as one step."""
+    steps = [s.strip() for s in (text or "").splitlines() if s.strip()]
+    if not steps:
+        return ""
+    body = (f"<ol style='margin:0 0 0 -24px'>{''.join(f'<li>{_esc(s)}</li>' for s in steps)}</ol>"
+            if len(steps) > 1 else _esc(steps[0]))
+    return f"<qt><b>What to look for</b><br>{body}</qt>"
+
+
+def verdict_words(verdict: str) -> str:
+    """A verdict shown in sentence case ("CHECK THE FLAGGED PLACES" → "Check the flagged places"); reports keep
+    their stored words."""
+    return verdict.capitalize() if verdict.isupper() else verdict
+
+
 def headline_html(verdict: str, text: str, tone: str) -> str:
+    verdict = verdict_words(verdict)
     colour = tone_colour(tone)
     tag = (f"<span style='background:{colour};color:white;padding:2px 8px;border-radius:4px;"
            f"font-weight:600'>&nbsp;{_esc(verdict)}&nbsp;</span>&nbsp; ") if verdict else ""

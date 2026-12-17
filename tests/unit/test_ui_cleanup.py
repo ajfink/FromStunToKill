@@ -116,12 +116,12 @@ def test_progress_panel_names_bars_times_and_row_actions(qtbot, monkeypatch):
     t = ProgressTracker(PLAN)
     t.load_state(STATE)
     panel.set_tracker(t)
-    assert [panel.table.item(r, 0).text() for r in range(3)] == ["LD audio", "Retime 5.1", "Encode"]
+    assert [panel.table.item(r, 0).text() for r in range(3)] == ["Sync LaserDisc stereo", "Move DVD 5.1 and subtitles", "Encode video"]
     assert "(dvd-retime)" in panel.table.item(1, 0).toolTip()
     assert [panel.table.item(r, 1).text() for r in range(3)] == ["out of date", "failed", "pending"]
     assert panel.table.item(1, 3).text() == "2m 20s"
     assert all(b.isHidden() for b in panel.bars.values())                    # nothing running: no bars
-    assert "Retime 5.1" in panel.headline.text() and "failed" in panel.headline.text()
+    assert "Move DVD 5.1 and subtitles" in panel.headline.text() and "failed" in panel.headline.text()
     assert panel.pause_button.isHidden() and panel.cancel_button.isHidden()
     t.on_event({"kind": "step-start", "step": "encode"})
     t.on_event({"kind": "progress", "step": "encode", "fraction": 0.25})
@@ -154,9 +154,22 @@ def test_menus_run_button_and_theme(services, qtbot):  # noqa: F811
     menus = [a.text().replace("&", "") for a in w.menuBar().actions()]
     assert menus == ["File", "Episode", "Run", "Help"]
     episode_menu = w.menuBar().actions()[1].menu()
-    assert {a.text() for a in episode_menu.actions() if a.text()} >= {
-        "Find or add episode…", "Choose DVD…", "EFM capture choice…", "Delivery A/V check…",
+
+    def texts(menu):
+        out = set()
+        for a in menu.actions():
+            if a.menu():
+                out |= texts(a.menu())
+            elif a.text():
+                out.add(a.text())
+        return out
+
+    assert texts(episode_menu) >= {
+        "Find or add episode…", "Choose DVD…", "Choose the digital sound…", "Sync check and approval…",
         "Hand off to another machine…", "Remove episode…"}
+    # grouped for a first-time user (UI plan #17)
+    assert [a.text() for a in episode_menu.actions() if a.menu()] == [
+        "Disc setup", "Reviews", "Free up space", "Other computers"]
     # the fixture has a stack reference (imported from v38): the Run button offers delivery
     assert w.main_run.defaultAction() is w.deliver_button
     services.intake_done = lambda ep: False
@@ -194,11 +207,11 @@ def test_log_strip_banner_actions_and_episode_status(services, tmp_path, qtbot):
                                                     "steps": {"retime": STATE["steps"]["retime"]}}))
     w.banner.setVisible(False)
     w.show_episode(str(EP))
-    assert w.banner.text().startswith("Retime 5.1 failed: retimed 5.1 does not line up")
+    assert w.banner.text().startswith("Move DVD 5.1 and subtitles failed: retimed 5.1 does not line up")
     assert "see C:" not in w.banner.text()                                    # the path is in Show details
     labels = [w.banner.buttons.itemAt(i).widget().text() for i in range(w.banner.buttons.count())]
     assert labels == ["Show details", "Restart from here"]
-    assert "Retime 5.1 failed" in w.episodes.item(0).text()
+    assert "Move DVD 5.1 and subtitles failed" in w.episodes.item(0).text()
 
 
 @pytest.mark.gui
@@ -227,7 +240,7 @@ def test_reviews_empty_state_and_queue_hint(services, qtbot):  # noqa: F811
     qtbot.addWidget(w)
     assert w.tabs.tabText(w.tabs.indexOf(w.review_page)) == "Reviews"
     assert w.review_controls.isHidden() and not w.review_empty.isHidden()
-    assert "EFM capture choice" in w.review_other.text()
+    assert "Choose the digital sound" in w.review_other.text()
     assert w.queue_panel.table.isHidden() and not w.queue_panel.empty_hint.isHidden()
 
 
@@ -455,3 +468,62 @@ def test_debug_bundles_carry_the_machine_name(monkeypatch):
         "fstk-debug-Andrews-MacBook-Pro-2-")
     name = bundle_name(None, 0)
     assert name.startswith("fstk-debug-") and name.count("-") == 3
+
+
+def test_with_no_episode_nothing_that_needs_one_can_be_clicked(tmp_path, qtbot):
+    """UI plan #2 (walkthrough 2026-12-17): a first start showed every Episode-menu item enabled, disc-specific ones
+    included, and an enabled Run to delivery with nothing selected."""
+    from fstk.config.profile import SCHEMA, Profile
+    from fstk.ui.app import MainWindow
+    from fstk.ui.services import Services
+
+    prof = Profile.from_dict({"schema": SCHEMA, "machine": "PC", "os": "linux", "data_root": str(tmp_path / "d"),
+                              "media_root": str(tmp_path / "m"), "limits": {"min_free_gb": 0.001}})
+    w = MainWindow(Services(prof), actor="op")
+    qtbot.addWidget(w)
+    assert w.title.text() == "No episode selected"
+    assert not w.main_run.isEnabled() and "Choose or add an episode first" in w.main_run.toolTip()
+    assert w.pick_button.isEnabled() and w.add_folder_action.isEnabled()
+    assert not any(a.isEnabled() for a in w._episode_only_actions())
+    assert not any(a.isVisible() for a in w._disc_specific_actions())
+    # the Run button and menu say what the next job is, in plain words (UI plan #4)
+    assert w.intake_button.text() == "Download and prepare" and w.deliver_button.text() == "Make the finished file"
+
+
+def test_approval_messages_name_the_next_steps_in_order_without_the_approved_one():
+    """Legion 2026-12-16: "DVD alignment approved — continuing: audio-quality, dvd-alignment, encode and 9 more" —
+    ids in dictionary order, the approved step among them (UI plan #5, #6)."""
+    from types import SimpleNamespace
+
+    from fstk.ui.app import MainWindow
+
+    order = ["stack-render", "dvd-alignment", "video-trim", "ld-audio", "retime", "encode"]
+    stages = {"stack-render": "stack-render", "dvd-alignment": "dvd-alignment", "video-trim": "video-trim",
+              "ld-audio": "dvd-ld-audio", "retime": "dvd-retime", "encode": "encode-final"}
+    state = {"steps": {sid: {"stage": stages[sid], "status": "passed" if sid == "stack-render" else "pending"}
+                       for sid in sorted(order)}}
+    svc = SimpleNamespace(job_state=lambda ep, job: state,
+                          job_plan=lambda ep, job: {"steps": [{"id": sid} for sid in order]})
+    fake = SimpleNamespace(services=svc, episode="DS9:S01E09", REVIEW_NAMES=MainWindow.REVIEW_NAMES,
+                           APPROVE_NOTES=MainWindow.APPROVE_NOTES)
+    fake._next_steps = lambda job, skip="": MainWindow._next_steps(fake, job, skip)
+    assert MainWindow._next_steps(fake, "j", skip="dvd-alignment") == \
+        "Set start, end and frame map, Sync LaserDisc stereo and 2 more steps"
+    title, label, text = MainWindow.decision_prompt(fake, SimpleNamespace(review="dvd-alignment", job="j",
+                                                                          step="dvd-alignment"), "APPROVED")
+    assert title == "Approve LaserDisc-to-DVD match" and "continues with Set start, end and frame map" in label
+    assert text.startswith("Checked the flagged spots")
+    title, label, text = MainWindow.decision_prompt(fake, SimpleNamespace(review="cadence-review", job="j",
+                                                                          step="cadence"), "REJECTED")
+    assert title == "Reject Film frames" and label.startswith("What was wrong?") and text == ""
+
+
+def test_how_to_look_is_a_numbered_checklist_and_verdicts_do_not_shout():
+    from fstk.media.alignment_visual import assess  # noqa: F401  (module loads)
+    from fstk.ui.visual import headline_html, how_to_look_html, verdict_words
+
+    html = how_to_look_html("Pick a spot.\nPress Blink.\nSame moment: approve.")
+    assert html.count("<li>") == 3 and "What to look for" in html
+    assert how_to_look_html("") == "" and "<li>" not in how_to_look_html("One step.")
+    assert verdict_words("CHECK THE FLAGGED PLACES") == "Check the flagged places"
+    assert ">&nbsp;Looks good&nbsp;<" in headline_html("LOOKS GOOD", "x", "good")

@@ -62,8 +62,8 @@ use a term from the glossary below; then they get the glossary's plain word.
 
 | Batch | Items (walkthrough #) | Who | State | CP |
 |---|---|---|---|---|
-| A | Wording and small fixes: #2 menus/Run with no episode, #3 step names, #4 Run button words, #5 decision dialog, #6 approval banner (bug), #9 review how-to + sentence-case verdicts, #11 Progress Actions column + restart tooltip + "Work time", #17 Episode submenus | Claude 2026-12-17 | in progress | |
-| B | Picker: #7 buttons, #8 columns and status words, #21 detail pane | | not started | |
+| A | Wording and small fixes: #2 menus/Run with no episode, #3 step names, #4 Run button words, #5 decision dialog, #6 approval banner (bug), #9 review how-to + sentence-case verdicts, #11 Progress Actions column + restart tooltip + "Work time", #17 Episode submenus | Claude 2026-12-17 | **done** | CP237 |
+| B | Picker: #7 buttons, #8 columns and status words, #21 detail pane | Claude 2026-12-17 | in progress | |
 | C | First window and Help: #1 welcome panel, #10 Help › How it works / Glossary / Shortcuts / README, #25 missing-tool banner | | not started | |
 | D | Stages on screen: #12 stage strip, #14 episode list by stage, #18 Overview as "All episodes" home | | not started | |
 | E | #13 Progress grouped by stage, intake and delivery in one table | | not started | |
@@ -127,3 +127,10 @@ Each item's full text is in the walkthrough doc. Short specs for handoff:
 (newest last; one line per checkpoint)
 
 - 2026-12-17 plan written (Claude). Batch A started.
+- CP237 batch A done (Claude): step names (`step_help.STEP_NAMES`, old names in `FORMER_NAMES` shown in the tooltip),
+  `STAGES` / `STAGE_OF_GROUP` added for later batches; Run actions "Download and prepare" / "Make the finished
+  file"; no-episode state (`MainWindow.show_no_episode`); Episode menu submenus (`_fill_episode_menu`, also the
+  right-click menu); review names (`REVIEW_NAMES`: LaserDisc-to-DVD match, Film frames, Moved DVD 5.1, Sync check
+  and approval); decision dialog (`decision_prompt`, `APPROVE_NOTES`); `_next_steps` fixed; "What to look for"
+  checklist above the review pictures (`visual.how_to_look_html`), verdicts in sentence case
+  (`visual.verdict_words`); Progress "Actions" column, "work time so far". Batch B started.

@@ -8,6 +8,25 @@ from __future__ import annotations
 
 #: The short name a person sees for each step (the stage id stays in the tooltip, for the log and bug reports).
 STEP_NAMES: dict[str, str] = {
+    "archive-download": "Download captures", "capture-inventory": "List the captures",
+    "efm-decode": "Decode digital sound", "efm-select": "Choose the best digital sound",
+    "stack-reference": "Line up the captures", "stack-render": "Combine captures",
+    "cadence-evidence": "Find the film frames", "dvd-probe": "Check the DVD file", "dvd-alignment": "Match LaserDisc to DVD",
+    "video-trim": "Set start, end and frame map", "dvd-ld-audio": "Sync LaserDisc stereo",
+    "dvd-free-audio": "Sync LaserDisc stereo (no DVD)", "dvd-retime": "Move DVD 5.1 and subtitles",
+    "stretch-preview": "Preview video-shot scenes", "frame-fixes": "Apply your frame fixes",
+    "fix-preview": "Preview your frame fixes", "video-quality": "Finish the picture", "encode-final": "Encode video",
+    "audio-quality": "Repair and check sound", "remux": "Build the file", "qc-report": "Check the file",
+    "av-correction": "Correct the sync", "episode-report": "Write the episode report",
+    "pair-join": "Join the two parts", "programme-start": "Program start", "sound-tracks": "Sound",
+    "picture": "Picture", "programme-end": "Side end", "side-join": "Join the sides",
+    "episode-splits": "Episode starts", "episode-split": "One file per episode", "disc-chapters": "Chapters",
+    "rf-decode": "Decode the RF capture", "ac3-sound": "Dolby Digital",
+}
+
+#: the names the steps had before the plain names (UI plan batch A, 2026-12-17); shown in the tooltip so the log,
+#: older notes and bug reports still match
+FORMER_NAMES: dict[str, str] = {
     "archive-download": "Download", "capture-inventory": "Capture inventory", "efm-decode": "EFM audio decode",
     "efm-select": "EFM audio choice", "stack-reference": "Stack reference", "stack-render": "Stack render",
     "cadence-evidence": "Film cadence", "dvd-probe": "DVD probe", "dvd-alignment": "DVD alignment",
@@ -15,10 +34,14 @@ STEP_NAMES: dict[str, str] = {
     "dvd-retime": "Retime 5.1", "stretch-preview": "Stretch previews", "frame-fixes": "Frame fixes",
     "fix-preview": "Fix preview", "video-quality": "Video quality", "encode-final": "Encode",
     "audio-quality": "Audio quality", "remux": "Remux", "qc-report": "QC", "av-correction": "A/V correction",
-    "episode-report": "Episode report", "pair-join": "Join the two parts", "programme-start": "Program start", "sound-tracks": "Sound",
-    "picture": "Picture", "programme-end": "Side end", "side-join": "Join the sides",
-    "episode-splits": "Episode starts", "episode-split": "One file per episode", "disc-chapters": "Chapters", "rf-decode": "Decode RF", "ac3-sound": "Dolby Digital",
+    "episode-report": "Episode report", "rf-decode": "Decode RF",
 }
+
+#: the eight stages a person sees (UI plan): (name, overview.GROUPS group or "Delivered")
+STAGES: list[tuple[str, str]] = [("Download", "Download"), ("Combine", "Stack"), ("Line up", "Align"),
+                                 ("Sound", "Audio"), ("Picture", "Video"), ("Encode", "Encode"), ("Check", "QC"),
+                                 ("Done", "Delivered")]
+STAGE_OF_GROUP: dict[str, str] = {group: name for name, group in STAGES}
 
 
 def step_name(stage_id: str, fallback: str = "") -> str:
@@ -231,7 +254,9 @@ def step_tooltip(stage_id: str, title: str = "") -> str:
     what, result, review = STEP_HELP.get(stage_id, ("", "", ""))
     head = f"<b>{step_name(stage_id, title)}</b>" + (f" <span style='color:gray'>({stage_id})</span>"
                                                        if stage_id in STEP_NAMES else "")
-    if title and title != step_name(stage_id, title):
+    if stage_id in FORMER_NAMES:
+        head += f"<br><span style='color:gray'>formerly “{FORMER_NAMES[stage_id]}”</span>"
+    if title and title != step_name(stage_id, title) and title != FORMER_NAMES.get(stage_id):
         head += f"<br><span style='color:gray'>{title}</span>"
     if not what:
         return head

@@ -639,7 +639,9 @@ def test_reviews_tab_shows_the_stage_pictures_not_a_file_list(services, tmp_path
     qtbot.addWidget(w)
     w._pending = [PendingReview("j", "dvd-alignment", "dvd-alignment", "dvd-alignment", (str(report), str(sheet)), "")]
     w.show_review(0)
-    assert "LOOKS GOOD" in w.review_headline.text() and "DVD alignment" in w.review_headline.text()
+    # the verdict in sentence case, the review's person-facing name, what to look for above the pictures (#9)
+    assert "Looks good" in w.review_headline.text() and "LaserDisc-to-DVD match" in w.review_headline.text()
+    assert "What to look for" in w.review_how.text() and "Press Blink." in w.review_how.text()
     assert len(w.review_spots.spots) == 2 and w.review_spots.thumbs.count() == 2
     assert [t["time_s"] for t in w.review_timeline.ticks] == [10, 60] and not w.review_timeline.isHidden()
     assert w.review_detail.isHidden() and w.review_scroll.isHidden()        # no file list, no raw sheet
@@ -1348,7 +1350,7 @@ def test_the_banner_does_not_announce_a_step_blocked_only_because_an_earlier_one
     t2.on_event({"kind": "step-blocked", "step": "a", "issues": ["SPACE FAIL | target=D:\\"]})
     t2.on_event({"kind": "step-blocked", "step": "b", "issues": ["waiting for a"]})
     w._needs_you("DS9:S01E20")
-    assert not w.banner.isHidden() and w.banner.text().startswith("EFM audio decode is blocked")
+    assert not w.banner.isHidden() and w.banner.text().startswith("Decode digital sound is blocked")
 
 
 def test_the_app_has_an_icon_so_its_tray_and_notifications_can_show(services, qtbot):

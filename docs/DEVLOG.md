@@ -8,9 +8,9 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP236 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP237 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP234 (pushed 2026-12-17 on the
-owner's word); CP235–CP236 are not pushed.
+owner's word); CP235–CP237 are not pushed.
 Push only when the owner says so.
 **Updated:** 2026-12-17 by Claude (session 01MFvbB3).
 
@@ -28,10 +28,11 @@ Push only when the owner says so.
 | O8 | Speeding up video-quality option 2 (merge nearby repair spots) | unassigned | open since 2026-11-24 | See project doc OPEN-DECISIONS. |
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
 | O12 | Optional "Upscale with Topaz": a second `… - LD Upscale.mkv` from Topaz Video AI's CLI (project doc `claude/TOPAZ-UPSCALE-SPEC.md`) | owner | **parked** (owner 2026-12-16: "save this for later"); spec drafted; Legion has the perpetual Video AI 7.1.5 (CLI allowed) | When picked up: owner's stills test of candidates A/B (spec §6.1), then decisions T2–T7, then build. |
-| O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batch A, 2026-12-17); B–H unassigned | plan written; batch A in progress | Take a batch in `docs/UI-PLAN.md` (name + date in its Who cell), tick its items, log the CP there and here. Rules for every batch are at the top of that file (nothing lost, stored ids unchanged, a test per visible change). |
+| O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–B, 2026-12-17); C–H unassigned | batch A done (CP237); batch B in progress | Take a batch in `docs/UI-PLAN.md` (name + date in its Who cell), tick its items, log the CP there and here. Rules for every batch are at the top of that file (nothing lost, stored ids unchanged, a test per visible change). |
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP237 UI plan batch A: plain step and review names, Run button words, no-episode state, grouped Episode menu, decision dialog, review checklist
 - CP236 run time line names what has no timing; "captures" instead of "copies"; US English everywhere
 - CP235 About: new thank-you text; tests no longer depend on the machine they run on (CI on Linux and macOS)
 - CP234 README screenshots; GitHub CI fixed (it had failed on every push: pytest-qt without a Qt binding)
@@ -4847,3 +4848,36 @@ spellings, not UK English spellings."
   the opening packs' recorded `descriptor` text. "Dialogue" (speech) is US usage and stays. Tests whose expected
   text changed were updated the same way. AGENTS.md now states the rule.
 - Full suite: 1331 passed, 1 skipped (the two known `-n 2` flakes passed alone).
+
+
+## CP237 — UI plan batch A: plain names, no-episode state, grouped menu, review guidance (2026-12-17)
+
+Owner: "Proceed with the recommendations; make sure to log the plan and progress through the plan in case I hand off
+some of the work to another agent." Plan: `docs/UI-PLAN.md` (Current plan O14). Batch A = walkthrough items #2, #3,
+#4, #5, #6, #9, #11, #17.
+
+- **Step names (#3)** `ui/step_help.STEP_NAMES`: Combine captures, Find the film frames, Match LaserDisc to DVD, Set
+  start, end and frame map, Sync LaserDisc stereo, Move DVD 5.1 and subtitles, Finish the picture, Build the file,
+  Check the file … The tooltip shows the step id and "formerly “Stack render”" (`FORMER_NAMES`), so the log and older
+  notes still match. `STAGES` / `STAGE_OF_GROUP` name the eight stages for batches C–E. Stored step ids unchanged.
+- **Run (#4)**: the actions read "Download and prepare" (intake) and "Make the finished file" (delivery); their
+  tooltips name the technical word. Banners and messages that said "press Run to delivery" use the new words.
+- **No episode (#2)** `MainWindow.show_no_episode()` (first start, last episode removed): Run disabled with "Choose
+  or add an episode first", every Episode-menu item but the two add items disabled, disc-specific ones hidden;
+  `show_episode` enables them again before its own rules.
+- **Episode menu (#17)** `_fill_episode_menu` (menu bar and right-click): add items, then Disc setup ▸, Reviews ▸,
+  Free up space ▸, Other computers ▸, Join the two parts, Remove episode…. The two review windows read "Choose the
+  digital sound…" and "Sync check and approval…".
+- **Reviews (#5, #6, #9)**: `REVIEW_NAMES` are LaserDisc-to-DVD match, Film frames, Program start, Moved DVD 5.1,
+  Sync check and approval (ids unchanged). Approve/Reject open "Approve <name>" / "Reject <name>" (was "Approved
+  dvd-alignment") with what happens next and, on Approve, a suggested note (`APPROVE_NOTES`); an empty note is
+  refused with the reason. `_next_steps` lists person-facing names in plan order without the approved step (Legion
+  2026-12-16 banner: "continuing: audio-quality, dvd-alignment, encode and 9 more"); `continue_job(step=)`.
+  "What to look for" now sits above the pictures as a numbered checklist (`visual.how_to_look_html`; the DVD
+  alignment and cadence visuals write their `how_to_look` as steps, one per line); verdict tags show in sentence
+  case (`visual.verdict_words`; reports keep their stored words).
+- **Progress (#11)**: the icon column is named "Actions"; "machine time so far" → "work time so far … (the steps'
+  own times added up)". The restart icon already had a full tooltip.
+- Tests: `test_ui_cleanup` (no-episode state, menu groups, next-steps order and dialog text, checklist and
+  verdict case), wording updated in `test_step_help`, `test_ui`, `test_review_windows`. Full suite: 1336 passed,
+  1 skipped (the known `-n 2` flake passed alone).

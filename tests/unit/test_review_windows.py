@@ -338,7 +338,7 @@ def test_efm_window_shows_a_waveform_strip_per_capture_and_click_listens(efm_env
     dlg = reviews.EfmCaptureReview(Services(prof), "DS9:S01E20")
     qtbot.addWidget(dlg)
     assert set(dlg.strips) == {r["capture"] for r in dlg.data["rows"]}
-    assert "AUTOMATIC CHOICE" in dlg.headline.text() and dlg.details.isHidden()        # numbers hidden by default
+    assert "Automatic choice" in dlg.headline.text() and dlg.details.isHidden()        # numbers hidden by default
     with_audio = [k for k, v in dlg.data["wavs"].items() if Path(v).is_file()]
     assert with_audio
     qtbot.waitUntil(lambda: all(k in dlg._overviews for k in with_audio), timeout=20000)
@@ -360,7 +360,7 @@ def test_delivery_marks_move_on_to_the_next_chunk_and_show_on_the_timeline(tmp_p
     qtbot.addWidget(dlg)
     played = []
     monkeypatch.setattr(dlg, "play_chunk", played.append)
-    assert dlg.current == 0 and dlg.details.isHidden() and "WATCH AND LISTEN" in dlg.headline.text()
+    assert dlg.current == 0 and dlg.details.isHidden() and "Watch and listen" in dlg.headline.text()
     assert [t["tone"] for t in dlg.timeline.ticks] == ["neutral"] * 3 and dlg.timeline.marks   # + the flagged place
     dlg.mark("ok")
     assert dlg.current == 1 and played == [1]                      # next chunk plays by itself

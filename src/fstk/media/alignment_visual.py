@@ -255,8 +255,11 @@ def review_view(res: AlignmentResult, spots: list[Spot], fit: dict, *, sheet: st
     return {"title": "DVD alignment", "verdict": fit.get("verdict", ""), "tone": overall,
             "headline": fit.get("text", ""), "duration_s": duration_s, "timeline": marks,
             "sheet": sheet, "spots": spot_rows,
-            "how_to_look": "Pick a spot and press Blink: if the alignment is right the LaserDisc and DVD pictures "
-                           "show the same moment and only the colours/sharpness change; a jump means a shift."}
+            "how_to_look": "Pick a spot below (the flagged ones first).\n"
+                           "Press Blink to switch between the LaserDisc and the DVD picture.\n"
+                           "The same moment on both, with only color or sharpness changing, means the match is "
+                           "right: approve.\n"
+                           "A jump to a different moment means a shift: reject."}
 
 
 def _norm_luma(rgb: np.ndarray) -> np.ndarray:

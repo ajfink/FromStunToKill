@@ -54,7 +54,7 @@ SLOW_SPEED_WINDOWS = 3               # consecutive low windows (90 s) before rec
 SLOW_RECONNECT_COOLDOWN_S = 300.0
 MAX_INEFFECTIVE_SLOW_RECONNECTS = 3  # stop reconnecting after three fail to restore >= 10 Mbps
 CERT_HINT = ("FromStunToKill could not verify archive.org's certificate: this Python has no usable certificate "
-             "bundle. Restart FromStunToKill (its launcher installs certifi) and run intake again. If it still "
+             "bundle. Restart FromStunToKill (its launcher installs certifi) and press Download and prepare again. If it still "
              "fails, something on the network may be intercepting HTTPS.")
 LOG = logging.getLogger("fstk.archive_http")
 

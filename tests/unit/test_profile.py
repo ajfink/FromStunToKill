@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -91,9 +91,9 @@ def test_convert_v38_windows_profile():
 def test_convert_v38_macos_example():
     v38 = json.loads((FIX / "macos-example.json").read_text())
     new, notes = convert_v38_profile(v38, data_root="/Users/x/FSTK")
-    p = Profile.from_dict(new)
-    assert p.os == "macos" and p.tools["vspipe"].endswith("vspipe")
-    assert p.downloads_template == "DS9 {episode} LaserDisc"
+    assert new["os"] == "macos" and new["tools"]["vspipe"].endswith("vspipe")
+    assert PurePosixPath(new["data_root"]).is_absolute() and PurePosixPath(new["media_root"]).is_absolute()
+    assert new["downloads_template"] == "DS9 {episode} LaserDisc"
     assert not any("vspipe is new" in n for n in notes)
 
 

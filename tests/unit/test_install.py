@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import stat
 import sys
 from pathlib import Path
@@ -70,13 +71,14 @@ def test_discover_windows_locations_need_their_environment_variables(tmp_path):
 
 def test_search_path_adds_the_folders_a_double_click_cannot_see(tmp_path, monkeypatch):
     monkeypatch.setattr(disc, "GUI_PATH", _REAL_GUI_PATH)       # this test is about the real list
-    path = disc.search_path("macos", {"PATH": "/usr/bin"}, tmp_path)
-    parts = path.split(":")
+    path = disc.search_path("macos", {"PATH": os.pathsep.join(["/usr/bin"])}, tmp_path)
+    parts = path.split(os.pathsep)
     assert parts[0] == "/usr/bin"                       # what the process was given is never dropped or reordered
-    assert "/opt/homebrew/bin" in parts and "/opt/local/bin" in parts and f"{tmp_path}/.local/bin" in parts
+    assert "/opt/homebrew/bin" in parts and "/opt/local/bin" in parts
+    assert tmp_path / ".local" / "bin" in [Path(part) for part in parts]
     assert "/opt/homebrew/bin" not in disc.search_path("windows", {"PATH": "C:/w"}, tmp_path)
     assert "/home/linuxbrew/.linuxbrew/bin" in disc.search_path("linux", {"PATH": ""}, tmp_path)
-    once = disc.search_path("macos", {"PATH": "/opt/homebrew/bin"}, tmp_path).split(":")
+    once = disc.search_path("macos", {"PATH": "/opt/homebrew/bin"}, tmp_path).split(os.pathsep)
     assert once.count("/opt/homebrew/bin") == 1
 
 
@@ -159,6 +161,11 @@ def test_flatpak_wrapper_runs_orc_cli_inside_the_flatpak(tmp_path):
     wrapper = prov.write_orc_flatpak_wrapper(tmp_path / "tools")
     text = wrapper.read_text(encoding="utf-8")
     assert prov.ORC_FLATPAK in text and "--command=orc-cli" in text and "--filesystem=host" in text
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows does not expose POSIX executable permission bits")
+def test_flatpak_wrapper_is_executable_on_posix(tmp_path):
+    wrapper = prov.write_orc_flatpak_wrapper(tmp_path / "tools")
     assert wrapper.stat().st_mode & stat.S_IXUSR
 
 
@@ -241,7 +248,7 @@ def test_setup_keeps_a_valid_configured_tool_on_a_second_run(tmp_path):
     wiz.run_setup(wiz.Console(interactive=False, out=lambda t: None), **kw)
     first = Profile.load(path).tool("ffmpeg")
     other = _exe(tmp_path / "other" / "ffmpeg")
-    env["PATH"] = f"{other.parent}:{bin_dir}"
+    env["PATH"] = os.pathsep.join((str(other.parent), str(bin_dir)))
     wiz.run_setup(wiz.Console(interactive=False, out=lambda t: None), **kw)
     assert Profile.load(path).tool("ffmpeg") == first
 
@@ -272,8 +279,10 @@ def test_setup_offers_the_package_manager_install_and_only_after_confirmation(tm
                   run_text=lambda c: " libx265", doctor=_doctor_ok, venv_bin=tmp_path / "x",
                   orc_installer=lambda *a, **k: False)
     # the made-up machine has neither FFmpeg nor 7-Zip (system folders are not searched in these tests)
-    apt = ["sudo", str(apt_get), "install", "-y"]
-    assert ran == [[*apt, "ffmpeg"], [*apt, "p7zip-full"]]
+    assert all(Path(c[1]).stem.casefold() == apt_get.stem.casefold() for c in ran)
+    normalized = [(c[0], Path(c[1]).stem.casefold(), *c[2:]) for c in ran]
+    assert normalized == [("sudo", "apt-get", "install", "-y", "ffmpeg"),
+                         ("sudo", "apt-get", "install", "-y", "p7zip-full")]
 
 
 def test_setup_takes_a_tool_from_the_shared_folder_when_the_machine_has_none(tmp_path):

@@ -361,3 +361,70 @@ def test_a_restart_mid_download_rechecks_only_the_file_it_stopped_in(server, tmp
     fetched = [p for p, _ in server.requests[n:] if not p.startswith("/metadata")]
     assert len(fetched) == len(sel.files) - 3                         # earlier files are not downloaded again
     assert all(r is not None for p, r in server.requests[n:] if stop_in.name.replace(" ", "%20") in p)
+
+
+class _FlakyNet:
+    """An opener that answers like a lost internet connection for the first ``down`` file requests."""
+
+    def __init__(self, down, exc=None):
+        import urllib.error
+
+        self.down, self.calls = down, 0
+        self.exc = exc or urllib.error.URLError(OSError(11001, "getaddrinfo failed"))
+
+    def __call__(self, request, timeout):
+        if "/download/" in request.full_url:
+            self.calls += 1
+            if self.calls <= self.down:
+                raise self.exc
+        return archive_http._default_open(request, timeout)
+
+
+def test_a_lost_connection_is_said_plainly_retried_and_resumed_without_rereading(server, tmp_path):
+    """Flex 2026-12-17 (an ISP outage): each try is said through ``notice`` in plain words, the pauses grow, the
+    bytes already here are not read again, and "connection back" is said when bytes arrive."""
+    net = _FlakyNet(down=3)
+    c = ArchiveClient(base_url=server.url, opener=net, retry_delay=0.01)
+    f = c.selection(IDENT).files[0]
+    said, read = [], []
+    assert c.fetch(IDENT, f, tmp_path, notice=said.append,
+                   checking=lambda *a: read.append(a)) == "verified"
+    assert len(said) == 4 and said[-1] == ""
+    assert all(s.startswith(archive_http.OFFLINE) and "internet seems to be down" in s for s in said[:3])
+    assert "try 1" in said[0] and "try 3" in said[2] and not read
+
+
+def test_an_outage_longer_than_the_patience_fails_the_step_in_plain_words(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(archive_http, "OUTAGE_PATIENCE_S", 0.0)
+    c = ArchiveClient(base_url=server.url, opener=_FlakyNet(down=10**6), retry_delay=0.001)
+    f = c.selection(IDENT).files[0]
+    with pytest.raises(ToolError, match=f"^{archive_http.OFFLINE} for 0 min .*internet seems to be down.*Retry"):
+        c.fetch(IDENT, f, tmp_path)
+
+
+def test_a_wait_for_the_connection_ends_at_once_when_the_app_stops(server, tmp_path):
+    import threading
+    import time as _time
+
+    c = ArchiveClient(base_url=server.url, opener=_FlakyNet(down=10**6), retry_delay=30.0)
+    f = c.selection(IDENT).files[0]
+    cancel = threading.Event()
+    threading.Timer(0.2, cancel.set).start()
+    t0 = _time.monotonic()
+    with pytest.raises(ToolError, match="canceled"):
+        c.fetch(IDENT, f, tmp_path, cancel=cancel)
+    assert _time.monotonic() - t0 < 5                    # not the 30 s pause
+
+
+def test_connection_problems_in_plain_words():
+    import http.client
+    import socket
+    import urllib.error
+
+    from fstk.tools.archive_http import connection_problem as cp
+
+    assert "down" in cp(urllib.error.URLError(socket.gaierror(11001, "getaddrinfo failed")))
+    assert "stopped answering" in cp(TimeoutError("timed out"))
+    assert "dropped" in cp(ConnectionResetError(10054, "An existing connection was forcibly closed"))
+    assert "broke off" in cp(http.client.IncompleteRead(b""))
+    assert "HTTP 503" in cp(urllib.error.HTTPError("u", 503, "x", {}, None))

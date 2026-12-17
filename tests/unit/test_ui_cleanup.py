@@ -717,3 +717,18 @@ def test_earlier_steps_lists_what_download_and_prepare_did_in_its_plan_order(ser
     assert got[0]["stage"] == "archive-download" and got[0]["took"] == 2686.0
     assert got[0]["run"].startswith("Download and prepare, ")
     assert services.earlier_steps({"job": "intake-y", "episode": EP, "steps": []}) == []
+
+
+def test_the_episode_list_says_when_a_download_has_lost_its_connection(services, monkeypatch):  # noqa: F811
+    """Flex 2026-12-17: during an ISP outage the list kept saying "running 42%"."""
+    from types import SimpleNamespace
+
+    from fstk.tools.archive_http import OFFLINE
+
+    item = SimpleNamespace(status="running", kind="intake", waiting_turn=False, progress=0.42,
+                           step=f"download: {OFFLINE}: the internet seems to be down. Trying again in 8 s (try 3)")
+    monkeypatch.setattr(services, "queue_item", lambda ep: item)
+    monkeypatch.setattr(services, "current_stage", lambda ep: "Download")
+    assert services.episode_status(EP) == ("Download · no internet connection, trying again", "warn")
+    item.step = "download: DS9-S01E10-Move Along Home-M1.tbc 28.13/73.92 GiB"
+    assert services.episode_status(EP) == ("Download · running 42%", "busy")

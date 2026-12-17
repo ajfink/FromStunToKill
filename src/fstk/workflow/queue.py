@@ -878,6 +878,11 @@ class QueueRunner:
         except Exception as exc:  # unexpected: keep the queue going
             LOG.exception("queue item %s crashed", it.id)
             it.status, it.detail = FAILED, f"internal error: {exc!r}"
+        if it.status == STOPPED and self._stop.is_set():
+            # stopped because the app is closing or restarting, after ``shutdown`` stopped waiting for it (Flex
+            # 2026-12-17: three downloads stuck on a lost connection ended 13 s to 2 min after the window closed, as
+            # "stopped", and the new window found nothing to resume): it waits in the queue again
+            it.status, it.detail = QUEUED, "resumes where it stopped"
         if expected:
             from fstk.workflow.engine import HEAVY
 

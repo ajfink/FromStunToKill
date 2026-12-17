@@ -8,11 +8,11 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP246 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP247 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP234 (pushed 2026-12-17 on the
-owner's word); CP235–CP246 are not pushed.
+owner's word); CP235–CP247 are not pushed.
 Push only when the owner says so.
-**Updated:** 2026-12-17 by OpenCode (O15 follow-up).
+**Updated:** 2026-12-17 by Claude (session 01MFvbB3), after OpenCode's CP246.
 
 ## In progress / open
 
@@ -33,6 +33,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP247 a lost internet connection is said plainly and waited out (30 min); downloads stopped late by a restart resume
 - CP246 (OpenCode): WinError 32 during lock cleanup retries; restart wind-down keeps its saved, resumable queue result.
 - CP245 a download restarted mid-file reads again only the file it stopped in (sidecars now remembered too)
 - CP244 Progress: one row per stage, the earlier run's steps inside it, finished stages green; All episodes sorted by show, season, episode
@@ -5090,3 +5091,37 @@ while `exclusive_lock` unlinked `.job.lock` during context cleanup, masking the 
   queued outcome, and a completed run remains done. Focused lock/engine/stale-lock tests: 9 passed. `compileall` and
   `git diff --check` passed. A broader Windows subset printed 118 passed, 1 skipped and 2 deselected but exited nonzero;
   `ruff` is not installed in the test environment. Real Flex verification remains open under O15.
+
+
+## CP247 — Lost internet connection: said, waited out, and resumed after a restart (2026-12-17)
+
+Flex debug bundle (CP244, 10:10): an ISP outage around 09:59 stopped three downloads (S01E10, S01E11, S01E13).
+What the bundle shows:
+
+- **Nothing said the connection was lost.** The last progress line stayed up; the list read "running 42%". The
+  downloader retried silently: no log line per try, no message; a blocked read waits up to its 90 s timeout
+  first. Only the Progress tab's Time column could show "(stalled)".
+- **Each failed try re-read the whole partial file** (25–75 GB) to rebuild its MD5, with no check for a stop,
+  although every byte written had already been hashed. After 8 tries (pauses 2–16 s) the step would fail with a
+  raw `urlopen error [Errno 11001] getaddrinfo failed`.
+- **The restart at 10:00:31 (to take CP244) left them stopped.** The closing window waits 5 s for downloads; the
+  three were stuck in a read or a re-hash and ended 13 s, 1.5 min and 2 min later, as "stopped; Retry continues
+  where it stopped", after the queue's shutdown had already put stopped items back in the queue. The new window
+  took over the queue at 10:02:46 and found nothing waiting; the downloads sat until the owner pressed Run at
+  10:09.
+
+Changes:
+- `archive_http.fetch`: a lost connection is retried with doubling pauses (at most 60 s) for as long as bytes
+  arrived within 30 min (`OUTAGE_PATIENCE_S`), at least 8 tries; each try is logged and said through `notice` in
+  plain words (`connection_problem`: "the internet seems to be down (archive.org's name could not be looked up)",
+  "archive.org stopped answering", "the connection … was dropped", "HTTP 503" …), "connection back" is logged when
+  bytes arrive. Pauses end at once on a stop; the partial file is re-read only if its size differs from what was
+  hashed. Giving up says "No connection to archive.org for 30 min (…). … the N GiB already here are kept; Retry
+  continues from there". The metadata read says the same when offline.
+- The download step reports the notice as its message (phase "wait"), so the Progress tab, the queue and the
+  episode list show it; the list reads "Download · no internet connection, trying again" (warn tone).
+- Queue: an item that stops while the queue is shutting down goes back to waiting ("resumes where it stopped"),
+  so the next window carries it on.
+- Tests: plain retry notices without re-reading, giving up after the patience, a stop during a pause, the plain
+  wording, the late-stopping item resuming, the episode list. Full suite on top of OpenCode's CP246: 1358 passed,
+  1 skipped.

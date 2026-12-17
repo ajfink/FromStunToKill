@@ -630,3 +630,37 @@ def test_the_episode_speaks_through_its_newest_waiting_item(tmp_path):
     store = SimpleNamespace(items=[a, b], sync=lambda: None)
     svc = SimpleNamespace(queue_store=lambda: store)
     assert Services.queue_item(svc, "DS9:S04E03").id == "b"
+
+
+def test_an_item_that_stops_after_the_closing_window_gave_up_waiting_resumes_next_time(env):
+    """Flex 2026-12-17: downloads stuck on a lost connection stopped 13 s to 2 min after the window closed for a
+    restart, after ``shutdown`` had already put stopped items back in the queue; they stayed "stopped" and the new
+    window found nothing to resume. Now an item that stops while the queue is shutting down waits again."""
+    import threading
+
+    prof, tmp = env
+    store = QueueStore(tmp / "queue.json")
+    release = threading.Event()
+
+    class Slow:
+        state_path = tmp / "none.json"
+
+        def __init__(self):
+            self.cancel = threading.Event()
+
+        def run(self):
+            release.wait(10)                              # stuck in a network read until its timeout
+            return {"steps": {"download": {"status": "cancelled"}}}
+
+    plan = tmp / "p.plan.json"
+    plan.write_text(json.dumps({"schema": PLAN_SCHEMA, "episode": EPS[0], "job": "intake-x",
+                                "steps": [{"id": "download", "stage": "t-compute", "params": {}, "after": []}]}))
+    runner = QueueRunner(store, planner=lambda e, k: plan, engine_factory=lambda *a: Slow(), poll=0.05)
+    it = store.add(EPS[0], "intake")
+    runner.start()
+    assert wait_for(lambda: store.get(it.id).status == "running")
+    assert runner.shutdown(0.2) is False                  # the window closes without waiting longer
+    release.set()
+    assert wait_for(lambda: not any(t.is_alive() for t, _ in runner.active.values()))
+    store.sync()
+    assert store.get(it.id).status == QUEUED and "resumes" in store.get(it.id).detail

@@ -232,7 +232,8 @@ class ArchiveDownload(Stage):
             for i, f in enumerate(sides, start=1):
                 ctx.report(sum(side_done.values()) / side_total, f"Sidecar {i}/{len(sides)}: {f.name}", start=0.0)
                 how = client.fetch(d["identifier"], f, dest, cancel=ctx.cancel,
-                                   progress=lambda name, have, size, i=i: side_progress(name, have, size, i))
+                                   progress=lambda name, have, size, i=i: side_progress(name, have, size, i),
+                                   notice=lambda text: ctx.report(None, text or "Connection back", start=0.0))
                 # remembered at once, like every file of the item: after a restart a finished sidecar is not read
                 # again here, nor by the download below (owner 2026-12-17: only the file it stopped in is re-read)
                 if how in ("verified", "already-verified"):
@@ -265,8 +266,18 @@ class ArchiveDownload(Stage):
             ctx.report(start, f"Checking {name} already on disk ({have / GIB:.2f}/{size / GIB:.2f} GiB read)",
                        start=start, bytes_done=have, bytes_total=size, phase="check")
 
+        def notice(text: str) -> None:
+            # a lost connection (owner 2026-12-17): said in the step's message, the queue and the episode list,
+            # instead of the last progress line staying up as if bytes still arrived
+            got = sum(done.values())
+            if text:
+                ctx.report(got / total, text, start=start, bytes_done=got, bytes_total=total, phase="wait")
+            else:
+                ctx.report(got / total, "Connection back; downloading again", start=start, bytes_done=got,
+                           bytes_total=total, phase="move")
+
         manifest = client.download_item(sel, Path(d["dest"]), source_url=f"https://archive.org/details/{d['identifier']}",
-                                        progress=progress, checking=checking, cancel=ctx.cancel)
+                                        progress=progress, checking=checking, cancel=ctx.cancel, notice=notice)
         out = StepOutput()
         out.data["selection"] = d["selection"]
         download = {"manifest": str(manifest), "verified_utc": utc_now_iso(), "files": len(sel.files),

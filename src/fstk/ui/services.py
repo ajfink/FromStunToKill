@@ -1334,6 +1334,7 @@ class Services:
             return f"needs you: {REVIEW_NAMES.get(pending[0].review) or step_name(pending[0].stage)}", "info"
         queued = self.queue_item(episode)
         if queued is not None:
+            from fstk.tools.archive_http import OFFLINE
             from fstk.workflow.queue import FAILED, QUEUED, REVIEW, RUNNING, STATUS_TEXT
 
             kind = self.RUN_WORDS.get(queued.kind, queued.kind)
@@ -1343,6 +1344,8 @@ class Services:
             where = f"{stage or kind[:1].upper() + kind[1:]} · "
             if queued.status == RUNNING and queued.waiting_turn:      # started, but its next step waits its turn
                 return f"{where}waiting its turn", "quiet"
+            if queued.status == RUNNING and OFFLINE in (queued.step or ""):
+                return f"{where}no internet connection, trying again", "warn"
             if queued.status == RUNNING:
                 # progress/step are live only in the window that runs the queue; another window knows just "running"
                 pct = f" {queued.progress:.0%}" if (queued.progress > 0 or queued.step) else ""

@@ -57,6 +57,35 @@ CERT_HINT = ("FromStunToKill could not verify archive.org's certificate: this Py
              "bundle. Restart FromStunToKill (its launcher installs certifi) and press Download and prepare again. If it still "
              "fails, something on the network may be intercepting HTTPS.")
 LOG = logging.getLogger("fstk.archive_http")
+#: how long a download keeps trying through a lost connection (a modem or ISP outage) before the step fails
+OUTAGE_PATIENCE_S = 30 * 60.0
+MAX_RETRY_DELAY_S = 60.0
+#: the start of the step message while the connection is lost: the episode list and queue look for it
+OFFLINE = "No connection to archive.org"
+
+
+def connection_problem(exc: BaseException) -> str:
+    """A lost or failing connection in plain words (owner 2026-12-17: an ISP outage left the downloads looking as
+    if they were still running)."""
+    reason = getattr(exc, "reason", exc)
+    text = str(reason)
+    low = text.casefold()
+    code = getattr(reason, "errno", None) or getattr(reason, "winerror", None)
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"archive.org answered with an error (HTTP {exc.code})"
+    if code in (11001, 11002, 11004, -2, -3, -5, 8) or "getaddrinfo" in low or "name resolution" in low \
+            or "nodename nor servname" in low:
+        return "the internet seems to be down (archive.org's name could not be looked up)"
+    if isinstance(reason, TimeoutError) or "timed out" in low or code in (10060, 110, 60):
+        return "archive.org stopped answering (nothing arrived for a while)"
+    if code in (10051, 10065, 101, 113, 51, 65) or "unreachable" in low:
+        return "the internet seems to be down (no route to archive.org)"
+    if isinstance(reason, ConnectionError) or code in (10053, 10054, 10061, 104, 111, 54, 61) \
+            or "reset" in low or "refused" in low or "aborted" in low:
+        return "the connection to archive.org was dropped"
+    if isinstance(exc, http.client.HTTPException):
+        return "the connection to archive.org broke off mid-file"
+    return f"the connection to archive.org failed ({text})"
 
 
 def _certificate_error(exc: BaseException) -> bool:
@@ -221,7 +250,10 @@ class ArchiveClient:
         except (urllib.error.URLError, OSError, json.JSONDecodeError) as exc:
             if _certificate_error(exc):
                 raise ToolError(f"Could not read Archive metadata for {identifier!r}: {CERT_HINT}") from None
-            raise ToolError(f"Could not read Archive metadata for {identifier!r}: {exc}") from None
+            if isinstance(exc, json.JSONDecodeError):
+                raise ToolError(f"Could not read Archive metadata for {identifier!r}: {exc}") from None
+            raise ToolError(f"{OFFLINE}: could not read the Archive's list of files for {identifier!r}: "
+                            f"{connection_problem(exc)}. Retry when the connection is back.") from None
 
     def selection(self, identifier: str) -> Selection:
         return select_files(identifier, self.metadata(identifier))
@@ -233,8 +265,13 @@ class ArchiveClient:
     def fetch(self, identifier: str, f: RemoteFile, dest_dir: Path, *,
               progress: Callable[[str, int, int], None] | None = None, cancel=None,
               checking: Callable[[str, int, int], None] | None = None,
-              verified_before: float | None = None) -> str:
+              verified_before: float | None = None,
+              notice: Callable[[str], None] | None = None) -> str:
         """Download/resume/verify one file. Returns "verified", "already-verified" or "previously-verified".
+
+        A lost connection is retried with growing pauses (at most a minute) for as long as bytes arrived within
+        ``OUTAGE_PATIENCE_S``; each try is logged and said through ``notice`` (a message starting with
+        ``OFFLINE``), and ``notice("")`` says the connection is back. The pauses end at once on ``cancel``.
 
         ``verified_before``: mtime of a download manifest that already lists this file as verified with the
         same name, size and MD5 as the live Archive metadata. A complete file not modified since then is
@@ -280,6 +317,7 @@ class ArchiveClient:
                 progress(f.name, f.size, f.size)
             return "already-verified"
         attempts = 0
+        lost_since: float | None = None              # when the connection was lost (no byte since), or None
         speed = _SlowSpeedMonitor(self.monotonic)
         while have < f.size:
             if cancel is not None and cancel.is_set():
@@ -311,6 +349,12 @@ class ArchiveClient:
                             out.write(block)
                             digest.update(block)
                             have += len(block)
+                            if lost_since is not None:
+                                LOG.info("Archive connection back file=%s after %.0f s", f.name,
+                                         self.monotonic() - lost_since)
+                                lost_since = None
+                                if notice:
+                                    notice("")
                             if progress:
                                 progress(f.name, have, f.size)
                             if have < f.size:
@@ -344,16 +388,40 @@ class ArchiveClient:
                 if isinstance(exc, urllib.error.HTTPError) and exc.code < 500 and exc.code != 429:
                     raise ToolError(f"Archive refused {f.name} (HTTP {exc.code}); partial data retained") from None
                 attempts += 1
-                if attempts > RETRIES:
-                    raise ToolError(f"download of {f.name} failed after {RETRIES} retries: {exc}. "
-                                    "Partial data is retained; rerun to resume.") from None
-                time.sleep(self.retry_delay * attempts)
+                now = self.monotonic()
+                if lost_since is None:
+                    lost_since = now
+                problem = connection_problem(exc)
+                gone = now - lost_since
+                if attempts > RETRIES and gone >= OUTAGE_PATIENCE_S:
+                    LOG.warning("Archive download given up file=%s after %d tries over %.0f s: %s",
+                                f.name, attempts - 1, gone, exc)
+                    raise ToolError(f"{OFFLINE} for {gone / 60:.0f} min ({problem}). {f.name}: the "
+                                    f"{have / 2**30:.2f} GiB already here are kept; Retry continues from there when "
+                                    "the connection is back.") from None
+                delay = min(self.retry_delay * 2 ** (attempts - 1), MAX_RETRY_DELAY_S)
+                LOG.warning("Archive download interrupted file=%s try=%d have=%d: %s (%s); trying again in %.0f s",
+                            f.name, attempts, have, problem, exc, delay)
+                if notice:
+                    notice(f"{OFFLINE}: {problem}. Trying again in {delay:.0f} s (try {attempts}); "
+                           f"{f.name}: {have / 2**30:.2f} GiB here are kept")
+                if cancel is not None:
+                    if cancel.wait(delay):
+                        raise ToolError(f"download canceled; partial data retained for resume: {path}") from None
+                else:
+                    time.sleep(delay)
                 speed.begin_response()
-                have = path.stat().st_size
-                digest = hashlib.md5()
-                with path.open("rb") as stream:
-                    while block := stream.read(CHUNK):
-                        digest.update(block)
+                on_disk = path.stat().st_size if path.exists() else 0
+                if on_disk != have:                   # every byte written was hashed: re-read only if they differ
+                    have = on_disk
+                    digest = hashlib.md5()
+                    with path.open("ab+") as stream:       # (created if it went away: starts again from 0)
+                        stream.seek(0)
+                        while block := stream.read(CHUNK):
+                            digest.update(block)
+                            if cancel is not None and cancel.is_set():
+                                raise ToolError(f"download canceled; partial data retained for resume: {path}") \
+                                    from None
         got = digest.hexdigest()
         if got != f.md5:
             raise ArtifactError(f"MD5 mismatch for {f.name!r}: got {got}, expected {f.md5}. File retained; do not use it.")
@@ -362,7 +430,8 @@ class ArchiveClient:
     # ------------------------------------------------------------------ whole item
     def download_item(self, sel: Selection, dest_dir: Path, *, source_url: str,
                       progress: Callable[[str, int, int], None] | None = None, cancel=None,
-                      checking: Callable[[str, int, int], None] | None = None) -> Path:
+                      checking: Callable[[str, int, int], None] | None = None,
+                      notice: Callable[[str], None] | None = None) -> Path:
         dest_dir.mkdir(parents=True, exist_ok=True)
         status_path = dest_dir / "download-status.json"
         verified_path = dest_dir / "download-verified.csv"
@@ -387,7 +456,7 @@ class ArchiveClient:
 
             for f in sel.files:
                 how = self.fetch(sel.identifier, f, dest_dir, progress=progress, cancel=cancel, checking=checking,
-                                 verified_before=prior_ok.get((f.name, f.size, f.md5.lower())))
+                                 verified_before=prior_ok.get((f.name, f.size, f.md5.lower())), notice=notice)
                 # the app's own record of each file checked in full, written as soon as that file is done: an
                 # interrupted download re-reads only the file it stopped in, not every file before it (owner
                 # 2026-12-12; the download manifest is written only once the whole item is done)

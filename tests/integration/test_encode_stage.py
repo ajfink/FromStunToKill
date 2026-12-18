@@ -39,9 +39,9 @@ class Y4mVapourSynth:
     def info(self, script):
         return {"frames": self.frames, "fps_num": 24000, "fps_den": 1001}
 
-    def encode(self, script, args, *, name="", cancel=None, on_line=None):
+    def encode(self, script, args, *, name="", cwd=None, cancel=None, on_line=None):
         return process.run(["ffmpeg", "-y", "-hide_banner", "-nostdin", "-f", "yuv4mpegpipe",
-                            "-i", str(self.y4m), *args], cancel=cancel)
+                            "-i", str(self.y4m), *args], cwd=cwd, cancel=cancel, on_line=on_line)
 
 
 @pytest.fixture
@@ -239,11 +239,23 @@ def test_restart_from_here_on_a_failed_encode_still_reuses_its_file(env, tmp_pat
     tmp.with_name(tmp.name + ".attempt.json").unlink()          # as from a build before CP123
     ws = EpisodeWorkspace(prof, EP)
     state_path = ws.job_dir("legacy") / "state.json"
-    plan = json.loads((ws.job_dir("legacy") / "plan.json").read_text())
-    state = json.loads(state_path.read_text())
+    plan = json.loads((ws.job_dir("legacy") / "plan.json").read_text(encoding="utf-8"))
+    state = json.loads(state_path.read_text(encoding="utf-8"))
     restart_from(plan, state, "enc", ws.store.load(), actor="op")
-    state_path.write_text(json.dumps(state))
+    state_path.write_text(json.dumps(state), encoding="utf-8")
     st = _run_counting(env, "legacy")["steps"]["enc"]
     assert st["status"] == "passed", st.get("issues")
     assert CountingVs.encodes == 0 and "previous run" in st["plan_summary"]
     assert "restart_outcome" not in st
+
+
+def test_two_pass_bitrate_encode_keeps_x265_stats_relative_to_the_output_dir(env):
+    from fstk.config.output import default_group
+
+    prof = env[0]
+    video = default_group("video", "x265-10")
+    video.update(mode="bitrate", bitrate_kbps=2000, preset="ultrafast", chroma="420")
+    prof.output["video"] = video
+    st = _run_counting(env, "two-pass")["steps"]["enc"]
+    assert st["status"] == "passed", st.get("issues")
+    assert CountingVs.encodes == 2

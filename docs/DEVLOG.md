@@ -8,11 +8,11 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP258 (main on `W:\FromStunToKill`; backup `Z:\FromStunToKill` remains at CP255). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP251 (CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
+**HEAD:** CP259 (main on `W:\FromStunToKill`; backup `Z:\FromStunToKill` remains at CP255). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP259 (CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
-**Updated:** 2026-12-17 by OpenCode (O19 Ubuntu and O20 macOS CI test fixes complete; no pushes).
+**Updated:** 2026-12-17 by OpenCode (O22 Windows fixes committed and pushed; O21 real-episode alignment check pending).
 
 ## In progress / open
 
@@ -31,10 +31,12 @@ Push only when the owner says so.
 | O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–H, 2026-12-17) | **done** (CP237–CP243) | Owner: update each machine and try the window as a first-time user would (welcome panel with an empty list, the picker, the stage strip, a review). Follow-ups not in the walkthrough are listed at the end of `docs/UI-PLAN.md`. |
 | O15 | Verify the S01E08 delivery resumes after the Windows lock-release fix (CP246) | owner (Flex) | code fixed; real-machine check pending | Update the Flex, then Retry the failed S01E08 delivery. Confirm audio-quality, remux and QC run without a lock-release error; send a new bundle if it recurs. |
 | O17 | Retire obsolete legacy inventory and superseded startup docs | OpenCode (2026-12-17) | done (CP250) | None. The audit crosswalk is retired; the frozen reference and import paths remain deliberate. |
+| O21 | DVD-alignment emissions performance (CP258) | OpenCode (2026-12-17) | in progress | The slice optimization and exact-equivalence tests pass; the default profile has no cached descriptors or episode with both master/DVD present. Owner reports downloads are underway. Next: compare `al.measure()` output/decision and timings on the real episode once its descriptors are available, then make one commit. No push for O21. |
 
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP259 (OpenCode): Windows FFmpeg 7.0.2 two-pass encoding and failed-encode reuse tests stabilized.
 - CP258 (OpenCode): macOS episode-report fixture now preserves SMPTE 170M metadata on newer FFmpeg.
 - CP257 (OpenCode): both Ubuntu CI failures fixed in separate commits; clean Linux FFmpeg 7.0.2 suite passes.
 - CP256 (OpenCode): Ubuntu DVD-alignment fixture normalized for FFmpeg 7.0.2.
@@ -5248,3 +5250,11 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - No application behavior changed.
 - Validation: the focused test passed with FFmpeg 7.0.2 and 9. In a clean Linux container with Python 3.12 and FFmpeg 7.0.2, Ruff passed and the full suite reported 1,358 passed, 4 skipped, 14 subtests passed.
 - O20 complete. No push: W: is at CP258; backup Z: remains at CP255 and GitHub at CP251.
+
+
+## CP259 — Windows CI: keep x265 two-pass stats local and reuse-test state UTF-8 (2026-12-17)
+
+- Windows x265 parses `-x265-params` as a colon-delimited string, so an absolute `C:\...` stats path is misparsed. The two-pass stage now uses a relative stats basename and sets the encode pipeline's working directory to the temporary output folder. `VapourSynth.encode` accepts that working directory; the integration test exercises both passes.
+- The failed-encode reuse test now reads and writes its JSON state as UTF-8; Windows' default text encoding had altered the Unicode arrow in `plan_summary`, preventing reuse.
+- Validation with Windows FFmpeg 7.0.2: both targeted regressions pass. Ruff passed; the clean full suite reported 1,361 passed, 6 skipped, 14 subtests passed. The validation snapshot also included O21's uncommitted alignment optimization/tests.
+- O22 complete. CP259 is pushed to the official GitHub branch at the owner's request; backup Z: remains at CP255. O21 remains uncommitted pending its real-episode check.

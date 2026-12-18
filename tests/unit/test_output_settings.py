@@ -138,7 +138,7 @@ def test_every_encoder_produces_the_stream_qc_expects(tmp_path, enc):
 def test_two_pass_bitrate_mode_runs_both_passes(tmp_path):
     s = OutputSettings({**DEFAULTS["video"], "mode": "bitrate", "bitrate_kbps": 2000, "preset": "ultrafast"},
                        dict(DEFAULTS["audio"]))
-    stats = str(tmp_path / "x.passlog")
+    stats = "x.passlog"
     out = tmp_path / "two.mkv"
     y4m = subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=768x484:rate=24000/1001",
                           "-frames:v", "6", "-pix_fmt", "yuv422p10le", "-f", "yuv4mpegpipe", "-strict", "-1", "-"],
@@ -148,7 +148,7 @@ def test_two_pass_bitrate_mode_runs_both_passes(tmp_path):
                                  pass_no=n, stats=stats)
         assert "-tune" in args and "grain" in args and f"pass={n}" in args[args.index("-x265-params") + 1]
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "yuv4mpegpipe", "-i", "-", *args], input=y4m,
-                       check=True, capture_output=True)
+                       check=True, capture_output=True, cwd=tmp_path)
     assert out.is_file() and out.stat().st_size > 0
     assert X265_PARAMS in args[args.index("-x265-params") + 1]
 

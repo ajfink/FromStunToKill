@@ -289,17 +289,18 @@ class EncodeFinal(Stage):
         from fstk.tools.progress_lines import LineProgress
 
         if two_pass(settings):
-            stats = str(Path(d["tmp"]).with_suffix(".passlog"))
+            tmp = Path(d["tmp"])
+            stats = tmp.with_suffix(".passlog").name
             first = LineProgress(ctx.report, total_frames=d["frames"], span=0.44, label="pass 1 of 2:")
             res = vs.encode(Path(d["script"]), final_encode_args(**common, pass_no=1, stats=stats), name="encode-pass1",
-                            cancel=ctx.cancel, on_line=watched(first))
+                            cwd=tmp.parent, cancel=ctx.cancel, on_line=watched(first))
             ctx.check_cancel()
             if res.returncode not in (0,) and not finished_anyway(res, served, d["frames"]):
                 raise ArtifactError(f"first pass failed ({res.describe()})")
             second = LineProgress(ctx.report, total_frames=d["frames"], base=0.44, span=0.44, label="pass 2 of 2:")
             served.clear()
             res = vs.encode(Path(d["script"]), final_encode_args(**common, pass_no=2, stats=stats),
-                            cancel=ctx.cancel, on_line=watched(second))
+                            cwd=tmp.parent, cancel=ctx.cancel, on_line=watched(second))
         else:
             encode_progress = LineProgress(ctx.report, total_frames=d["frames"], span=0.88, label="encoding")
             res = vs.encode(Path(d["script"]), final_encode_args(**common), cancel=ctx.cancel,

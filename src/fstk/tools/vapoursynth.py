@@ -88,12 +88,12 @@ class VapourSynth:
         return parse_info(text)
 
     def encode(self, script: Path, ffmpeg_output_args: list[str], *, name: str = "encode",
-               cancel=None, on_line=None) -> process.ProcessResult:
+               cwd: Path | None = None, cancel=None, on_line=None) -> process.ProcessResult:
         """vspipe y4m → FFmpeg with the given output arguments (both stages monitored)."""
         vs_cmd = [self.vspipe, "-p", "-c", "y4m", str(script), "-"]
         ff_cmd = [self.ffmpeg, "-y", "-hide_banner", "-nostdin", "-stats_period", "30",
                   "-f", "yuv4mpegpipe", "-i", "-", *ffmpeg_output_args]
-        return process.run_pipeline([vs_cmd, ff_cmd], env=self.env(), log_path=self._log(name),
+        return process.run_pipeline([vs_cmd, ff_cmd], cwd=cwd, env=self.env(), log_path=self._log(name),
                                     cancel=cancel, on_line=on_line)
 
 

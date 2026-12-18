@@ -27,8 +27,10 @@ BLEND = "[1:v]format=yuv420p[c];[0:v][c]blend=all_mode=average"
 
 def build(path, *, black_frame=None, audio=None, dark_scene=False):
     """x265 Main10 768×484 video + LD FLAC (a generated tone, or a stream copy of ``audio``). ``dark_scene``: the
-    black frame sits in a dark scene (its neighbors dimmed to just above black), as program material does."""
+    black frame sits in a dark scene (its neighbors dimmed to just above black), as program material does. Use a
+    higher-quality encode when injecting a single black frame so compression cannot erase the test condition."""
     vf = "format=yuv420p10le"
+    quality = ["-crf", "24"] if black_frame is not None else []
     if black_frame is not None:
         dim = (f"lutyuv=y='16+(val-16)/8':u=128:v=128:enable='between(n,{black_frame - 24},{black_frame + 24})',"
                if dark_scene else "")
@@ -40,7 +42,7 @@ def build(path, *, black_frame=None, audio=None, dark_scene=False):
         audio_in, audio_codec = ["-i", str(audio)], ["-c:a", "copy"]
     subprocess.run(["ffmpeg", "-v", "error", "-y", *SOURCE_INPUTS, *audio_in,
                     "-filter_complex", f"{BLEND},{vf}[v]", "-map", "[v]", "-map", "2:a", "-frames:v", str(FRAMES),
-                    "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error", *audio_codec,
+                    "-c:v", "libx265", "-preset", "ultrafast", *quality, "-x265-params", "log-level=error", *audio_codec,
                     "-metadata:s:v:0", "title=LaserDisc P1, 3:2 pulldown removed, 23.976p",
                     "-disposition:v:0", "default", "-metadata:s:a:0", "title=LD 2.0 (original Dolby Surround)",
                     "-metadata:s:a:0", "language=eng", "-disposition:a:0", "default",

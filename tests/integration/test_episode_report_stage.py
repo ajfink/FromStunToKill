@@ -24,7 +24,8 @@ def test_report_and_contact_sheet(tmp_path):
     vdir.mkdir(parents=True)
     video = vdir / "ep.mkv"
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=24:duration=10",
-                    "-c:v", "libx264", "-color_primaries", "smpte170m", "-color_trc", "smpte170m",
+                    "-vf", "format=yuv420p,setparams=range=limited:color_primaries=smpte170m:color_trc=smpte170m:"
+                    "colorspace=smpte170m", "-c:v", "libx264", "-color_primaries", "smpte170m", "-color_trc", "smpte170m",
                     "-colorspace", "smpte170m", "-color_range", "tv", str(video)], check=True)
     rdir = prof.root("reports", EP)
     rdir.mkdir(parents=True, exist_ok=True)

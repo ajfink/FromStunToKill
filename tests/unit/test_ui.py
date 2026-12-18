@@ -868,12 +868,23 @@ def test_panes_have_a_findable_edge_and_remember_where_it_was_put(services, qtbo
     qtbot.addWidget(w)
     w.resize(1400, 900)
     w.show()
-    for s in (w.main_split, w.split, w.queue_panel.split, w.review_split):
+    w.tabs.setCurrentWidget(w.review_page)
+    w.review_empty.hide()
+    w.review_controls.show()
+    w.review_other.show()
+    w.review_spots.show()
+    for s in (w.main_split, w.split, w.queue_panel.split, w.review_split,
+              w.review_page_split, w.review_spots.split):
         assert s.handleWidth() == HANDLE_PX and not s.childrenCollapsible()
         assert s.handle(1).cursor().shape() in (Qt.CursorShape.SplitHCursor, Qt.CursorShape.SplitVCursor)
     w.main_split.setSizes([400, 1000])
     w.main_split.splitterMoved.emit(400, 1)                  # as a drag does
-    qtbot.waitUntil(lambda: "episodes" in (services.app_prefs().get("pane_sizes") or {}), timeout=3000)
+    w.review_page_split.setSizes([520, 160])
+    w.review_page_split.splitterMoved.emit(520, 1)
+    w.review_spots.split.setSizes([120, 280])
+    w.review_spots.split.splitterMoved.emit(120, 1)
+    qtbot.waitUntil(lambda: {"episodes", "review_page", "review_spots"} <=
+                    set(services.app_prefs().get("pane_sizes") or {}), timeout=3000)
     kept = services.app_prefs()["pane_sizes"]["episodes"]
     w2 = MainWindow(services, actor="op")
     qtbot.addWidget(w2)

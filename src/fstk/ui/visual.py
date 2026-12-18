@@ -247,7 +247,7 @@ class SpotViewer(QWidget):
 
     spot_changed = Signal(int)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, pane_options: dict | None = None):
         super().__init__(parent)
         self.sheet = QPixmap()
         self.spots: list[dict] = []
@@ -258,7 +258,8 @@ class SpotViewer(QWidget):
         self.thumbs.setFlow(QListWidget.Flow.LeftToRight)
         self.thumbs.setWrapping(False)
         self.thumbs.setIconSize(QSize(120, 90))
-        self.thumbs.setFixedHeight(140)
+        self.thumbs.setMinimumHeight(60)
+        self.thumbs.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.thumbs.setMovement(QListWidget.Movement.Static)
         self.thumbs.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.thumbs.currentRowChanged.connect(self.show_spot)
@@ -269,7 +270,7 @@ class SpotViewer(QWidget):
         self.caption.setToolTip("Where this spot is and what the check found there.")
         self.big = QLabel("")
         self.big.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.big.setMinimumSize(320, 200)
+        self.big.setMinimumSize(320, 100)
         self.big.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.big.setStyleSheet("background:#151515;")
         self.big.setToolTip("The selected spot, large. Use the buttons below to switch pictures, or Blink to flip.")
@@ -300,12 +301,20 @@ class SpotViewer(QWidget):
         controls.addLayout(self.views_row)
         controls.addStretch(1)
         controls.addWidget(self.blink)
+        self.picture_panel = QWidget()
+        picture_layout = QVBoxLayout(self.picture_panel)
+        picture_layout.setContentsMargins(0, 0, 0, 0)
+        picture_layout.addWidget(self.caption)
+        picture_layout.addWidget(self.big, 1)
+        picture_layout.addLayout(controls)
+        from fstk.ui.panes import splitter
+
+        options = {"name": "review_spots", "sizes": [140, 260], "stretch": [0, 1], "min_px": 60}
+        options.update(pane_options or {})
+        self.split = splitter(Qt.Orientation.Vertical, [self.thumbs, self.picture_panel], **options)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(self.thumbs)
-        lay.addWidget(self.caption)
-        lay.addWidget(self.big, 1)
-        lay.addLayout(controls)
+        lay.addWidget(self.split, 1)
         self._view_names: list[str] = []
 
     def set_spots(self, sheet: str | Path | None, spots: list[dict]) -> None:

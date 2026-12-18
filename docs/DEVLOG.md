@@ -8,11 +8,11 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP259 (main on `W:\FromStunToKill`; backup `Z:\FromStunToKill` remains at CP255). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP260 (main on `W:\FromStunToKill`; backup `Z:\FromStunToKill` remains at CP259). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP259 (CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
-**Updated:** 2026-12-17 by OpenCode (O22 Windows fixes committed and pushed; O21 real-episode alignment check pending).
+**Updated:** 2026-12-18 by OpenCode (O23 review-pane resizing complete; O21 real-episode alignment check pending; no push for CP260).
 
 ## In progress / open
 
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP260 (OpenCode): review panes are independently resizable; the screenshot's cramped spot viewer can give height to the picture.
 - CP259 (OpenCode): Windows FFmpeg 7.0.2 two-pass encoding and failed-encode reuse tests stabilized.
 - CP258 (OpenCode): macOS episode-report fixture now preserves SMPTE 170M metadata on newer FFmpeg.
 - CP257 (OpenCode): both Ubuntu CI failures fixed in separate commits; clean Linux FFmpeg 7.0.2 suite passes.
@@ -5257,4 +5258,12 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - Windows x265 parses `-x265-params` as a colon-delimited string, so an absolute `C:\...` stats path is misparsed. The two-pass stage now uses a relative stats basename and sets the encode pipeline's working directory to the temporary output folder. `VapourSynth.encode` accepts that working directory; the integration test exercises both passes.
 - The failed-encode reuse test now reads and writes its JSON state as UTF-8; Windows' default text encoding had altered the Unicode arrow in `plan_summary`, preventing reuse.
 - Validation with Windows FFmpeg 7.0.2: both targeted regressions pass. Ruff passed; the clean full suite reported 1,361 passed, 6 skipped, 14 subtests passed. The validation snapshot also included O21's uncommitted alignment optimization/tests.
-- O22 complete. CP259 is pushed to the official GitHub branch at the owner's request; backup Z: remains at CP255. O21 remains uncommitted pending its real-episode check.
+- O22 complete. CP259 is pushed to the official GitHub branch at the owner's request. Z: also resolves to CP259 after that push (no explicit backup push was run). O21 remains uncommitted pending its real-episode check.
+
+
+## CP260 — make review content panes resizable (2026-12-18)
+
+- Added persisted splitters between the active review and earlier decisions, and between spot thumbnails and the large selected picture. The existing review splitter keeps its measurements pane collapsed when details are hidden. Replaced the thumbnail strip's fixed height and reduced the large image's minimum height so a compact review pane no longer forces its contents to collide.
+- Extended the pane GUI test to check findable handles and saved sizes for the new splitters.
+- Validation: focused pane test passed. Ruff passed; the clean Windows-like full suite with external media tools hidden reported 1,266 passed, 101 skipped, 14 subtests passed. The skipped tests are media-tool dependent.
+- O23 complete; no push. O21 remains open pending real stack-master/DVD descriptors for the requested real-episode comparison. The owner opening-pack changes remain untouched.

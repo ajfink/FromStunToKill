@@ -388,7 +388,10 @@ class MainWindow(QMainWindow):
         self.review_how.setTextFormat(Qt.TextFormat.RichText)
         self.review_timeline = TimelineBar()
         self.review_timeline.tick_clicked.connect(lambda key: self.review_spots.show_spot(int(key)))
-        self.review_spots = SpotViewer()
+        self.review_spots = SpotViewer(pane_options={
+            "load": lambda: self.services.app_prefs().get("pane_sizes") or {},
+            "save": self._remember_panes,
+        })
         self.review_spots.spot_changed.connect(self.review_timeline.select_tick)
         self.review_detail = QPlainTextEdit()
         self.review_detail.setReadOnly(True)
@@ -439,21 +442,22 @@ class MainWindow(QMainWindow):
         ml.addWidget(self.review_timeline)
         ml.addWidget(self.review_spots, 5)
         ml.addWidget(self.review_scroll, 5)
-        notes = QWidget()                                 # how to judge it, and the details
-        nl = QVBoxLayout(notes)
-        nl.setContentsMargins(0, 0, 0, 0)
-        nl.addWidget(self.review_detail, 1)
         self.review_split = splitter(
-            Qt.Orientation.Vertical, [self.reviews, middle, notes], name="reviews", sizes=[120, 380, 160],
-            stretch=[1, 4, 2], min_px=50, load=lambda: self.services.app_prefs().get("pane_sizes") or {},
+            Qt.Orientation.Vertical, [self.reviews, middle, self.review_detail], name="reviews",
+            sizes=[80, 500, 130], stretch=[0, 5, 1], min_px=50,
+            load=lambda: self.services.app_prefs().get("pane_sizes") or {},
             save=lambda sizes: self._remember_panes(sizes))
         rc.addWidget(self.review_split, 1)
         rc.addLayout(review_buttons)
         review_page = QWidget()
         rl = QVBoxLayout(review_page)
         rl.addWidget(self.review_empty, 1)
-        rl.addWidget(self.review_controls, 3)
-        rl.addWidget(self.review_other, 1)
+        self.review_page_split = splitter(
+            Qt.Orientation.Vertical, [self.review_controls, self.review_other], name="review_page",
+            sizes=[520, 150], stretch=[4, 1], min_px=60,
+            load=lambda: self.services.app_prefs().get("pane_sizes") or {},
+            save=lambda sizes: self._remember_panes(sizes))
+        rl.addWidget(self.review_page_split, 3)
         self.review_page = review_page
 
         self.banner = Banner()

@@ -47,6 +47,53 @@ def episode():
 PARAMS = {"min_offset": -600, "max_offset": 200, "step": 5}
 
 
+def _gather_emissions(master, dvd_norm, idxs, offs):
+    """Reference implementation for ``emissions`` before the contiguous-slice optimization."""
+    out = np.full((len(idxs), len(offs)), -1.0, np.float32)
+    mq = al.normalize_rows(np.asarray(master[idxs]))
+    for row, i in enumerate(idxs):
+        js = i + offs
+        valid = (js >= 0) & (js < len(dvd_norm))
+        out[row, valid] = dvd_norm[js[valid]] @ mq[row]
+    return out
+
+
+def test_emissions_slices_match_gather_for_both_edges_and_no_overlap():
+    master = np.arange(41 * 6, dtype=np.uint8).reshape(41, 6)
+    dvd = np.arange(8 * 6, dtype=np.uint8).reshape(8, 6)
+    idxs = np.array([3, 0, 7, 40], dtype=np.int32)
+    offs = np.arange(-5, 6, dtype=np.int32)
+
+    got = al.emissions(master, al.normalize_rows(dvd), idxs, offs)
+    expected = _gather_emissions(master, al.normalize_rows(dvd), idxs, offs)
+
+    np.testing.assert_array_equal(got, expected)
+    assert np.all(got[0, :2] == -1) and got[0, -1] == -1       # this row crosses both DVD edges
+    assert np.all(got[1, :5] == -1)                             # before DVD frame 0
+    assert np.all(got[2, 6:] == -1)                              # past the last DVD frame
+    assert np.all(got[3] == -1)                                  # no offsets overlap the DVD
+
+
+@pytest.mark.parametrize("offs", [np.array([], dtype=np.int32), np.array([-1, 1], dtype=np.int32)])
+def test_emissions_rejects_empty_or_noncontiguous_offsets(offs):
+    master = np.zeros((1, 6), dtype=np.uint8)
+    dvd = np.zeros((1, 6), dtype=np.float32)
+    with pytest.raises(ValueError, match="non-empty contiguous"):
+        al.emissions(master, dvd, np.array([0]), offs)
+
+
+def test_align_with_slice_emissions_matches_the_gather_reference(episode, monkeypatch):
+    master, dvd, _ = episode
+    optimized = al.emissions
+    monkeypatch.setattr(al, "emissions", _gather_emissions)
+    expected = al.align(master, dvd, params=PARAMS)
+    monkeypatch.setattr(al, "emissions", optimized)
+    got = al.align(master, dvd, params=PARAMS)
+
+    for name in ("idxs", "offsets", "sub", "matched", "ncc", "margin", "flat"):
+        np.testing.assert_array_equal(getattr(got, name), getattr(expected, name))
+
+
 def test_l1_max_matches_brute_force():
     for _ in range(20):
         prev = RNG.normal(size=57)

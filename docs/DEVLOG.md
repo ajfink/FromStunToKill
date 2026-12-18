@@ -8,11 +8,11 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP260 (main on `W:\FromStunToKill`; backup `Z:\FromStunToKill` remains at CP259). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP261 (main on `W:\FromStunToKill`; backup `Z:\FromStunToKill` remains at CP259). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP259 (CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
-**Updated:** 2026-12-18 by OpenCode (O23 review-pane resizing complete; O21 real-episode alignment check pending; no push for CP260).
+**Updated:** 2026-12-18 by OpenCode (O21 real-episode equality check complete in CP261; O23 complete in CP260; no push for CP261).
 
 ## In progress / open
 
@@ -31,11 +31,11 @@ Push only when the owner says so.
 | O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–H, 2026-12-17) | **done** (CP237–CP243) | Owner: update each machine and try the window as a first-time user would (welcome panel with an empty list, the picker, the stage strip, a review). Follow-ups not in the walkthrough are listed at the end of `docs/UI-PLAN.md`. |
 | O15 | Verify the S01E08 delivery resumes after the Windows lock-release fix (CP246) | owner (Flex) | code fixed; real-machine check pending | Update the Flex, then Retry the failed S01E08 delivery. Confirm audio-quality, remux and QC run without a lock-release error; send a new bundle if it recurs. |
 | O17 | Retire obsolete legacy inventory and superseded startup docs | OpenCode (2026-12-17) | done (CP250) | None. The audit crosswalk is retired; the frozen reference and import paths remain deliberate. |
-| O21 | DVD-alignment emissions performance (CP258) | OpenCode (2026-12-17) | in progress | The slice optimization and exact-equivalence tests pass; the default profile has no cached descriptors or episode with both master/DVD present. Owner reports downloads are underway. Next: compare `al.measure()` output/decision and timings on the real episode once its descriptors are available, then make one commit. No push for O21. |
 
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP261 (OpenCode): DVD-alignment emissions use slices instead of repeated advanced-index copies; S01E12 real-output equality verified.
 - CP260 (OpenCode): review panes are independently resizable; the screenshot's cramped spot viewer can give height to the picture.
 - CP259 (OpenCode): Windows FFmpeg 7.0.2 two-pass encoding and failed-encode reuse tests stabilized.
 - CP258 (OpenCode): macOS episode-report fixture now preserves SMPTE 170M metadata on newer FFmpeg.
@@ -5267,3 +5267,12 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - Extended the pane GUI test to check findable handles and saved sizes for the new splitters.
 - Validation: focused pane test passed. Ruff passed; the clean Windows-like full suite with external media tools hidden reported 1,266 passed, 101 skipped, 14 subtests passed. The skipped tests are media-tool dependent.
 - O23 complete; no push. O21 remains open pending real stack-master/DVD descriptors for the requested real-episode comparison. The owner opening-pack changes remain untouched.
+
+
+## CP261 — optimize DVD-alignment emissions (2026-12-18)
+
+- `emissions()` now maps the contiguous valid offset interval to a DVD array slice instead of copying each candidate matrix with advanced indexing. Empty, multidimensional, or non-contiguous offset arrays fail with `ValueError`; the documented -1 out-of-range scores are unchanged.
+- Tests compare scores with the old gather reference at both boundaries and with no overlap, reject invalid offsets, and compare all `align()` result arrays exactly.
+- Real S01E12 check using cached descriptors: old gather `al.measure()` 126.409 s; slice version 24.731 s (5.11x). Arrays, complete summary, decision/reasons, and saved alignment path were identical; the saved report and artifact were not modified. The decision remains NEEDS-REVIEW. The recorded full stage took 700.481 s while decoding both descriptors; this is one whole-stage measurement, not a paired before/after timing, so no whole-stage speedup is claimed.
+- Validation: 19 alignment unit tests passed; Ruff passed; the clean Windows-like full suite with external media tools hidden reported 1,266 passed, 101 skipped, 14 subtests passed.
+- O21 complete. No push: W: is at CP261; backup Z: and GitHub remain at CP259. O23 remains complete at CP260; opening-pack changes are untouched.

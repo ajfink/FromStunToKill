@@ -129,12 +129,16 @@ def flat_rows(values: np.ndarray, threshold: float) -> np.ndarray:
 
 def emissions(master: np.ndarray, dvd_norm: np.ndarray, idxs: np.ndarray, offs: np.ndarray) -> np.ndarray:
     """NCC of each sampled master frame against every candidate DVD frame (−1 where out of range)."""
+    if offs.ndim != 1 or len(offs) == 0 or not np.all(np.diff(offs) == 1):
+        raise ValueError("offsets must be a non-empty contiguous sequence increasing by 1")
     out = np.full((len(idxs), len(offs)), -1.0, np.float32)
     mq = normalize_rows(np.asarray(master[idxs]))
+    o0, n = int(offs[0]), len(dvd_norm)
     for row, i in enumerate(idxs):
-        js = i + offs
-        valid = (js >= 0) & (js < len(dvd_norm))
-        out[row, valid] = dvd_norm[js[valid]] @ mq[row]
+        s = int(i) + o0
+        lo, hi = max(0, -s), min(len(offs), n - s)
+        if hi > lo:
+            out[row, lo:hi] = dvd_norm[s + lo:s + hi] @ mq[row]
     return out
 
 

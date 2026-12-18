@@ -8,11 +8,11 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP255 (main on `W:\FromStunToKill`, mirrored to `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP256 (main on `W:\FromStunToKill`; backup `Z:\FromStunToKill` remains at CP255). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP251 (CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
-**Updated:** 2026-12-17 by OpenCode (O18 Windows CI portability complete; GitHub remains at CP251).
+**Updated:** 2026-12-17 by OpenCode (O19 in progress; CP256 fixes the DVD fixture, CP257 will fix the QC fixture; no pushes).
 
 ## In progress / open
 
@@ -31,10 +31,12 @@ Push only when the owner says so.
 | O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–H, 2026-12-17) | **done** (CP237–CP243) | Owner: update each machine and try the window as a first-time user would (welcome panel with an empty list, the picker, the stage strip, a review). Follow-ups not in the walkthrough are listed at the end of `docs/UI-PLAN.md`. |
 | O15 | Verify the S01E08 delivery resumes after the Windows lock-release fix (CP246) | owner (Flex) | code fixed; real-machine check pending | Update the Flex, then Retry the failed S01E08 delivery. Confirm audio-quality, remux and QC run without a lock-release error; send a new bundle if it recurs. |
 | O17 | Retire obsolete legacy inventory and superseded startup docs | OpenCode (2026-12-17) | done (CP250) | None. The audit crosswalk is retired; the frozen reference and import paths remain deliberate. |
+| O19 | Ubuntu CI test portability (ec3a1b4) | OpenCode (2026-12-17) | in progress | CP256 fixes the DVD-alignment concat rate and preserves its 1,650 frames. Next: commit the x265 single-black-frame fixture fix separately as CP257; rerun Ruff and the full Linux suite before that commit. No pushes. |
 
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP256 (OpenCode): Ubuntu DVD-alignment fixture normalized for FFmpeg 7.0.2; O19 has one separate QC-fixture fix remaining.
 - CP255 (OpenCode): Windows CI portability Groups 1-4 complete; clean Windows-like full suite passes. No GitHub push.
 - CP254 (OpenCode): Group 3 shared-path and JSON tests now use host-native paths and UTF-8.
 - CP253 (OpenCode): Group 2 path and POSIX-only test assumptions fixed; full suite now has only Groups 3-4 failures.
@@ -5221,3 +5223,11 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - Fixed two confirmed Windows behavior bugs: diagnostics redaction now recognizes JSON-escaped paths, Windows case variants, and a home-folder 8.3 alias; process timeout/cancel now captures and stops Windows descendants before the root exits on CTRL_BREAK.
 - Validation in a clean Windows CI-like worktree with external media tools hidden: Ruff passed; full suite 1,262 passed, 100 skipped, 14 subtests passed. The six focused Group 4 tests passed.
 - All four groups are complete. No GitHub push; GitHub remains at CP251. Existing opening-pack changes in the owner worktree were not staged or modified by this checkpoint.
+
+
+## CP256 — Ubuntu CI: normalize the DVD-alignment test clip (2026-12-17)
+
+- Claimed O19. Test-only change: normalize the concatenated MPEG-2 fixture to 30000/1001 fps, square pixels, and yuv420p; explicitly set the output rate/pixel format and assert the resulting file still decodes to 1,650 frames (600 + 450 + 600).
+- This avoids FFmpeg 7.0.2 interpreting the concat's inherited time base as 1,000,000 fps; the application is unchanged.
+- Validation: the targeted test passed on Windows FFmpeg 7.0.2 and 7.1. A clean Linux container with Python 3.12 and FFmpeg 7.0.2 passed Ruff and the full suite: 1,358 passed, 4 skipped, 14 subtests passed. The pending CP257 QC-fixture change was also present in that full-suite validation.
+- No push: W: is at CP256; backup Z: remains at CP255 and GitHub at CP251.

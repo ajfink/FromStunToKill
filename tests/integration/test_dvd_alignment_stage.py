@@ -26,7 +26,8 @@ CONTENT_SRC = (f"testsrc2=size=160x120:rate={RATE}[a];cellauto=s=160x120:rate={R
 def make(path, graph, frames):
     out_map = ["-map", "[o]"] if graph.endswith("[o]") else []
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-filter_complex", graph, *out_map, "-frames:v", str(frames),
-                    "-c:v", "mpeg2video", "-q:v", "3", str(path)], check=True, timeout=300)
+                    "-c:v", "mpeg2video", "-q:v", "3", "-r", RATE, "-pix_fmt", "yuv420p", str(path)],
+                   check=True, timeout=300)
 
 
 @pytest.fixture
@@ -102,7 +103,8 @@ def test_ld_only_material_mid_programme_is_held_for_review(env):
     other = f"mandelbrot=s=160x120:rate={RATE},format=yuv420p,trim=end_frame=450[x]"
     make(master, f"{CONTENT_SRC},split[c1][c2];[c1]trim=end_frame=600,setpts=PTS-STARTPTS[a1];"
                  f"[c2]trim=start_frame=600:end_frame={CONTENT},setpts=PTS-STARTPTS[a2];{other};"
-                 "[a1][x][a2]concat=n=3:v=1[o]", CONTENT + 450)
+                 f"[a1][x][a2]concat=n=3:v=1,fps=fps={RATE},setsar=1[o]", CONTENT + 450)
+    assert FFmpeg("ffmpeg", "ffprobe").count_frames(master) == CONTENT + 450
     setup(prof, master, dvd)
     st = run(prof, "c1")["steps"]["align"]
     assert st["status"] == "awaiting-review", st.get("issues")

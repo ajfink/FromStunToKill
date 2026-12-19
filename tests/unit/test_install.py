@@ -529,16 +529,22 @@ def test_doctor_fails_a_vspipe_that_prints_an_error_and_exits_non_zero(tmp_path,
     from fstk.tools import doctor
 
     fake = _exe(tmp_path / "bin" / "vspipe")
+    seen = []
 
     class Res:
         returncode = 1
         stdout = b"Failed to initialize VSScript. Run `vapoursynth config` to set it\n"
         tail = ()
 
-    monkeypatch.setattr(doctor.process, "run", lambda *a, **k: Res())
+    def run(*args, **kwargs):
+        seen.append(kwargs)
+        return Res()
+
+    monkeypatch.setattr(doctor.process, "run", run)
     ok, line = doctor._first_line([str(fake), "--version"], strict=True)
     assert ok is False and "vapoursynth config" in line
     assert doctor._first_line([str(fake), "--version"])[0] is True          # other tools keep the lenient rule
+    assert all(call["timeout"] == doctor.VERSION_PROBE_TIMEOUT_S == 5.0 for call in seen)
 
 
 def test_doctor_warns_when_state_lives_inside_the_shared_app_folder(tmp_path, monkeypatch):

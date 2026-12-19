@@ -164,11 +164,16 @@ def test_cli_bundle(fresh_logging, tmp_path, monkeypatch, capsys):
 
 @pytest.mark.gui
 def test_gui_has_log_and_bundle_buttons(tmp_path, qtbot, monkeypatch):
+    import threading
+
+    from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QFileDialog, QMessageBox
 
+    from fstk import diagnostics
     from fstk.ui.app import MainWindow
     from fstk.ui.services import Services
 
+    monkeypatch.setattr(MainWindow, "check_catalog_age", lambda _self: None)
     prof = Profile.from_dict({"schema": SCHEMA, "machine": "T", "os": "linux", "data_root": str(tmp_path / "d"),
                               "media_root": str(tmp_path / "m")})
     w = MainWindow(Services(prof), actor="op")
@@ -177,10 +182,25 @@ def test_gui_has_log_and_bundle_buttons(tmp_path, qtbot, monkeypatch):
     out = tmp_path / "gui.zip"
     monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (str(out), "")))
     monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: 0))
+    monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: 0))
     from PySide6.QtGui import QDesktopServices
 
     monkeypatch.setattr(QDesktopServices, "openUrl", staticmethod(lambda *a, **k: True))
+    started, release = threading.Event(), threading.Event()
+    real_build = diagnostics.build_bundle
+
+    def delayed_build(*args, **kwargs):
+        started.set()
+        assert release.wait(3), "debug bundle blocked the GUI event loop"
+        return real_build(*args, **kwargs)
+
+    monkeypatch.setattr(diagnostics, "build_bundle", delayed_build)
+    ticks = []
+    QTimer.singleShot(0, lambda: (ticks.append(True), release.set()))
     w.save_bundle()
+    qtbot.waitUntil(started.is_set, timeout=3000)
+    qtbot.waitUntil(lambda: w.bundle_thread is None, timeout=10_000)
+    assert ticks
     assert zipfile.is_zipfile(out) and "debug bundle saved" in w.log.toPlainText()
 
 

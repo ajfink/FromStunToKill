@@ -254,6 +254,27 @@ class CallWorker(QObject):
             self.failed.emit(f"internal error: {exc!r}")
 
 
+class BundleWorker(QObject):
+    """Build a diagnostic archive without blocking the GUI thread."""
+
+    done = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, profile, path: str, episodes: list[str] | None):
+        super().__init__()
+        self.profile, self.path, self.episodes = profile, path, episodes
+
+    @Slot()
+    def run(self) -> None:
+        try:
+            from fstk.diagnostics import build_bundle
+
+            self.done.emit(build_bundle(self.profile, self.path, episodes=self.episodes))
+        except Exception as exc:
+            LOG.exception("debug bundle failed")
+            self.failed.emit(str(exc))
+
+
 class Banner(QFrame):
     """The one place that says what needs doing next, with buttons that do it (and what just happened)."""
 
@@ -334,6 +355,8 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(self.idle_title())
         self.resize(1280, 800)
         self.catalog_thread: QThread | None = None
+        self.bundle_thread: QThread | None = None
+        self.bundle_worker: BundleWorker | None = None
         self._picked_job: str | None = None             # a run chosen in the run picker (None: the latest)
         QTimer.singleShot(1500, self.check_catalog_age)
 
@@ -2958,24 +2981,54 @@ class MainWindow(QMainWindow):
 
     def save_bundle(self) -> None:
         from fstk.config.profile import default_app_home
-        from fstk.diagnostics import build_bundle, bundle_name
+        from fstk.diagnostics import bundle_name
 
+        if self.bundle_thread is not None:
+            self.append_log("a debug bundle is already being saved")
+            return
         default = default_app_home() / "bundles" / bundle_name(self.services.profile)
         path, _ = QFileDialog.getSaveFileName(self, "Save debug bundle", str(default), "Zip (*.zip)")
         if not path:
             return
         LOG.info("action save-bundle path=%s episode=%s", path, self.episode)
-        try:
-            res = build_bundle(self.services.profile, path, episodes=[self.episode] if self.episode else None)
-        except (OSError, FstkError) as exc:
-            LOG.exception("debug bundle failed")
-            QMessageBox.warning(self, "Could not save the bundle", str(exc))
-            return
+        self.append_log(f"saving debug bundle to {path} …")
+        self.bundle_button.setEnabled(False)
+        self.bundle_button.setText("Saving debug bundle…")
+        self.bundle_thread = QThread(self)
+        self.bundle_worker = BundleWorker(self.services.profile, path, [self.episode] if self.episode else None)
+        self.bundle_worker.moveToThread(self.bundle_thread)
+        self.bundle_thread.started.connect(self.bundle_worker.run)
+        self.bundle_worker.done.connect(self._bundle_done)
+        self.bundle_worker.failed.connect(self._bundle_failed)
+        self.bundle_worker.done.connect(self.bundle_thread.quit)
+        self.bundle_worker.failed.connect(self.bundle_thread.quit)
+        self.bundle_thread.finished.connect(self.bundle_worker.deleteLater)
+        self.bundle_thread.finished.connect(self._bundle_thread_finished)
+        self.bundle_thread.start()
+
+    @Slot(dict)
+    def _bundle_done(self, res: dict) -> None:
         self.append_log(f"debug bundle saved: {res['path']} ({res['files']} files, {res['bytes'] / 1e6:.1f} MB)")
         QMessageBox.information(self, "Debug bundle saved",
                                 f"{res['path']}\n\n{res['files']} files, {res['bytes'] / 1e6:.1f} MB. "
                                 "It contains logs, settings and job state, no media.")
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(res["path"]).parent)))
+
+    @Slot(str)
+    def _bundle_failed(self, why: str) -> None:
+        LOG.error("debug bundle failed: %s", why)
+        self.append_log(f"debug bundle failed: {why}")
+        QMessageBox.warning(self, "Could not save the bundle", why)
+
+    @Slot()
+    def _bundle_thread_finished(self) -> None:
+        thread = self.bundle_thread
+        self.bundle_thread = None
+        self.bundle_worker = None
+        if thread is not None:
+            thread.deleteLater()
+        self.bundle_button.setEnabled(True)
+        self.bundle_button.setText("Save debug bundle…")
 
     def open_settings(self, page: str | None = None) -> None:
         from fstk.ui.settings import PAGES, SettingsDialog
@@ -3862,6 +3915,10 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         """Closing mid-run stops it cleanly: tools are ended, unfinished files removed, state saved. File
         transfers in progress are named first, with the choice not to close (owner 2026-12-01)."""
+        if self.bundle_thread is not None and self.bundle_thread.isRunning():
+            self.append_log("keep the app open until the debug bundle has finished saving")
+            event.ignore()
+            return
         moving = self.transfers_here()
         if moving:
             box = QMessageBox(self)

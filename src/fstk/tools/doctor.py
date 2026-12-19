@@ -23,6 +23,7 @@ PY_MIN = (3, 12)
 PACKAGES = {"numpy": True, "cv2": True, "PIL": True, "soxr": True, "PySide6": False, "vapoursynth": False}
 VERSION_ARGS = {"ffmpeg": ["-version"], "ffprobe": ["-version"], "vspipe": ["--version"],
                 "sevenzip": [], "curl": ["--version"]}
+VERSION_PROBE_TIMEOUT_S = 5.0
 
 
 def _inside(path, folder) -> bool:
@@ -39,7 +40,7 @@ def _first_line(args: list[str], strict: bool = False) -> tuple[bool, str]:
     """Run a tool's version command. ``strict``: only exit code 0 counts (vspipe prints an error and exits 1 when
     the VapourSynth runtime is not configured, and that must not look like a pass)."""
     try:
-        res = process.run(args, capture_stdout=True, timeout=30)
+        res = process.run(args, capture_stdout=True, timeout=VERSION_PROBE_TIMEOUT_S)
     except Exception as exc:
         return False, str(exc)
     text = (res.stdout or b"").decode("utf-8", errors="replace").strip() or "\n".join(res.tail)

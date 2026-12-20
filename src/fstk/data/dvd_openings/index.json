@@ -361,6 +361,14 @@
     "opening_dvd_frame": 31,
     "seconds": 12.012,
     "runner_up_ncc": 0.206
+   },
+   {
+    "code": "S04E05",
+    "title": "Indiscretion",
+    "disc": null,
+    "opening_dvd_frame": 32,
+    "seconds": 19.987,
+    "runner_up_ncc": 0.588
    }
   ],
   "VOY": [

@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP263 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP263 (CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
+**HEAD:** CP264 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP264 (CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
 **Updated:** 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).
@@ -5284,3 +5284,9 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - No output-quality effect: neither touches the picture or sound; downloaded files are checked by MD5 as before.
 - Validation: Ruff passed; full suite 1,368 passed, 1 skipped, 14 subtests passed.
 - Not committed, left as the owner's: `src/fstk/data/dvd_openings/index.json` and the untracked `DS9/S04E05.npz`, `VOY/S01E02.npz`.
+
+
+## CP264 — DVD opening pack for DS9 S04E05 (2026-12-19)
+
+- Committed the app-saved opening pack `DS9/S04E05.npz` (Indiscretion, DVD opening frame 32, 19.987 s, runner-up NCC 0.588) and its `index.json` entry, at the owner's request. Opening-pack tests pass (see validation).
+- Not committed: `VOY/S01E02.npz` stays out, as the owner decided earlier (CP156-era note); it is still untracked on W:.

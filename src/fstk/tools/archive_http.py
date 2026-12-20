@@ -11,12 +11,14 @@ Python port of v38 ``download_archive.ps1`` (which wrapped curl). Rules kept:
   file, ``download-status.json`` says running/verified/failed, and ``download-manifest.csv`` (same
   columns as v38: Name, Bytes, MD5, ArchiveId, Status) is the completion record, never overwritten
   with different content.
+* up to two selected files download concurrently; copy selection still happens before capture data is fetched.
 
 Improvement over v38: on resume the partial prefix is hashed once and the MD5 continues over the
 streamed bytes, so an 80 GB capture is not re-read after it finishes.
 """
 from __future__ import annotations
 
+import concurrent.futures
 import contextlib
 import csv
 import hashlib
@@ -26,6 +28,7 @@ import json
 import logging
 import re
 import ssl
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -47,6 +50,7 @@ CHUNK = 4 * 1024 * 1024
 MANIFEST_FIELDS = ("Name", "Bytes", "MD5", "ArchiveId", "Status")
 VERIFIED_FIELDS = ("Name", "Bytes", "MD5", "ArchiveId")
 RETRIES = 8
+MAX_PARALLEL_DOWNLOADS = 2  # bounded per item; each file still resumes and verifies independently
 SLOW_DOWNLOAD_BPS = 10_000_000       # decimal bits/s: 10 Mbps = 1.25 MB/s
 SLOW_SPEED_GRACE_S = 30.0
 SLOW_SPEED_WINDOW_S = 30.0
@@ -232,14 +236,41 @@ class _SlowSpeedMonitor:
         return "reconnect", rate_mbps
 
 
+class _DownloadStop:
+    """Combine the workflow cancel event with fail-fast cancellation for sibling file downloads."""
+
+    def __init__(self, external=None):
+        self.external = external
+        self._stop = threading.Event()
+
+    def abort(self) -> None:
+        self._stop.set()
+
+    def is_set(self) -> bool:
+        return self._stop.is_set() or (self.external is not None and self.external.is_set())
+
+    def wait(self, timeout: float | None = None) -> bool:
+        deadline = None if timeout is None else time.monotonic() + max(0.0, timeout)
+        while not self.is_set():
+            remaining = None if deadline is None else deadline - time.monotonic()
+            if remaining is not None and remaining <= 0:
+                return False
+            self._stop.wait(0.1 if remaining is None else min(0.1, remaining))
+        return True
+
+
 class ArchiveClient:
     def __init__(self, *, base_url: str = "https://archive.org", opener: Opener | None = None,
                  timeout: float = 90.0, retry_delay: float = 2.0,
+                 max_parallel_downloads: int = MAX_PARALLEL_DOWNLOADS,
                  monotonic: Callable[[], float] | None = None):
+        if max_parallel_downloads < 1:
+            raise ValueError("max_parallel_downloads must be at least one")
         self.base_url = base_url.rstrip("/")
         self.open = opener or _default_open
         self.timeout = timeout
         self.retry_delay = retry_delay
+        self.max_parallel_downloads = max_parallel_downloads
         self.monotonic = monotonic or time.monotonic
 
     def metadata(self, identifier: str) -> dict[str, Any]:
@@ -444,6 +475,11 @@ class ArchiveClient:
 
         status("running")
         completed = False
+        stop = _DownloadStop(cancel)
+        callback_lock = threading.Lock()
+        verified_lock = threading.Lock()
+        failure_lock = threading.Lock()
+        failures: list[BaseException] = []
         prior_ok: dict[tuple[str, int, str], float] = {}
         prior = dest_dir / "download-manifest.csv"
         if prior.is_file():
@@ -454,23 +490,61 @@ class ArchiveClient:
         try:
             from fstk.workspace.verified import record_verified, verified_before
 
-            for f in sel.files:
-                how = self.fetch(sel.identifier, f, dest_dir, progress=progress, cancel=cancel, checking=checking,
-                                 verified_before=prior_ok.get((f.name, f.size, f.md5.lower())), notice=notice)
-                # the app's own record of each file checked in full, written as soon as that file is done: an
-                # interrupted download re-reads only the file it stopped in, not every file before it (owner
-                # 2026-12-12; the download manifest is written only once the whole item is done)
-                path = dest_dir / f.name
-                if how in ("verified", "already-verified") or not verified_before(path, f.md5):
-                    with contextlib.suppress(OSError, ValueError):
-                        record_verified(path, f.md5, "downloaded and MD5-checked" if how == "verified"
-                                        else "MD5-checked on disk by the download")
-                new = not verified_path.exists()
-                with verified_path.open("a", newline="", encoding="utf-8") as stream:
-                    w = csv.DictWriter(stream, fieldnames=VERIFIED_FIELDS)
-                    if new:
-                        w.writeheader()
-                    w.writerow({"Name": f.name, "Bytes": f.size, "MD5": f.md5, "ArchiveId": sel.identifier})
+            def callback(fn, *args) -> None:
+                if fn is not None:
+                    # The stage's byte counters and engine progress stream are shared by all file workers.
+                    with callback_lock:
+                        fn(*args)
+
+            def fetch_one(f: RemoteFile) -> None:
+                try:
+                    how = self.fetch(
+                        sel.identifier, f, dest_dir,
+                        progress=lambda *args: callback(progress, *args),
+                        cancel=stop,
+                        checking=lambda *args: callback(checking, *args),
+                        verified_before=prior_ok.get((f.name, f.size, f.md5.lower())),
+                        notice=lambda *args: callback(notice, *args),
+                    )
+                    # Record each verified file immediately, so resume only re-reads unfinished files.
+                    path = dest_dir / f.name
+                    if how in ("verified", "already-verified") or not verified_before(path, f.md5):
+                        with contextlib.suppress(OSError, ValueError):
+                            record_verified(path, f.md5, "downloaded and MD5-checked" if how == "verified"
+                                            else "MD5-checked on disk by the download")
+                    with verified_lock:
+                        new = not verified_path.exists()
+                        with verified_path.open("a", newline="", encoding="utf-8") as stream:
+                            w = csv.DictWriter(stream, fieldnames=VERIFIED_FIELDS)
+                            if new:
+                                w.writeheader()
+                            w.writerow({"Name": f.name, "Bytes": f.size, "MD5": f.md5,
+                                        "ArchiveId": sel.identifier})
+                except BaseException as exc:
+                    with failure_lock:
+                        failures.append(exc)
+                    stop.abort()
+                    raise
+
+            if sel.files:
+                workers = min(self.max_parallel_downloads, len(sel.files))
+                LOG.info("Archive item download files=%d max_parallel=%d", len(sel.files), workers)
+                if workers == 1:
+                    fetch_one(sel.files[0])
+                else:
+                    with concurrent.futures.ThreadPoolExecutor(
+                            max_workers=workers, thread_name_prefix="archive-download") as pool:
+                        try:
+                            futures = [pool.submit(fetch_one, f) for f in sel.files]
+                            for future in concurrent.futures.as_completed(futures):
+                                # fetch_one records failures and tells active siblings to stop.
+                                with contextlib.suppress(BaseException):
+                                    future.result()
+                        except BaseException:
+                            stop.abort()
+                            raise
+                    if failures:
+                        raise failures[0]
             manifest = dest_dir / "download-manifest.csv"
             rows = [{"Name": f.name, "Bytes": str(f.size), "MD5": f.md5, "ArchiveId": sel.identifier,
                      "Status": "verified"} for f in sel.files]

@@ -13,6 +13,7 @@ the manifest's ``sources``. Large files are fingerprinted head/tail (v38 "balanc
 from __future__ import annotations
 
 import contextlib
+import threading
 from pathlib import Path, PurePosixPath
 
 from fstk.core.errors import ArtifactError, GateError
@@ -251,30 +252,39 @@ class ArchiveDownload(Stage):
         sel = Selection(d["identifier"], d["title"], tuple(RemoteFile(**f) for f in d["selection"]))
         total = max(1, d["total"])
         done: dict[str, int] = {}
+        progress_lock = threading.Lock()
         for f in d["selection"]:                          # a resumed run starts from what is already on disk
             p = dest / f["name"]
             done[f["name"]] = min(p.stat().st_size, f["size"]) if p.is_file() else 0
         start = sum(done.values()) / total
+        checked: dict[str, int] = {}
+        check_sizes: dict[str, int] = {}
 
         def progress(name: str, have: int, size: int) -> None:
-            done[name] = have
-            got = sum(done.values())
-            ctx.report(got / total, f"{name} {have / GIB:.2f}/{size / GIB:.2f} GiB", start=start,
-                       bytes_done=got, bytes_total=total, phase="move")
+            with progress_lock:
+                done[name] = have
+                got = sum(done.values())
+                ctx.report(got / total, f"{name} {have / GIB:.2f}/{size / GIB:.2f} GiB", start=start,
+                           bytes_done=got, bytes_total=total, phase="move")
 
         def checking(name: str, have: int, size: int) -> None:
-            ctx.report(start, f"Checking {name} already on disk ({have / GIB:.2f}/{size / GIB:.2f} GiB read)",
-                       start=start, bytes_done=have, bytes_total=size, phase="check")
+            with progress_lock:
+                checked[name] = have
+                check_sizes[name] = size
+                got, check_total = sum(checked.values()), sum(check_sizes.values())
+                ctx.report(start, f"Checking {name} already on disk ({have / GIB:.2f}/{size / GIB:.2f} GiB read)",
+                           start=start, bytes_done=got, bytes_total=check_total, phase="check")
 
         def notice(text: str) -> None:
             # a lost connection (owner 2026-12-17): said in the step's message, the queue and the episode list,
             # instead of the last progress line staying up as if bytes still arrived
-            got = sum(done.values())
-            if text:
-                ctx.report(got / total, text, start=start, bytes_done=got, bytes_total=total, phase="wait")
-            else:
-                ctx.report(got / total, "Connection back; downloading again", start=start, bytes_done=got,
-                           bytes_total=total, phase="move")
+            with progress_lock:
+                got = sum(done.values())
+                if text:
+                    ctx.report(got / total, text, start=start, bytes_done=got, bytes_total=total, phase="wait")
+                else:
+                    ctx.report(got / total, "Connection back; downloading again", start=start, bytes_done=got,
+                               bytes_total=total, phase="move")
 
         manifest = client.download_item(sel, Path(d["dest"]), source_url=f"https://archive.org/details/{d['identifier']}",
                                         progress=progress, checking=checking, cancel=ctx.cancel, notice=notice)

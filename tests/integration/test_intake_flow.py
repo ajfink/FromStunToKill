@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 
 import pytest
 
@@ -160,7 +161,15 @@ def test_only_the_best_copies_are_downloaded_and_a_raised_count_adds_to_them(pro
         assert {n for n in files if n.endswith(".tbc.json")} <= names           # every sidecar
         assert {n for n in names if n.endswith(".tbc")} == {"DS9-S02E18-Profit and Loss-P1.tbc",
                                                               "DS9-S02E18-Profit and Loss-L1.tbc"}
-        assert not any(n[-7:] == "-M1.tbc" or n.endswith("M1.efm") for n in names)
+        expected_payloads = {n for n in files if n.endswith((".tbc", ".efm")) and n.rsplit("-", 1)[-1][:2]
+                             in {"P1", "L1"}}
+        assert {n for n in names if n.endswith((".tbc", ".efm"))} == expected_payloads
+        from urllib.parse import unquote
+
+        requested = [unquote(path.rsplit("/", 1)[-1]) for path, _ in server.requests
+                     if path.startswith("/download/")]
+        assert Counter(n for n in requested if n.endswith((".tbc", ".efm"))) == Counter(
+            {n: 1 for n in expected_payloads})
         m = store.load()
         assert m.capture_labels == ["L1", "P1"]
         dl = m.doc["sources"]["download"]["copies"]
@@ -177,8 +186,12 @@ def test_only_the_best_copies_are_downloaded_and_a_raised_count_adds_to_them(pro
         assert store.load().capture_labels == ["L1", "M1", "P1"]
         rows = {r["Name"] for r in read_download_manifest(folder / "download-manifest.csv")}
         assert first < rows and "DS9-S02E18-Profit and Loss-M1.tbc" in rows
-        tbc_gets = [p for p, _ in server.requests if p.endswith(".tbc")]
-        assert sorted(p.rsplit("-", 1)[-1] for p in tbc_gets) == ["L1.tbc", "M1.tbc", "P1.tbc"]   # none twice
+        requested = [unquote(path.rsplit("/", 1)[-1]) for path, _ in server.requests
+                     if path.startswith("/download/")]
+        expected_payloads = {n for n in files if n.endswith((".tbc", ".efm"))
+                             and n.rsplit("-", 1)[-1][:2] in {"P1", "L1", "M1"}}
+        assert Counter(n for n in requested if n.endswith((".tbc", ".efm"))) == Counter(
+            {n: 1 for n in expected_payloads})  # only chosen copies, each fetched once
     finally:
         server.close()
 

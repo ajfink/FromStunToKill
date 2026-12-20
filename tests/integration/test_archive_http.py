@@ -11,7 +11,13 @@ import pytest
 
 import fstk.tools.archive_http as archive_http
 from fstk.core.errors import ArtifactError, ToolError
-from fstk.tools.archive_http import ArchiveClient, archive_identifier, read_download_manifest, select_files
+from fstk.tools.archive_http import (
+    ArchiveClient,
+    Selection,
+    archive_identifier,
+    read_download_manifest,
+    select_files,
+)
 
 IDENT = "DS9-S02E18-LaserDisc-Copies"
 FILES = {f"DS9-S02E18-Profit and Loss-{x}{ext}": (x * 3 + ext).encode() * 40000
@@ -158,6 +164,62 @@ def test_full_download_and_manifest(server, tmp_path):
     n = len(server.requests)
     c.download_item(sel, tmp_path, source_url="x")
     assert all(p.startswith("/metadata") for p, _ in server.requests[n:])
+
+
+def test_item_download_uses_bounded_parallel_workers_and_records_each_file(tmp_path):
+    payloads = {f"capture-{i}.efm": f"efm-{i}".encode() for i in range(4)}
+    files = tuple(archive_http.RemoteFile(name, len(data), hashlib.md5(data).hexdigest())
+                  for name, data in payloads.items())
+    client = ArchiveClient(max_parallel_downloads=2)
+    barrier = threading.Barrier(2)
+    lock = threading.Lock()
+    active = peak = 0
+
+    def fetch(_identifier, f, dest_dir, *, progress=None, cancel=None, **_kwargs):
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        try:
+            barrier.wait(timeout=5)  # proves two file requests are active together
+            data = payloads[f.name]
+            (dest_dir / f.name).write_bytes(data)
+            if progress:
+                progress(f.name, len(data), len(data))
+            return "verified"
+        finally:
+            with lock:
+                active -= 1
+
+    client.fetch = fetch
+    manifest = client.download_item(Selection(IDENT, "title", files), tmp_path, source_url="x")
+
+    assert peak == 2
+    assert {row["Name"] for row in read_download_manifest(manifest)} == set(payloads)
+    assert len(list(csv.DictReader((tmp_path / "download-verified.csv").open(encoding="utf-8")))) == 4
+    assert len(json.loads((tmp_path / "fstk-verified.json").read_text())["files"]) == 4
+    assert json.loads((tmp_path / "download-status.json").read_text())["status"] == "verified"
+
+
+def test_item_download_stops_sibling_workers_after_a_file_fails(tmp_path):
+    files = tuple(archive_http.RemoteFile(f"capture-{i}.efm", 1, hashlib.md5(b"x").hexdigest())
+                  for i in range(2))
+    client = ArchiveClient(max_parallel_downloads=2)
+    barrier = threading.Barrier(2)
+
+    def fetch(_identifier, f, _dest_dir, *, cancel=None, **_kwargs):
+        barrier.wait(timeout=5)
+        if f.name == files[0].name:
+            raise ArtifactError("remote file is invalid")
+        assert cancel.wait(5), "the sibling download was not canceled"
+        raise ToolError("download canceled")
+
+    client.fetch = fetch
+    with pytest.raises(ArtifactError, match="remote file is invalid"):
+        client.download_item(Selection(IDENT, "title", files), tmp_path, source_url="x")
+
+    assert json.loads((tmp_path / "download-status.json").read_text())["status"] == "failed"
+    assert not (tmp_path / "download-manifest.csv").exists()
 
 
 def test_resume_partial_and_reject_oversize_or_corrupt(server, tmp_path):

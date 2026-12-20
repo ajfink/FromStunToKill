@@ -8,11 +8,11 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP261 (main on `W:\FromStunToKill`; backup `Z:\FromStunToKill` remains at CP259). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP259 (CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
+**HEAD:** CP263 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP263 (CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
-**Updated:** 2026-12-18 by OpenCode (O21 real-episode equality check complete in CP261; O23 complete in CP260; no push for CP261).
+**Updated:** 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).
 
 ## In progress / open
 
@@ -5275,4 +5275,12 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - Tests compare scores with the old gather reference at both boundaries and with no overlap, reject invalid offsets, and compare all `align()` result arrays exactly.
 - Real S01E12 check using cached descriptors: old gather `al.measure()` 126.409 s; slice version 24.731 s (5.11x). Arrays, complete summary, decision/reasons, and saved alignment path were identical; the saved report and artifact were not modified. The decision remains NEEDS-REVIEW. The recorded full stage took 700.481 s while decoding both descriptors; this is one whole-stage measurement, not a paired before/after timing, so no whole-stage speedup is claimed.
 - Validation: 19 alignment unit tests passed; Ruff passed; the clean Windows-like full suite with external media tools hidden reported 1,266 passed, 101 skipped, 14 subtests passed.
-- O21 complete. No push: W: is at CP261; backup Z: and GitHub remain at CP259. O23 remains complete at CP260; opening-pack changes are untouched.
+- O21 complete. CP260–261 were pushed to the official GitHub branch at the owner's request. Backup Z: remains at CP258; no explicit backup push was run. O23 is complete at CP260; opening-pack changes are untouched.
+
+
+## CP263 — review of CP262 and the concurrent-download commit (2026-12-19)
+
+- Claude reviewed two changes made without a DEVLOG entry: CP262 (the debug bundle is built on a worker thread, so the window stays responsive; version probes time out after 5 s instead of 30 s) and commit `0d57155` "Download selected episode files concurrently" (an archive item downloads up to two files at once; each file still resumes and is MD5-checked on its own; progress, checking and notice callbacks and the verified record are serialized with locks; the first failure stops the sibling download).
+- No output-quality effect: neither touches the picture or sound; downloaded files are checked by MD5 as before.
+- Validation: Ruff passed; full suite 1,368 passed, 1 skipped, 14 subtests passed.
+- Not committed, left as the owner's: `src/fstk/data/dvd_openings/index.json` and the untracked `DS9/S04E05.npz`, `VOY/S01E02.npz`.

@@ -643,7 +643,7 @@ def test_reviews_tab_shows_the_stage_pictures_not_a_file_list(services, tmp_path
     w.show_review(0)
     # the verdict in sentence case, the review's person-facing name, what to look for above the pictures (#9)
     assert "Looks good" in w.review_headline.text() and "LaserDisc-to-DVD match" in w.review_headline.text()
-    assert "What to look for" in w.review_how.text() and "Press Blink." in w.review_how.text()
+    assert w.review_how_toggle.text() == "What to look for" and "Press Blink." in w.review_how.text()
     assert len(w.review_spots.spots) == 2 and w.review_spots.thumbs.count() == 2
     assert [t["time_s"] for t in w.review_timeline.ticks] == [10, 60] and not w.review_timeline.isHidden()
     assert w.review_detail.isHidden() and w.review_scroll.isHidden()        # no file list, no raw sheet
@@ -873,24 +873,23 @@ def test_panes_have_a_findable_edge_and_remember_where_it_was_put(services, qtbo
     w.review_controls.show()
     w.review_other.show()
     w.review_spots.show()
-    for s in (w.main_split, w.split, w.queue_panel.split, w.review_split,
-              w.review_page_split, w.review_spots.split):
+    for s in (w.main_split, w.split, w.queue_panel.split, w.review_split, w.review_spots.split):
         assert s.handleWidth() == HANDLE_PX and not s.childrenCollapsible()
         assert s.handle(1).cursor().shape() in (Qt.CursorShape.SplitHCursor, Qt.CursorShape.SplitVCursor)
     w.main_split.setSizes([400, 1000])
     w.main_split.splitterMoved.emit(400, 1)                  # as a drag does
-    w.review_page_split.setSizes([520, 160])
-    w.review_page_split.splitterMoved.emit(520, 1)
     w.review_spots.split.setSizes([120, 280])
     w.review_spots.split.splitterMoved.emit(120, 1)
-    qtbot.waitUntil(lambda: {"episodes", "review_page", "review_spots"} <=
+    qtbot.waitUntil(lambda: {"episodes", "review_spots"} <=
                     set(services.app_prefs().get("pane_sizes") or {}), timeout=3000)
     kept = services.app_prefs()["pane_sizes"]["episodes"]
+    assert all(isinstance(v, float) for v in kept) and abs(sum(kept) - 1) < 0.01      # shares, not pixels
+    share = w.main_split.sizes()[0] / sum(w.main_split.sizes())
     w2 = MainWindow(services, actor="op")
     qtbot.addWidget(w2)
     w2.resize(1400, 900)
     w2.show()
-    assert abs(w2.main_split.sizes()[0] - kept[0]) <= 2
+    qtbot.waitUntil(lambda: abs(w2.main_split.sizes()[0] / sum(w2.main_split.sizes()) - share) < 0.02, timeout=2000)
 
 
 def test_queue_space_forecast_counts_a_waiting_delivery(services):
@@ -2020,3 +2019,60 @@ def test_the_window_opens_wider_but_never_past_the_screen(services, qtbot):
     width, height = w.default_size()
     assert width == min(MainWindow.DEFAULT_SIZE[0], avail.width() - 40) or width == 900
     assert width <= max(900, avail.width()) and MainWindow.DEFAULT_SIZE[0] > 1280
+
+
+
+def test_review_pane_gives_the_picture_the_room_on_a_small_screen(services, tmp_path, qtbot):
+    """Owner 2026-12-21 (Flex, 1420x824): the LaserDisc/DVD picture got about 30 px; the review list (one item),
+    "What to look for", a long headline and an empty "Earlier decisions" took the rest."""
+    import json
+
+    from PIL import Image
+
+    from fstk.ui.app import MainWindow
+    from fstk.ui.services import PendingReview
+
+    sheet = tmp_path / "sheet.png"
+    Image.new("RGB", (500, 400), (40, 90, 160)).save(sheet)
+    long = ("CHECK THE FLAGGED POINTS. 4 of 14 spot checks agree; 9 need a look: 29:25.3 (best match is +3 DVD "
+            "frame(s) away), 26:38.6 (best match is +3 DVD frame(s) away), 5:05.3 (no DVD picture nearby)")
+    report = tmp_path / "report.json"
+    report.write_text(json.dumps({"review_view": {
+        "verdict": "CHECK THE FLAGGED POINTS", "tone": "warn", "headline": long, "duration_s": 100.0,
+        "timeline": [], "sheet": "sheet.png", "how_to_look": "Pick a spot.\nPress Blink.",
+        "spots": [{"time_s": 10, "label": "a", "verdict": "x", "tone": "warn",
+                   "views": [{"name": "LaserDisc", "rect": [0, 0, 240, 180]},
+                             {"name": "DVD", "rect": [250, 0, 240, 180]}]}]}}))
+    w = MainWindow(services, actor="op")
+    qtbot.addWidget(w)
+    w.resize(1420, 824)
+    w.show()
+    w.tabs.setCurrentWidget(w.review_page)
+    pending = PendingReview("j", "dvd-alignment", "dvd-alignment", "dvd-alignment", (str(report), str(sheet)), "")
+    w.services.pending_reviews = lambda episode=None: [pending]
+    w.refresh_reviews("DS9:S01E16")
+    assert w.reviews.isHidden()                                    # one review: no list, its name is in the headline
+    assert "LaserDisc-to-DVD match" in w.review_headline.text() and "…" in w.review_headline.text()
+    assert "29:25.3" not in w.review_headline.text() and "29:25.3" in w.review_headline.toolTip()
+    assert "1 spot to look at" in w.review_headline.text()
+    assert w.review_history.isHidden() and w.review_history_toggle.text().startswith("Earlier decisions (")
+    # "What to look for": open the first time this kind of review is shown, folded the next time
+    assert w.review_how_toggle.isChecked() and not w.review_how.isHidden()
+    w.show_review(0)
+    assert not w.review_how_toggle.isChecked() and w.review_how.isHidden()
+    qtbot.wait(50)
+    line = w.fontMetrics().height()
+    assert w.review_spots.picture_panel.height() >= 17 * line - 2
+    two = [pending, PendingReview("j", "retime-audio", "retime-audio", "retime", (str(report),), "")]
+    w.services.pending_reviews = lambda episode=None: two
+    w.refresh_reviews("DS9:S01E16")
+    assert not w.reviews.isHidden() and w.reviews.maximumHeight() < 6 * line
+
+
+def test_remembered_pane_sizes_are_shares_and_old_pixel_saves_still_load():
+    from fstk.ui.panes import proportions
+
+    assert proportions([200, 600]) == [0.25, 0.75]                 # an older save in pixels
+    assert proportions([0.3, 0.7]) == [0.3, 0.7]
+    assert proportions([0, 500]) == [0.0, 1.0]                     # a pane hidden when it was saved
+    assert proportions([0, 0]) is None and proportions("x") is None and proportions([True, 3]) is None

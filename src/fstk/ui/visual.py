@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QPushButton,
     QSizePolicy,
+    QStyle,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -45,15 +46,61 @@ def clock(seconds: float) -> str:
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
-def how_to_look_html(text: str) -> str:
+def how_to_look_html(text: str, *, heading: bool = True) -> str:
     """A review's "how to look" text as a short numbered checklist under a heading (UI plan #9). Steps are
-    separated by new lines; a text written as one sentence shows as one step."""
+    separated by new lines; a text written as one sentence shows as one step. ``heading=False`` when a toggle
+    above it already says "What to look for"."""
     steps = [s.strip() for s in (text or "").splitlines() if s.strip()]
     if not steps:
         return ""
     body = (f"<ol style='margin:0 0 0 -24px'>{''.join(f'<li>{_esc(s)}</li>' for s in steps)}</ol>"
             if len(steps) > 1 else _esc(steps[0]))
-    return f"<qt><b>What to look for</b><br>{body}</qt>"
+    return f"<qt><b>What to look for</b><br>{body}</qt>" if heading else f"<qt>{body}</qt>"
+
+
+def without_verdict(text: str, verdict: str) -> str:
+    """A headline that starts by repeating its verdict chip ("Check the flagged points. 4 of 14 …") without it."""
+    words = verdict_words(verdict).casefold()
+    t = (text or "").strip()
+    if words and t.casefold().startswith(words):
+        return t[len(words):].lstrip(" .:;-—") or t
+    return t
+
+
+def short_headline(text: str, limit: int = 110) -> str:
+    """One line of a review's headline: the text up to its first clause break when it is long (the full text goes
+    to the tooltip and "the numbers"; the bar's markers already show each flagged spot)."""
+    text = " ".join((text or "").split())
+    if len(text) <= limit:
+        return text
+    for mark in ("; ", ". ", " (", ": ", ", "):
+        cut = text.find(mark, 30, limit)
+        if cut > 0:
+            return text[:cut].rstrip(" .;:,(") + " …"
+    return text[:limit].rsplit(" ", 1)[0] + " …"
+
+
+class SectionToggle(QToolButton):
+    """A heading that folds what is under it ("What to look for", "Earlier decisions (3)")."""
+
+    def __init__(self, target: QWidget, label: str, parent=None):
+        super().__init__(parent)
+        self.target, self.label = target, label
+        self.setCheckable(True)
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.setAutoRaise(True)
+        self.setStyleSheet("QToolButton { font-weight: 600; }")
+        self.toggled.connect(self._toggled)
+        self._toggled(False)
+
+    def set_label(self, label: str) -> None:
+        self.label = label
+        self.setText(label)
+
+    def _toggled(self, on: bool) -> None:
+        self.target.setVisible(on)
+        self.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)
+        self.setText(self.label)
 
 
 def verdict_words(verdict: str) -> str:
@@ -257,7 +304,7 @@ class SpotViewer(QWidget):
         self.thumbs.setViewMode(QListWidget.ViewMode.IconMode)
         self.thumbs.setFlow(QListWidget.Flow.LeftToRight)
         self.thumbs.setWrapping(False)
-        self.thumbs.setIconSize(QSize(120, 90))
+        self.thumbs.setIconSize(QSize(96, 72))
         self.thumbs.setMinimumHeight(60)
         self.thumbs.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.thumbs.setMovement(QListWidget.Movement.Static)
@@ -309,7 +356,16 @@ class SpotViewer(QWidget):
         picture_layout.addLayout(controls)
         from fstk.ui.panes import splitter
 
-        options = {"name": "review_spots", "sizes": [140, 260], "stretch": [0, 1], "min_px": 60}
+        # the picture is what is judged: it keeps about 17 lines of height (≈280 px at normal text size), the
+        # thumbnails no more than one row needs (owner 2026-12-21: the picture got 30 px on the Flex)
+        line = self.fontMetrics().height()
+        self.picture_panel.setMinimumHeight(17 * line)
+        # one row of thumbnails with their time and verdict, and the scroll bar: no more, no less
+        row = self.thumbs.iconSize().height() + 2 * line + self.thumbs.style().pixelMetric(
+            QStyle.PixelMetric.PM_ScrollBarExtent) + 12
+        self.thumbs.setMinimumHeight(row)
+        self.thumbs.setMaximumHeight(row)
+        options = {"name": "review_spots", "sizes": [140, 400], "stretch": [0, 1], "min_px": 60}
         options.update(pane_options or {})
         self.split = splitter(Qt.Orientation.Vertical, [self.thumbs, self.picture_panel], **options)
         lay = QVBoxLayout(self)

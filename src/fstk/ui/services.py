@@ -2078,7 +2078,8 @@ class Services:
                  "dropout_correction": "auto",
                  # the drive check's blocking warnings already shown on this computer (written at start-up; Mac
                  # 2026-12-12: undeclared, it made every later Settings save fail with "unknown app setting(s)")
-                 "volume_advice_seen": []}
+                 "volume_advice_seen": [],
+                 "how_to_seen": []}            # kinds of review whose "What to look for" was shown once (CP273)
 
     def dropouts_every_episode(self) -> bool:
         """The app setting runs Orc's Dropout Correction on stacked episodes too (CP216)."""
@@ -2104,6 +2105,8 @@ class Services:
             raise FstkError("pane sizes must be a mapping of pane name to sizes")
         if not (1 <= int(merged["catalog_refresh_days"]) <= 365):
             raise FstkError("catalog check interval must be 1–365 days")
+        if not (isinstance(merged["how_to_seen"], list) and all(isinstance(x, str) for x in merged["how_to_seen"])):
+            raise FstkError("the reviews already explained must be a list of names")
         if not (isinstance(merged["volume_advice_seen"], list)
                 and all(isinstance(x, str) for x in merged["volume_advice_seen"])):
             raise FstkError("the drive warnings already shown must be a list of names")

@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP272 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP273 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP267 (CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -5374,4 +5374,17 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
   - `discover` also looks in `<tools>/ld-ac3`.
 - Tests: PE import reading and DLL closure, squashfs offset, cut-off and altered downloads refused, Windows and Linux unpacking (faked), setup questions (No by default, once for both, never under `--yes`), the intake fetching them, SoX missing. Ruff passed.
 - **Owed:** a real install on Windows (Legion) and Linux (Minty) — that the two programs start; and, as before, a real AC-3 RF disc to prove the decode.
+
+
+## CP273 — the review pane gives the picture the room (2026-12-21)
+
+- **Why (owner, Flex screenshot, window 1420×824):** "By default the UI on this review pane is too cramped." The LaserDisc/DVD picture, the thing judged, got about 30 px; a one-item review list (~75 px), a long headline listing every flagged point (~45 px), "What to look for" (~90 px) and an empty "Earlier decisions" (~130 px) took the rest. Owner chose proposals 1, 2, 5 and 8 of 9.
+- **Changes (`ui/app.py`, `ui/visual.py`, `ui/panes.py`, `ui/services.py`):**
+  1. The spot picture keeps at least 17 text lines of height (≈280 px at normal size) and gets the spare space; the thumbnail strip is exactly one row (96×72 icons, time and verdict, scroll bar).
+  2. Folded what is empty or repeated: the review list shows only when more than one review waits (sized to at most 3 rows); "What to look for" is a toggle, open the first time each kind of review is shown on the machine and folded after (`how_to_seen` app setting); "Earlier decisions (n)" is a one-line toggle, closed by default (the page splitter `review_page` is gone); the headline is one line (`short_headline`, without repeating the verdict chip, plus "· n spots to look at"), the full text in its tooltip and at the top of "the numbers".
+  5. Remembered pane positions are saved as shares of the whole, not pixels, and applied once a splitter has its real size; older pixel saves load as shares (`panes.proportions`). A big screen's layout no longer squeezes a small one.
+  8. With one review there is no list, so its tooltip no longer covers the headline.
+- Rendered at 1420×824 (offscreen): picture ≈330 px with the steps folded, ≈260 px the first time with them open (was ≈30).
+- Tests: the Flex case (no list for one review, one-line headline with the rest in the tooltip, history folded, steps open once then folded, picture height), list sized for several reviews, shares saved and old pixel saves loaded. Ruff passed.
+- Not done (owner may pick later): side-by-side layout on wide screens (3), vertical thumbnails (4), "Look closer" and keys (6), font-relative sizes elsewhere (7), hideable episode list (9).
 

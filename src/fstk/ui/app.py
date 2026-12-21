@@ -398,10 +398,9 @@ class MainWindow(QMainWindow):
         self._bell(self.notify_button.isChecked())
 
         # ---- the Reviews tab: one front door for everything waiting for a person
-        from fstk.ui.visual import DetailsToggle, SpotViewer, TimelineBar
+        from fstk.ui.visual import DetailsToggle, SectionToggle, SpotViewer, TimelineBar
 
-        self.reviews = QListWidget()
-        self.reviews.setMaximumHeight(72)
+        self.reviews = QListWidget()                   # only shown when more than one review waits (CP273)
         self.reviews.currentRowChanged.connect(self.show_review)
         self.review_headline = QLabel("")
         self.review_headline.setWordWrap(True)
@@ -409,6 +408,9 @@ class MainWindow(QMainWindow):
         self.review_how = QLabel("")
         self.review_how.setWordWrap(True)
         self.review_how.setTextFormat(Qt.TextFormat.RichText)
+        # open the first time each kind of review is shown, folded after that (remembered; owner 2026-12-21)
+        self.review_how_toggle = SectionToggle(self.review_how, "What to look for")
+        self.review_how_toggle.setToolTip("The steps for this kind of review. Open the first time; folded after.")
         self.review_timeline = TimelineBar()
         self.review_timeline.tick_clicked.connect(lambda key: self.review_spots.show_spot(int(key)))
         self.review_spots = SpotViewer(pane_options={
@@ -445,7 +447,11 @@ class MainWindow(QMainWindow):
         self.review_other = QWidget()
         ho = QVBoxLayout(self.review_other)
         ho.setContentsMargins(0, 0, 0, 0)
-        ho.addWidget(QLabel("<b>Earlier decisions</b>"))
+        # one line until opened: an empty list took 130 px from the picture on the Flex (owner 2026-12-21)
+        self.review_history_toggle = SectionToggle(self.review_history, "Earlier decisions")
+        self.review_history_toggle.setToolTip("Every decision recorded for this episode, newest first.")
+        self.review_history.setMaximumHeight(8 * self.fontMetrics().height() + 12)
+        ho.addWidget(self.review_history_toggle)
         ho.addWidget(self.review_history)
         review_buttons = QHBoxLayout()
         review_buttons.addWidget(self.review_details_toggle)
@@ -461,7 +467,8 @@ class MainWindow(QMainWindow):
         ml = QVBoxLayout(middle)
         ml.setContentsMargins(0, 0, 0, 0)
         ml.addWidget(self.review_headline)
-        ml.addWidget(self.review_how)                     # what to look for, before the pictures (UI plan #9)
+        ml.addWidget(self.review_how_toggle)              # what to look for, before the pictures (UI plan #9)
+        ml.addWidget(self.review_how)
         ml.addWidget(self.review_timeline)
         ml.addWidget(self.review_spots, 5)
         ml.addWidget(self.review_scroll, 5)
@@ -475,12 +482,8 @@ class MainWindow(QMainWindow):
         review_page = QWidget()
         rl = QVBoxLayout(review_page)
         rl.addWidget(self.review_empty, 1)
-        self.review_page_split = splitter(
-            Qt.Orientation.Vertical, [self.review_controls, self.review_other], name="review_page",
-            sizes=[520, 150], stretch=[4, 1], min_px=60,
-            load=lambda: self.services.app_prefs().get("pane_sizes") or {},
-            save=lambda sizes: self._remember_panes(sizes))
-        rl.addWidget(self.review_page_split, 3)
+        rl.addWidget(self.review_controls, 1)            # the review takes every pixel the folded history leaves
+        rl.addWidget(self.review_other, 0)
         self.review_page = review_page
 
         self.banner = Banner()
@@ -1286,6 +1289,11 @@ class MainWindow(QMainWindow):
         self.reviews.setCurrentRow(row)
         self.reviews.blockSignals(False)
         n = len(self._pending)
+        # one review: its name is in the headline, so no list (and no list tooltip over the headline)
+        self.reviews.setVisible(n > 1)
+        rows = max(1, min(n, 3))
+        self.reviews.setMaximumHeight(rows * max(self.reviews.sizeHintForRow(0), self.fontMetrics().height() + 6)
+                                      + 2 * self.reviews.frameWidth() + 2)
         idx = self.tabs.indexOf(self.review_page)
         self.tabs.setTabText(idx, f"Reviews ({n})" if n else "Reviews")
         self.tabs.tabBar().setTabTextColor(idx, tone("warn") if n else self.palette().color(self.foregroundRole()))
@@ -1297,8 +1305,17 @@ class MainWindow(QMainWindow):
 
     @Slot(int)
     def show_review(self, row: int) -> None:
-        from fstk.ui.visual import headline_html, how_to_look_html, load_review_view
+        from fstk.ui.visual import (
+            headline_html,
+            how_to_look_html,
+            load_review_view,
+            short_headline,
+            without_verdict,
+        )
 
+        self.review_headline.setToolTip("")
+        self.review_how_toggle.setVisible(False)
+        self.review_how.setVisible(False)
         has = 0 <= row < len(getattr(self, "_pending", []))
         for b in (self.open_evidence, self.approve, self.reject):
             b.setEnabled(has)
@@ -1336,6 +1353,7 @@ class MainWindow(QMainWindow):
                 + f"Review: {name} ({p.review})\nStage: {p.stage}\nJob/step: {p.job}/{p.step}")
             self.review_how.setText(how_to_look_html("Select Choose start… to open the pictures and record "
                                                      "your choice."))
+            self.review_how.setVisible(True)
             self.review_timeline.setVisible(False)
             self.review_spots.set_spots(None, [])
             self.open_evidence.setVisible(False)
@@ -1360,8 +1378,14 @@ class MainWindow(QMainWindow):
             self._show_picture(None)
             return
         if view:
-            self.review_headline.setText(headline_html(view.get("verdict", ""), f"{name}: {view.get('headline', '')}",
-                                                       view.get("tone", "neutral")))
+            full = f"{name}: {without_verdict(view.get('headline', ''), view.get('verdict', ''))}"
+            spots = [s for s in view.get("spots", []) if s.get("views")]
+            short = short_headline(full) + (f" · {len(spots)} spot{'s' if len(spots) != 1 else ''} to look at"
+                                            if spots else "")
+            self.review_headline.setText(headline_html(view.get("verdict", ""), short, view.get("tone", "neutral")))
+            self.review_headline.setToolTip(full if short_headline(full) != full else "")
+            if short_headline(full) != full:                    # the whole headline stays one click away
+                self.review_detail.setPlainText(f"{full}\n\n{self.review_detail.toPlainText()}")
             spots = view.get("spots", [])
             sheet = report.parent / view["sheet"] if report is not None and view.get("sheet") else None
             self.review_timeline.set_data(view.get("duration_s", 0.0), view.get("timeline", []),
@@ -1370,7 +1394,7 @@ class MainWindow(QMainWindow):
                                            for i, s in enumerate(spots)])
             self.review_timeline.setVisible(True)
             self.review_spots.set_spots(sheet if sheet and sheet.is_file() else None, spots)
-            self.review_how.setText(how_to_look_html(view.get("how_to_look", "")))
+            self._set_how_to(p.review, view.get("how_to_look", ""))
             self._show_picture(None if self.review_spots.spots else
                                (str(sheet) if sheet and sheet.is_file() else None))
             return
@@ -1381,6 +1405,23 @@ class MainWindow(QMainWindow):
         self.review_spots.set_spots(None, [])
         self.review_how.setText("")
         self._show_picture(next((e for e in p.evidence if e.lower().endswith(".png")), None))
+
+    def _set_how_to(self, review: str, text: str) -> None:
+        """The steps under a "What to look for" toggle: open the first time this kind of review is shown on this
+        machine, folded after that (owner 2026-12-21)."""
+        from fstk.ui.visual import how_to_look_html
+
+        html = how_to_look_html(text, heading=False)
+        self.review_how.setText(html)
+        self.review_how_toggle.setVisible(bool(html))
+        if not html:
+            self.review_how.setVisible(False)
+            return
+        seen = list(self.services.app_prefs().get("how_to_seen") or [])
+        self.review_how_toggle.setChecked(review not in seen)
+        if review not in seen:
+            with contextlib.suppress(Exception):
+                self.services.save_app_prefs({"how_to_seen": [*seen, review]})
 
     @staticmethod
     def _review_summary(evidence) -> str:
@@ -1494,6 +1535,7 @@ class MainWindow(QMainWindow):
             self.review_history.addItem(item)
         if not rows:
             self.review_history.addItem("No decisions recorded yet.")
+        self.review_history_toggle.set_label(f"Earlier decisions ({len(rows)})")
 
     def _open_decision(self, item) -> None:
         """Double-click an earlier decision: the delivery's or digital sound's window again, else its note."""

@@ -21,6 +21,9 @@ from fstk.tools import process
 #: Intra-only FFV1 (every frame a keyframe, so any frame boundary is a clean cut), with slice CRCs.
 FFV1_ARGS = ["-c:v", "ffv1", "-level", "3", "-g", "1", "-slices", "16", "-slicecrc", "1"]
 
+#: how long an interrupted scan waits for FFmpeg to write out the frames it already has
+FINISH_S = 30.0
+
 
 class SegmentWriter:
     """``tee`` for ``VapourSynth.iter_planes``: writes every frame from index ``write_from`` on to ``path``."""
@@ -72,9 +75,18 @@ class SegmentWriter:
         return code
 
     def abort(self) -> None:
+        """The scan stopped early (a cancel, a restart, an error): let FFmpeg write out the frames it was given, then
+        end. Killed at once it lost the ones it still held, up to 17 of 45 in a test, so the file could be shorter
+        than the scan's saved progress and the next run had to give the intermediate up (2026-12-21). An FFmpeg that
+        does not finish within ``FINISH_S`` is killed."""
         if self.proc is not None and self.proc.poll() is None:
-            self.proc.kill()
-            self.proc.wait()
+            with contextlib.suppress(OSError):
+                self.proc.stdin.close()
+            try:
+                self.proc.wait(FINISH_S)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
         if self._err not in (None, subprocess.DEVNULL):
             with contextlib.suppress(OSError):
                 self._err.close()

@@ -24,6 +24,7 @@ import logging
 import os
 import socket
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import ClassVar
@@ -205,13 +206,12 @@ class PlanWorker(QObject):
             self.failed.emit(f"internal error: {exc!r}")
 
 
-#: Background threads that must outlive the window that started them (a closed window must not destroy a running
-#: QThread); each ends by itself when its work is done.
-_BACKGROUND: list[tuple[QThread, QObject]] = []
-
-
 class CatalogRefreshWorker(QObject):
-    """Owner decision: re-check the Archive catalog when the snapshot is more than 30 days old."""
+    """Owner decision: re-check the Archive catalog when the snapshot is more than 30 days old.
+
+    A plain daemon thread, not a QThread: a request to a slow Archive cannot be cut short, a QThread still in one
+    when the app ends makes Qt abort ("QThread: Destroyed while thread is still running", O29), and waiting for it
+    would hold up closing."""
 
     done = Signal(str)
     failed = Signal(str)
@@ -219,19 +219,23 @@ class CatalogRefreshWorker(QObject):
     def __init__(self, services: Services):
         super().__init__()
         self.services = services
+        self.cancel = threading.Event()
         import fstk.build as _build
 
         _build.SHOW_COMMIT = bool(services.app_prefs().get("developer_mode"))
 
-    @Slot()
+    def start(self) -> None:
+        threading.Thread(target=self.run, name="catalog-refresh", daemon=True).start()
+
     def run(self) -> None:
         try:
-            if self.services.catalog_status()["stale"]:
-                self.done.emit(self.services.refresh_catalog())
-            else:
-                self.done.emit("")
+            path = self.services.refresh_catalog(self.cancel) if self.services.catalog_status()["stale"] else ""
         except Exception as exc:  # offline etc.: the existing snapshot stays in use
-            self.failed.emit(str(exc))
+            if not self.cancel.is_set():
+                self.failed.emit(str(exc))
+            return
+        if not self.cancel.is_set():
+            self.done.emit(path)
 
 
 class CallWorker(QObject):
@@ -354,7 +358,8 @@ class MainWindow(QMainWindow):
         self.worker: PlanWorker | None = None
         self.setWindowTitle(self.idle_title())
         self.resize(*self.default_size())
-        self.catalog_thread: QThread | None = None
+        self.catalog_worker: CatalogRefreshWorker | None = None
+        self._closed = False
         self.bundle_thread: QThread | None = None
         self.bundle_worker: BundleWorker | None = None
         self._picked_job: str | None = None             # a run chosen in the run picker (None: the latest)
@@ -1748,9 +1753,13 @@ class MainWindow(QMainWindow):
             wanted = False
         return self.keep_awake.update(wanted)
 
-    def _let_sleep(self) -> None:
+    def _closing(self) -> None:
+        """The window is going: stop what runs beside it."""
+        self._closed = True
         self.awake_watch.stop()
         self.keep_awake.release()
+        if self.catalog_worker is not None:
+            self.catalog_worker.cancel.set()
 
     def busy_or_moving(self) -> bool:
         """Work runs here, or files are being transferred: "Restart when idle" waits for both. A download from the
@@ -3092,7 +3101,6 @@ class MainWindow(QMainWindow):
         self.bundle_worker.failed.connect(self._bundle_failed)
         self.bundle_worker.done.connect(self.bundle_thread.quit)
         self.bundle_worker.failed.connect(self.bundle_thread.quit)
-        self.bundle_thread.finished.connect(self.bundle_worker.deleteLater)
         self.bundle_thread.finished.connect(self._bundle_thread_finished)
         self.bundle_thread.start()
 
@@ -3113,6 +3121,10 @@ class MainWindow(QMainWindow):
     @Slot()
     def _bundle_thread_finished(self) -> None:
         thread = self.bundle_thread
+        if thread is not None:
+            # ``finished`` comes just before the thread ends. Wait for that before letting go of the worker: with a
+            # ``deleteLater`` on the worker as well, the thread and this window could both delete it (crash, 2026-12-21)
+            thread.wait()
         self.bundle_thread = None
         self.bundle_worker = None
         if thread is not None:
@@ -3324,27 +3336,15 @@ class MainWindow(QMainWindow):
         return now
 
     def check_catalog_age(self) -> None:
-        if self.catalog_thread is not None:
+        if self.catalog_worker is not None or self._closed:
             return
-        # The thread is not the window's: a window closed while the Archive answers slowly must not destroy a
-        # running thread (Qt aborts: "QThread: Destroyed while thread is still running"). It ends itself when the
-        # check is done, and is kept alive until then.
-        self.catalog_thread = QThread()
         self.catalog_worker = CatalogRefreshWorker(self.services)
-        self.catalog_worker.moveToThread(self.catalog_thread)
-        self.catalog_thread.started.connect(self.catalog_worker.run)
-        self.catalog_worker.done.connect(self.catalog_thread.quit)
-        self.catalog_worker.failed.connect(self.catalog_thread.quit)
-        self.catalog_worker.done.connect(self._catalog_done)
-        self.catalog_worker.failed.connect(self._catalog_failed)
-        _BACKGROUND.append((self.catalog_thread, self.catalog_worker))
-        self.catalog_thread.start()
+        self.catalog_worker.done.connect(self._catalog_done, Qt.ConnectionType.QueuedConnection)
+        self.catalog_worker.failed.connect(self._catalog_failed, Qt.ConnectionType.QueuedConnection)
+        self.catalog_worker.start()
 
     def _catalog_end(self) -> None:
-        if self.catalog_thread:
-            self.catalog_thread.quit()
-            self.catalog_thread.wait(5000)
-        self.catalog_thread = None
+        self.catalog_worker = None
 
     @Slot(str)
     def _catalog_done(self, path: str) -> None:
@@ -4050,7 +4050,7 @@ class MainWindow(QMainWindow):
                 self.queue_runner.shutdown(5)
             with contextlib.suppress(Exception):
                 self.services.stop_media_server()        # its address leaves the shared folder with it
-            self._let_sleep()
+            self._closing()
             event.accept()
             if getattr(self, "_restarting", False):
                 self._start_new_copy()
@@ -4083,7 +4083,7 @@ class MainWindow(QMainWindow):
             LOG.warning("run did not stop within 120 s; closing anyway (saved state is kept)")
         with contextlib.suppress(Exception):
             self.services.stop_media_server()
-        self._let_sleep()
+        self._closing()
         event.accept()
         if getattr(self, "_restarting", False):
             self._start_new_copy()

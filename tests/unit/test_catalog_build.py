@@ -125,3 +125,37 @@ def test_resolve_prefers_explicit_profile_path(tmp_path):
 def test_bundled_snapshot_status_is_reported(tmp_path):
     st = build.status(SimpleNamespace(catalog_path="", data_root=tmp_path))
     assert st["path"].endswith("section_31_tree.json.gz") and st["generated_at_utc"]
+
+
+def test_a_refresh_can_be_stopped_while_the_archive_does_not_answer(tmp_path):
+    """O29: closing the app during a refresh neither waits for the Archive nor writes a snapshot."""
+    import threading
+    import time
+
+    cancel, asked, release = threading.Event(), threading.Event(), threading.Event()
+
+    def stuck(url):
+        if "/metadata/" in url:
+            asked.set()
+            release.wait(30)
+        return fake_fetch(url)
+
+    got = []
+
+    def run():
+        try:
+            build.refresh(tmp_path, fetch=stuck, cancel=cancel)
+        except build.CatalogCanceled as exc:
+            got.append(exc)
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    try:
+        assert asked.wait(10)
+        assert all(x.daemon for x in threading.enumerate() if x.name == "catalog-fetch")
+        started = time.monotonic()
+        cancel.set()
+        t.join(10)
+        assert got and time.monotonic() - started < 5 and not list(tmp_path.rglob("*.gz"))
+    finally:
+        release.set()

@@ -308,3 +308,17 @@ def test_a_scan_that_ends_early_or_is_cancelled_never_passes(env):
     ctx.cancel.set()
     with pytest.raises(WorkflowError, match="canceled"):
         q.VideoQuality()._scan(ctx, Short(), script, d, info)
+
+
+def test_an_interrupted_lossless_writer_keeps_every_frame_it_was_given(env, tmp_path):
+    """2026-12-21: FFmpeg was killed on an interruption and lost the frames it still held, so the file could be
+    shorter than the scan's saved progress and the intermediate was given up."""
+    from fstk.tools.lossless import SegmentWriter
+
+    _prof, _ws, ff = _lossless_env(env)
+    w = SegmentWriter("ffmpeg", tmp_path / "seg-0.mkv", first_index=0, write_from=0)
+    w("header", f"YUV4MPEG2 W{W} H{H} F24000:1001 Ip A1:1 C422\n".encode())
+    for _ in range(45):
+        w("frame", b"FRAME\n" + bytes(W * H * 2))
+    w.abort()
+    assert ff.count_frames(tmp_path / "seg-0.mkv") == 45

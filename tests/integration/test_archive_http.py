@@ -398,7 +398,8 @@ def test_resumed_download_reports_the_check_of_what_is_on_disk(server, tmp_path)
 
 def test_a_restart_mid_download_rechecks_only_the_file_it_stopped_in(server, tmp_path, monkeypatch):
     """Owner 2026-12-17: when the app restarts during a download, the files finished before it are not read again;
-    only the partly downloaded one has its bytes on disk read (to continue its MD5), then it resumes."""
+    only a partly downloaded one has its bytes on disk read (to continue its MD5), then it resumes. Two files
+    download at once, so the stop can leave a second partial file beside it."""
     import threading as _t
 
     monkeypatch.setattr(archive_http, "CHUNK", 16 * 1024)              # several reads per (small) test file
@@ -415,14 +416,19 @@ def test_a_restart_mid_download_rechecks_only_the_file_it_stopped_in(server, tmp
         c.download_item(sel, tmp_path, source_url="x", progress=progress, cancel=cancel)
     assert 0 < (tmp_path / stop_in.name).stat().st_size < stop_in.size
     assert not (tmp_path / "download-manifest.csv").exists()          # the item is not finished
+    on_disk = {f.name: (tmp_path / f.name).stat().st_size if (tmp_path / f.name).exists() else 0 for f in sel.files}
+    finished = {f.name for f in sel.files if on_disk[f.name] == f.size}
+    partial = {f.name for f in sel.files if 0 < on_disk[f.name] < f.size}
+    assert stop_in.name in partial and len(partial) <= archive_http.MAX_PARALLEL_DOWNLOADS and finished
     read: dict[str, int] = {}
     n = len(server.requests)
     c.download_item(sel, tmp_path, source_url="x",
                     checking=lambda name, have, size: read.__setitem__(name, have))
-    assert list(read) == [stop_in.name]                                # only the file it stopped in is read
+    assert read == {name: on_disk[name] for name in partial}           # only the unfinished files, only their bytes
     fetched = [p for p, _ in server.requests[n:] if not p.startswith("/metadata")]
-    assert len(fetched) == len(sel.files) - 3                         # earlier files are not downloaded again
-    assert all(r is not None for p, r in server.requests[n:] if stop_in.name.replace(" ", "%20") in p)
+    assert len(fetched) == len(sel.files) - len(finished)              # finished files are not downloaded again
+    assert all(r is not None for p, r in server.requests[n:]
+               if any(name.replace(" ", "%20") in p for name in partial))
 
 
 class _FlakyNet:

@@ -107,11 +107,12 @@ class Services:
 
         return status(self.profile)
 
-    def refresh_catalog(self) -> str:
-        """Fetch a new dated snapshot (network; call from a worker thread) and reload the index."""
+    def refresh_catalog(self, cancel=None) -> str:
+        """Fetch a new dated snapshot (network; call from a worker thread) and reload the index. ``cancel``: an
+        event that stops it."""
         from fstk.catalog.build import refresh
 
-        path, _ = refresh(self.profile.data_root)
+        path, _ = refresh(self.profile.data_root, cancel=cancel)
         self._catalog = None
         return str(path)
 

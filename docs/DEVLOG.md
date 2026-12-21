@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP276 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP277 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP267 (CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -5420,4 +5420,13 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - Known limits: closing a laptop's lid or choosing Sleep still puts Windows and macOS to sleep. On Linux with systemd 257 or later the inhibitor also refuses a suspend from the menu or the lid while work runs on mains.
 - **O29, cause found:** the "QThread: Destroyed while thread '' is still running" at exit is the Archive catalog refresh (`check_catalog_age`), started with the window and neither stopped nor waited for at close. Not fixed here.
 - Tests: `tests/unit/test_keepawake.py` (hold and release, helper gone or missing, Windows flags, power states, the window's rule, a killed app). Ruff passed. **Owed:** a look on each real system (Windows: `powercfg /requests` as administrator; Mac: `pmset -g assertions`; Linux: `systemd-inhibit --list`).
+
+
+## CP277 — clean endings: interrupted lossless file, catalog refresh, debug bundle; O26 and O29 closed (2026-12-21)
+
+- **Lossless intermediate lost on an interruption (O26; a real bug, not a flaky test):** on a cancel, restart or error `SegmentWriter.abort` killed FFmpeg, which still held frames. Measured on a 45-frame test: 28 or 42 frames in the file against saved progress at 40; with 28 the next run could not prove the file complete and gave the intermediate up (safe, but the encode then runs the chain again). FFmpeg now gets its input closed and up to 30 s (`FINISH_S`) to write out what it has, and is killed only after that. An app killed from outside is not covered.
+- **Restart-mid-download test (O26):** the behavior was right; the test assumed one download at a time. It now takes the partial files from the disk: at most two, only those are re-read, finished ones are not fetched again.
+- **Catalog refresh at close (O29):** it ran on a QThread that nothing stopped, over a thread pool Python waits for at exit; a slow Archive could keep a closed app running or make Qt abort. Now daemon threads with a cancel (`build.CatalogCanceled`), set when the window closes; a stopped refresh writes no snapshot.
+- **Crash after saving a debug bundle (found on the way, in the app since CP262):** the finished thread and the window could both delete the worker. The window now waits for the thread to end, as the other two window threads already did. The bundle test alone crashed in 4 of 30 runs on CP276 and 0 of 30 now; it was also the crashed worker in the parallel run before CP274.
+- Tests: the writer keeps every frame it was given; a refresh is stopped while the Archive does not answer; closing the window stops the refresh. Both former flaky tests passed 15 of 15. Ruff passed.
 

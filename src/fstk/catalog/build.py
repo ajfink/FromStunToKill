@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import gzip
 import json
+import queue
 import re
+import threading
 import time
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -190,20 +191,54 @@ def make_item(upload: dict, files: list[dict]) -> dict:
     return item
 
 
-def build_catalog(fetch: Fetch = fetch_json, *, workers: int = MAX_WORKERS) -> dict:
+class CatalogCanceled(RuntimeError):
+    """The refresh was stopped (the app is closing); the catalog in use stays."""
+
+
+def _fetch_all(idents: list[str], fetch: Fetch, workers: int, cancel: threading.Event) -> Iterator[tuple]:
+    """(identifier, files or None, error or None) for every item, as they arrive. On daemon threads: a request can
+    take minutes against a slow Archive, and a thread pool's threads are waited for when Python ends, which kept a
+    closed app running (O29, 2026-12-21)."""
+    todo: queue.SimpleQueue = queue.SimpleQueue()
+    done: queue.SimpleQueue = queue.SimpleQueue()
+    for ident in idents:
+        todo.put(ident)
+
+    def work() -> None:
+        while not cancel.is_set():
+            try:
+                ident = todo.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                done.put((ident, fetch_item_files(ident, fetch), None))
+            except Exception as exc:
+                done.put((ident, None, exc))
+
+    for _ in range(min(workers, len(idents))):
+        threading.Thread(target=work, name="catalog-fetch", daemon=True).start()
+    for _ in idents:
+        while True:
+            if cancel.is_set():
+                raise CatalogCanceled("the catalog refresh was stopped")
+            try:
+                yield done.get(timeout=0.2)
+                break
+            except queue.Empty:
+                continue
+
+
+def build_catalog(fetch: Fetch = fetch_json, *, workers: int = MAX_WORKERS,
+                  cancel: threading.Event | None = None) -> dict:
+    cancel = cancel or threading.Event()
     uploads, total = fetch_account_uploads(fetch)
     files_by_id: dict[str, list[dict]] = {}
     errors = []
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = {
-            pool.submit(fetch_item_files, str(r["identifier"]), fetch): str(r["identifier"]) for r in uploads
-        }
-        for fut in as_completed(futures):
-            ident = futures[fut]
-            try:
-                files_by_id[ident] = fut.result()
-            except Exception as exc:
-                errors.append(f"{ident}: {exc}")
+    for ident, files, exc in _fetch_all([str(r["identifier"]) for r in uploads], fetch, workers, cancel):
+        if exc is not None:
+            errors.append(f"{ident}: {exc}")
+        else:
+            files_by_id[ident] = files
     if errors:
         raise RuntimeError("could not enumerate every Archive item:\n" + "\n".join(sorted(errors)))
     by_id = {str(r["identifier"]): r for r in uploads}
@@ -311,8 +346,11 @@ def write_snapshot(catalog: dict, data_root: Path) -> Path:
     return out
 
 
-def refresh(data_root: Path, *, fetch: Fetch = fetch_json) -> tuple[Path, dict]:
-    catalog = build_catalog(fetch)
+def refresh(data_root: Path, *, fetch: Fetch = fetch_json,
+            cancel: threading.Event | None = None) -> tuple[Path, dict]:
+    catalog = build_catalog(fetch, cancel=cancel)
+    if cancel is not None and cancel.is_set():
+        raise CatalogCanceled("the catalog refresh was stopped")
     return write_snapshot(catalog, data_root), catalog
 
 

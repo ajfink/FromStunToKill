@@ -111,3 +111,31 @@ def test_the_linux_hold_ends_with_the_app_even_when_it_is_killed(tmp_path):
     p.wait()
     gone, alive = psutil.wait_procs([helper], timeout=10)
     assert not alive or alive[0].status() == psutil.STATUS_ZOMBIE
+
+
+@pytest.mark.gui
+def test_closing_the_window_stops_the_archive_catalog_refresh(services, qtbot, monkeypatch):  # noqa: F811
+    """O29: a refresh still running when the app ended made Qt abort, or kept the closed app running."""
+    import threading
+
+    from fstk.ui import app
+
+    started, stopped = threading.Event(), threading.Event()
+
+    def refresh(cancel=None):
+        started.set()
+        if cancel.wait(20):
+            stopped.set()
+        raise RuntimeError("stopped")
+
+    monkeypatch.setattr(services, "catalog_status", lambda: {"stale": True})
+    monkeypatch.setattr(services, "refresh_catalog", refresh)
+    w = app.MainWindow(services, actor="op")
+    qtbot.addWidget(w)
+    w.check_catalog_age()
+    assert started.wait(10)
+    w.close()
+    assert stopped.wait(10)
+    w.catalog_worker = None
+    w.check_catalog_age()                                   # the start-up timer firing after the close
+    assert w.catalog_worker is None

@@ -325,6 +325,12 @@ class Stage:
     review_when: ClassVar[str] = ""
     writes_sources: ClassVar[tuple[str, ...]] = ()  # manifest ``sources`` keys this stage may set
 
+    @staticmethod
+    def review_waived(outputs: list[Path]) -> str | None:
+        """For a step already waiting for this stage's review: why it no longer needs one (a rule changed since it
+        was held), or None. The engine then commits it as if approved, and says why."""
+        return None
+
     def __init_subclass__(cls, **kw) -> None:
         super().__init_subclass__(**kw)
         if not cls.id:

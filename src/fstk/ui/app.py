@@ -1864,8 +1864,8 @@ class MainWindow(QMainWindow):
             from fstk.ui.step_help import step_name
 
             job, _sid, stage = stuck[0]
-            msg, tn = (f"{step_name(stage)} was approved, but its run has not carried on yet (the approval is "
-                       "on record).", "warn")
+            msg, tn = (f"{step_name(stage)} was approved (or no longer needs a review), but its run has not carried "
+                       "on yet (the decision is on record).", "warn")
             actions = [("Continue", lambda j=job: self.continue_job(j, what="Approved"))]
         elif snap is not None and (problems := self._banner_problems(snap, episode)) and self.thread is None:
             worst = problems[0]

@@ -142,12 +142,13 @@ def _evidence(st):
 def test_a_borderline_clock_waits_for_a_review_and_is_used_once_approved(env, monkeypatch):
     prof, ws = env
     monkeypatch.setitem(dvdaudio.ACCEPT, "max_intercept_stderr_ms", 1e-9)     # every real fit is "a little past it"
+    monkeypatch.setitem(dvdaudio.WORST_CASE, "max_worst_ms", 1e-9)           # ... and could be over a frame off
     state = run(prof, "b1")
     st = state["steps"]["audio"]
     assert st["status"] == "awaiting-review", st.get("issues")
     assert ws.store.load().get("audio.rate_method") is None                  # nothing committed before a decision
     rep = json.loads(next(p for p in _evidence(st) if p.suffix == ".json").read_text())
-    assert rep["held_for_review"] and "origin standard error" in rep["held_for_review"][0]
+    assert rep["held_for_review"] and "could be up to" in rep["held_for_review"][0]
     assert rep["review_view"]["verdict"] == "DECIDE" and "picture frame" in rep["review_summary"]
     # something to look at (owner 2026-12-21): the chart is evidence, and the acts are marked on the episode bar
     chart = next(p for p in _evidence(st) if p.suffix == ".png")
@@ -170,6 +171,49 @@ def test_a_borderline_clock_waits_for_a_review_and_is_used_once_approved(env, mo
     assert after["status"] == "passed", after.get("issues")
     m = ws.store.load()
     assert m.get("audio.rate_method") == "dvd-referenced-clock" and m.artifact("ld_synced")
+
+
+def test_a_clock_past_the_limits_but_under_a_frame_at_worst_is_accepted_without_review(env, monkeypatch):
+    """Owner 2026-12-21: "do we even need to flag errors like this if they're fine?" (S01E15: 6.5 ms start error)."""
+    prof, ws = env
+    monkeypatch.setitem(dvdaudio.ACCEPT, "max_intercept_stderr_ms", 1e-9)
+    st = run(prof, "w1")["steps"]["audio"]
+    assert st["status"] == "passed", st.get("issues")
+    m = ws.store.load()
+    assert m.get("audio.rate_method") == "dvd-referenced-clock"
+    rep = json.loads((prof.root("reports", EP) / m.artifact("audio_timing_report")["name"]).read_text())
+    assert rep["held_for_review"] == [] and rep["accepted_on"].startswith("worst case")
+    assert rep["worst_case_ms"] < dvdaudio.WORST_CASE["max_worst_ms"]
+
+
+def test_a_clock_already_waiting_carries_on_once_the_rule_no_longer_asks_for_review(env, monkeypatch):
+    """S01E15 was held under the CP265 rule; the next run of its job goes on without a decision."""
+    prof, ws = env
+    monkeypatch.setitem(dvdaudio.ACCEPT, "max_intercept_stderr_ms", 1e-9)
+    monkeypatch.setitem(dvdaudio.WORST_CASE, "max_worst_ms", 1e-9)
+    st = run(prof, "h1")["steps"]["audio"]
+    assert st["status"] == "awaiting-review"
+    monkeypatch.setitem(dvdaudio.WORST_CASE, "max_worst_ms", 33.4)            # the rule as shipped
+    after = run(prof, "h1")["steps"]["audio"]
+    assert after["status"] == "passed", after.get("issues")
+    assert ws.store.load().get("audio.rate_method") == "dvd-referenced-clock"
+    assert not ws.approvals.history("ld-clock")                               # nobody had to decide
+
+
+def test_worst_case_rule_on_s01e15_numbers():
+    fit = _fit_like(intercept_stderr_ms=6.52, slope_stderr_ppm=4.02, loo=[-3.84, -2.55])
+    worst = dvdaudio.worst_case_ms(fit, 2724.0)
+    assert 17 < worst < 18
+    assert dvdaudio.worst_case_issues(worst, 0.62) == []
+    assert "could be up to" in dvdaudio.worst_case_issues(40.0, 0.62)[0]
+    assert "capture itself" in dvdaudio.worst_case_issues(worst, 2.5)[0]
+
+
+def _fit_like(*, intercept_stderr_ms, slope_stderr_ppm, loo):
+    return da.ClockFit(slope=1.0, intercept_s=0.02, rate_hz=44100.0, rate_ppm=0.0, residual_mad_ms=25.0,
+                       residual_max_ms=125.0, windows_used=131, windows_total=228, coverage=0.94,
+                       loo_rate_ppm_range=loo, intercept_stderr_ms=intercept_stderr_ms,
+                       slope_stderr_ppm=slope_stderr_ppm)
 
 
 def test_a_clock_too_imprecise_even_for_review_still_stops(env, monkeypatch):

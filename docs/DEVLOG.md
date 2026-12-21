@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP268 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP269 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP267 (CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -5329,4 +5329,15 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Window opens wider:** 1480×820 (was 1280×800), never larger than the screen less a margin.
 - Tests: file rows (shown, hidden, folded, finished), file row words, rate rebase, dev-mode logging (prefs and the Settings switch), window size, review chart and legacy-report chart. Ruff passed.
 - Owner next: update the Legion, open Reviews on S01E15 (the chart should appear), decide; watch a download's rows on S01E20.
+
+
+## CP269 — the sound-timing review only when the sync could be a frame off (2026-12-21)
+
+- **Why (owner):** "Do we even need to flag errors like this if they're fine?" S01E15's clock (start ±6.5 ms, rate ±4.0 ppm) was held for review although the worst sync error it allows is about 17 ms, half a frame, and the A/V check on the finished file follows anyway. Its uncertainty comes from a poor LaserDisc-to-DVD picture match (only 12 of 41 act lines plausible), which had already been reviewed; refitting on the plausible acts only moved the start estimate between 6 and 26 ms without narrowing it, so the review gave the owner nothing to decide on.
+- **Rule now** (`stages/dvdaudio.py`): inside `ACCEPT`, accepted as before. Between `ACCEPT` and `REVIEWABLE`, accepted without a person when (1) the worst case, start error + rate error × episode length (rate error = max(standard error, half the leave-one-out spread)), is at most one picture frame (33.4 ms) and (2) the measured start is within 2 frames of the capture's own geometry. Otherwise the `ld-clock` review, which now says which of the two failed in plain words ("the sound could be up to 50 ms off somewhere in the episode"). Past `REVIEWABLE`: still stops.
+- **Geometry limit from data:** seven well-measured episodes (S01E01, S01E02, S01E05, S01E08, S03E13, S04E05, S04E06; from debug bundles) sit +0.24 to +1.58 frames past the geometry, so a 1-frame limit would have flagged good episodes; 2 frames. Their worst cases are 3–7 ms.
+- **Reports:** `worst_case_ms`, `worst_case_limits`, `accepted_on` (e.g. "worst case 17 ms (under one frame); outside the automatic limits: origin standard error 6.5 ms") and the step's note.
+- **A step already waiting** (S01E15): `Stage.review_waived` (new hook, default None) lets the engine settle an `awaiting-review` step a newer rule no longer asks about; the app treats it as settled too (Reviews tab, banner "… no longer needs a review … Continue"). Checked against S01E15's real report: "at worst 17 ms off anywhere in the episode (under one frame), start +0.62 frames from the capture geometry".
+- Tests: accepted on worst case; held when over a frame (then approved); a waiting step carries on with no decision; S01E15's numbers. Ruff passed.
+- Owner next: update the Legion; on S01E15 press Continue on the banner (or Make the finished file). The A/V check on the finished file is the place to correct any offset.
 

@@ -1455,8 +1455,9 @@ class Services:
                     continue
                 when = (str(st.get("finished_utc") or state.get("created_utc") or ""), job)
                 review = None
-                if st.get("status") == "awaiting-review" and self._decided_since(episode, stage.review, job, sid,
-                                                                                 st.get("finished_utc")):
+                if st.get("status") == "awaiting-review" and (
+                        self._decided_since(episode, stage.review, job, sid, st.get("finished_utc"))
+                        or self._waived(stage, st)):
                     # a decision for this very step is on record; the run applies it when it next looks (the Mac,
                     # 2026-12-02: still listed after approval, then approved twice while retime waited unseen)
                     pass
@@ -1484,9 +1485,18 @@ class Services:
                     stage = get_stage(st.get("stage") or self._stage_of(episode, job, sid))
                 except FstkError:
                     continue
-                if stage.review and self._decided_since(episode, stage.review, job, sid, st.get("finished_utc")):
+                if stage.review and (self._decided_since(episode, stage.review, job, sid, st.get("finished_utc"))
+                                     or self._waived(stage, st)):
                     out.append((job, sid, stage.id))
         return out[-1:]
+
+    @staticmethod
+    def _waived(stage, st: dict) -> bool:
+        """A waiting review a newer rule no longer asks for (``Stage.review_waived``): settled like an approval."""
+        try:
+            return bool(stage.review_waived([Path(fp["path"]) for fp in st.get("outputs", [])]))
+        except Exception:                                  # a check, never a reason for the window to fail
+            return False
 
     def _decided_since(self, episode, review: str, job: str, sid: str, since) -> bool:
         """This job's step was approved since it was put up for review (the newest decision is an approval)."""

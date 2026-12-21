@@ -1539,7 +1539,7 @@ def test_an_approval_whose_run_never_carried_on_offers_continue(services, tmp_pa
     started = []
     monkeypatch.setattr(w, "start_plan", lambda path: started.append(path) or True)
     w.show_episode("S01E20")
-    assert "was approved, but its run has not carried on" in w.banner.label.text()
+    assert "was approved (or no longer needs a review), but its run has not carried on" in w.banner.label.text()
     next(b for b in w.banner.findChildren(QPushButton) if b.text() == "Continue").click()
     assert len(started) == 1
     services.run_plan(review_plan(tmp_path), actor="op")      # the run applies the approval

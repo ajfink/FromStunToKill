@@ -580,6 +580,10 @@ class Engine:
         outputs = [Path(fp["path"]) for fp in self.state["steps"][sid].get("outputs", [])]
         status = self.ws.approvals.status(stage.review, manifest=self.ws.store.load(),
                                           expected_evidence=outputs)
+        if not status.satisfied and self.state["steps"][sid].get("status") == "awaiting-review":
+            waived = stage.review_waived(outputs)
+            if waived:
+                return True, f"review {stage.review}: {waived}"
         return status.satisfied, f"review {stage.review}: {status.state} {'; '.join(status.reasons)}"
 
     def _rejected_here(self, sid: str) -> bool:

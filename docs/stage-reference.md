@@ -97,7 +97,7 @@ Operator-chosen no-DVD route: native 44.1 kHz rate, ±2-frame audio vs stack dur
 Measures the LD audio clock against the DVD stereo through the picture alignment, accepts it automatically when precise, and builds the exact-rate, sample-exact LD track.
 
 - resource: compute
-- human review: ld-clock (only when the measured clock is a little less precise than the automatic limits (a person approves it); far less precise stops the step)
+- human review: ld-clock (only when the measurement leaves more than one picture frame of possible sync error somewhere in the episode, or its start disagrees with the capture geometry by more than 2 frames; far less precise stops the step)
 - requires: value:mode.dvd_reference_available==True, dvd-alignment, value:audio.capture, value:audio.pad_frames, value:video.frames, value:video.delta_s, artifact:ld_native, artifact:dvd
 - writes: audio.rate_method, audio.asetrate, audio.resampler, audio.skip_s, audio.skip_method, audio.wav0_master_frame, audio.dvd_clock, audio.corrected_duration_s, deliverable.ld_audio_source
 - artifacts: ld_corrected, ld_synced, audio_timing_report

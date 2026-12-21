@@ -236,6 +236,14 @@ def test_a_download_reports_its_bytes_so_the_time_left_comes_from_its_rate(profi
         assert any(e["message"].startswith("Sidecar") for e in moves)
         last = [e for e in moves if not e["message"].startswith("Sidecar")][-1]
         assert last["bytes_done"] == last["bytes_total"]
+        file_events = [e["file_progress"] for e in events
+                       if e["kind"] == "progress" and e.get("file_progress")]
+        expected_files = {n for n in files if n.endswith(".tbc.json")
+                          or (n.endswith((".tbc", ".efm"))
+                              and n.rsplit("-", 1)[-1][:2] in {"P1", "L1"})}
+        assert {f["name"] for f in file_events} == expected_files
+        assert all({"done", "total", "state"} <= set(f) for f in file_events)
+        assert {f["state"] for f in file_events} >= {"starting", "downloading", "verified"}
     finally:
         server.close()
 

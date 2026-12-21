@@ -2,7 +2,13 @@ from __future__ import annotations
 
 import pytest
 
-from fstk.workflow.progress import DEFAULT_SECONDS, ProgressTracker, Timings, format_duration
+from fstk.workflow.progress import (
+    DEFAULT_SECONDS,
+    ProgressTracker,
+    Timings,
+    file_transfer_line,
+    format_duration,
+)
 
 
 class Clock:
@@ -232,6 +238,52 @@ def test_reading_files_already_here_has_its_own_time_left():
         t.on_event({"kind": "progress", "step": "a", "fraction": 0.5, "bytes_done": read, "bytes_total": 80 * GIB,
                     "phase": "check"})
     assert t.transfer_line("a").startswith("checking files already here: about")
+
+
+def test_archive_download_tracks_each_active_file_and_its_own_speed():
+    from fstk.core.rate import MB
+
+    clk = Clock()
+    t = ProgressTracker({"steps": [{"id": "download", "stage": "archive-download"}]}, clock=clk)
+    total_a, total_b = 300 * MB, 100 * MB
+    t.on_event({"kind": "step-start", "step": "download"})
+    t.on_event({"kind": "progress", "step": "download",
+                "file_progress": {"name": "L1.tbc", "done": 100 * MB, "total": total_a, "state": "starting"}})
+    t.on_event({"kind": "progress", "step": "download",
+                "file_progress": {"name": "P1.tbc", "done": 0, "total": total_b, "state": "starting"}})
+    clk.t += 1
+    t.on_event({"kind": "progress", "step": "download",
+                "file_progress": {"name": "L1.tbc", "done": 110 * MB, "total": total_a,
+                                  "state": "downloading"}})
+    t.on_event({"kind": "progress", "step": "download",
+                "file_progress": {"name": "P1.tbc", "done": 20 * MB, "total": total_b,
+                                  "state": "downloading"}})
+    clk.t += 11
+    t.on_event({"kind": "progress", "step": "download",
+                "file_progress": {"name": "L1.tbc", "done": 210 * MB, "total": total_a,
+                                  "state": "downloading"}})
+    t.on_event({"kind": "progress", "step": "download",
+                "file_progress": {"name": "P1.tbc", "done": 80 * MB, "total": total_b,
+                                  "state": "downloading"}})
+
+    files = {f.name: f for f in t.active_file_transfers()}
+    assert files["L1.tbc"].done == 210 * MB and files["P1.tbc"].done == 80 * MB
+    assert files["L1.tbc"].rate > files["P1.tbc"].rate
+    assert "L1.tbc — 70% · 10 MB/s" in file_transfer_line(files["L1.tbc"])
+    assert "P1.tbc — 80% · 7.3 MB/s" in file_transfer_line(files["P1.tbc"])
+
+    t.on_event({"kind": "progress", "step": "download",
+                "file_progress": {"name": "L1.tbc", "done": 50 * MB, "total": total_a, "state": "checking"}})
+    files = {f.name: f for f in t.active_file_transfers()}
+    assert "checking MD5 17%" in file_transfer_line(files["L1.tbc"])
+    t.on_event({"kind": "progress", "step": "download",
+                "file_progress": {"name": "L1.tbc", "done": 210 * MB, "total": total_a, "state": "waiting"}})
+    assert file_transfer_line({f.name: f for f in t.active_file_transfers()}["L1.tbc"]).endswith("retrying")
+    t.on_event({"kind": "progress", "step": "download",
+                "file_progress": {"name": "L1.tbc", "done": total_a, "total": total_a, "state": "verified"}})
+    assert [f.name for f in t.active_file_transfers()] == ["P1.tbc"]
+    t.on_event({"kind": "step-passed", "step": "download"})
+    assert not t.active_file_transfers()
 
 
 def test_usual_speeds_are_kept_per_route_beside_the_timings(tmp_path):

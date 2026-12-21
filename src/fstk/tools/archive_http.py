@@ -462,7 +462,8 @@ class ArchiveClient:
     def download_item(self, sel: Selection, dest_dir: Path, *, source_url: str,
                       progress: Callable[[str, int, int], None] | None = None, cancel=None,
                       checking: Callable[[str, int, int], None] | None = None,
-                      notice: Callable[[str], None] | None = None) -> Path:
+                      notice: Callable[[str], None] | None = None,
+                      file_state: Callable[[str, int, int, str], None] | None = None) -> Path:
         dest_dir.mkdir(parents=True, exist_ok=True)
         status_path = dest_dir / "download-status.json"
         verified_path = dest_dir / "download-verified.csv"
@@ -497,17 +498,37 @@ class ArchiveClient:
                         fn(*args)
 
             def fetch_one(f: RemoteFile) -> None:
+                path = dest_dir / f.name
+                current_have = [0]
+
+                def report_file_state(state: str, done: int | None = None) -> None:
+                    if done is not None:
+                        current_have[0] = done
+                    callback(file_state, f.name, current_have[0], f.size, state)
+
+                def on_progress(name: str, done: int, size: int) -> None:
+                    current_have[0] = done
+                    callback(progress, name, done, size)
+
+                def on_notice(text: str) -> None:
+                    report_file_state("waiting" if text else "downloading")
+                    callback(notice, text)
+
                 try:
+                    if stop.is_set():
+                        raise ToolError(f"download canceled; partial data retained for resume: {path}")
+                    current_have[0] = min(path.stat().st_size, f.size) if path.is_file() else 0
+                    report_file_state("starting")
                     how = self.fetch(
                         sel.identifier, f, dest_dir,
-                        progress=lambda *args: callback(progress, *args),
+                        progress=on_progress,
                         cancel=stop,
                         checking=lambda *args: callback(checking, *args),
                         verified_before=prior_ok.get((f.name, f.size, f.md5.lower())),
-                        notice=lambda *args: callback(notice, *args),
+                        notice=on_notice,
                     )
+                    report_file_state("verified", f.size)
                     # Record each verified file immediately, so resume only re-reads unfinished files.
-                    path = dest_dir / f.name
                     if how in ("verified", "already-verified") or not verified_before(path, f.md5):
                         with contextlib.suppress(OSError, ValueError):
                             record_verified(path, f.md5, "downloaded and MD5-checked" if how == "verified"
@@ -521,6 +542,8 @@ class ArchiveClient:
                             w.writerow({"Name": f.name, "Bytes": f.size, "MD5": f.md5,
                                         "ArchiveId": sel.identifier})
                 except BaseException as exc:
+                    with contextlib.suppress(Exception):
+                        report_file_state("failed")
                     with failure_lock:
                         failures.append(exc)
                     stop.abort()

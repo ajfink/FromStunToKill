@@ -684,6 +684,31 @@ def test_progress_rows_sit_under_their_stages_and_finished_stages_fold(qtbot):
 
 
 @pytest.mark.gui
+def test_download_step_shows_each_active_file_progress_line(qtbot):
+    from fstk.ui.progress_panel import ProgressPanel
+
+    tracker = ProgressTracker({"job": "intake-x", "episode": "DS9:S01E20",
+                               "steps": [{"id": "download", "stage": "archive-download", "after": []}]})
+    tracker.on_event({"kind": "step-start", "step": "download"})
+    for name, done, total in (("L1.tbc", 20, 100), ("P1.tbc", 40, 100)):
+        tracker.on_event({"kind": "progress", "step": "download", "fraction": 0.3, "message": "downloading",
+                          "file_progress": {"name": name, "done": done, "total": total, "state": "starting"}})
+        tracker.on_event({"kind": "progress", "step": "download", "fraction": 0.3, "message": "downloading",
+                          "file_progress": {"name": name, "done": done + 1, "total": total,
+                                            "state": "downloading"}})
+    panel = ProgressPanel()
+    qtbot.addWidget(panel)
+    panel.set_tracker(tracker)
+    panel.refresh()
+
+    row = panel.row_of("download")
+    text = panel.table.item(row, 5).text()
+    assert "L1.tbc — 21% · measuring speed" in text
+    assert "P1.tbc — 41% · measuring speed" in text
+    assert panel.table.rowHeight(row) > panel.table.verticalHeader().defaultSectionSize()
+
+
+@pytest.mark.gui
 def test_earlier_decisions_are_listed_newest_first_with_who_and_why(services, qtbot, monkeypatch):  # noqa: F811
     """UI plan #16: what was decided before, by whom and why; double-click reads the note or reopens the window."""
     from fstk.ui.app import MainWindow

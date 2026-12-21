@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import statistics
+import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -79,6 +80,47 @@ def percent(frac: float) -> str:
     """'37%', and below 1% one decimal ('0.4%'), so a long download moves from the start (S01E03 2026-12-11: 0.2%
     of 410 GB read "0%" for a long time)."""
     return f"{frac:.1%}" if 0 < frac < 0.01 else f"{frac:.0%}"
+
+
+@dataclass
+class FileTransfer:
+    """Live per-file transfer state for an archive-download step."""
+
+    name: str
+    done: int
+    total: int
+    state: str
+    checking_done: int = 0
+    rate: Any = None
+
+
+@dataclass(frozen=True)
+class FileTransferSnapshot:
+    name: str
+    done: int
+    total: int
+    state: str
+    checking_done: int
+    rate: float | None
+    stalled_for: float | None
+
+
+def file_transfer_line(item: FileTransferSnapshot) -> str:
+    """A compact per-file status line for the Queue and Progress views."""
+    from fstk.core.rate import speed
+
+    fraction = item.done / item.total if item.total else 0.0
+    label = f"{item.name} — {percent(fraction)}"
+    if item.state == "checking":
+        checked = percent(item.checking_done / item.total if item.total else 0.0)
+        return f"{label} · checking MD5 {checked}"
+    if item.state == "waiting":
+        return f"{label} · retrying"
+    if item.state == "starting":
+        return f"{label} · starting"
+    if item.stalled_for is not None:
+        return f"{label} · stalled {int(item.stalled_for)} s"
+    return f"{label} · {speed(item.rate) or 'measuring speed'}"
 
 
 def worst_first(items, status_of) -> list:
@@ -209,6 +251,7 @@ class StepProgress:
     ran: bool = False                            # it started at some point (a canceled step that never ran is "not started")
     rate: Any = None                             # fstk.core.rate.RateEstimator: a step that moves bytes
     check_rate: Any = None                       # reading files already here (its own speed, not the download's)
+    files: dict[str, FileTransfer] = field(default_factory=dict)
 
     @property
     def shown_status(self) -> str:
@@ -281,6 +324,7 @@ class ProgressTracker:
 
     def __post_init__(self) -> None:
         self.steps: dict[str, StepProgress] = {}
+        self._files_lock = threading.RLock()
         self.dependencies = {str(s["id"]): tuple(s.get("after") or ()) for s in self.plan["steps"]}
         review_stages = _review_stages()
         for s in self.plan["steps"]:
@@ -353,6 +397,8 @@ class ProgressTracker:
             step.start_fraction = 0.0
             step.rate = step.check_rate = None
             step.message, step.detail, step.took, step.ran = "", "", None, True
+            with self._files_lock:
+                step.files.clear()
         elif kind == "progress":
             frac = event.get("fraction")
             if step.status != RUNNING:
@@ -363,6 +409,8 @@ class ProgressTracker:
             step.message = event.get("message", "") or step.message
             if event.get("bytes_done") is not None:
                 self._bytes(step, event)
+            if event.get("file_progress") is not None:
+                self._file_progress(step, event["file_progress"])
         elif kind in ("step-kept", "step-revived"):       # not redone: an upstream re-run gave the same result / its input is back
             step.status, step.fraction = "passed", 1.0
             step.detail = str(event.get("detail", ""))
@@ -372,6 +420,8 @@ class ProgressTracker:
             if kind == "step-passed" and step.rate is not None and ROUTE_OF_STAGE.get(step.stage):
                 self.timings.record_rate(ROUTE_OF_STAGE[step.stage], step.rate.moved, step.rate.moving_s)
             step.status, step.fraction, step.finished = "passed", 1.0, now
+            with self._files_lock:
+                step.files.clear()
             if kind == "step-passed":
                 step.detail = str(event.get("detail") or "")
         elif kind == "step-awaiting-review":
@@ -391,6 +441,61 @@ class ProgressTracker:
             step.status = kind.removeprefix("step-")
             step.finished = now
             step.detail = "; ".join(event.get("issues") or []) or str(event.get("reason", ""))
+            with self._files_lock:
+                step.files.clear()
+
+    def _file_progress(self, step: StepProgress, event: Mapping[str, Any]) -> None:
+        from fstk.core.rate import MOVE, WAIT, RateEstimator
+
+        if not isinstance(event, Mapping):
+            return
+        name, state = str(event.get("name") or ""), str(event.get("state") or "")
+        try:
+            total = int(event.get("total", 0))
+            done = min(max(int(event.get("done", 0)), 0), total)
+        except (TypeError, ValueError):
+            return
+        if not name or total <= 0:
+            return
+        if state in ("verified", "failed", "cancelled"):
+            with self._files_lock:
+                step.files.pop(name, None)
+            return
+        if state not in ("starting", "downloading", "checking", "waiting"):
+            return
+        with self._files_lock:
+            item = step.files.get(name)
+            if item is None:
+                item = FileTransfer(name, done, total, state, rate=RateEstimator(self.clock))
+                item.rate.update(done, total, MOVE if state == "starting" else WAIT)
+                if state == "starting":
+                    item.rate.update(done, total, WAIT)
+                step.files[name] = item
+            item.total, item.state = total, state
+            if state == "checking":
+                item.checking_done = done
+                item.rate.update(item.done, total, WAIT)  # exclude on-disk verification reads from download rate
+            else:
+                item.done = done
+                item.rate.update(done, total, MOVE if state == "downloading" else WAIT)
+
+    def file_transfers(self, sid: str) -> list[FileTransferSnapshot]:
+        """A stable snapshot of the active file transfers for one step."""
+        step = self.steps.get(sid)
+        if step is None:
+            return []
+        with self._files_lock:
+            return [FileTransferSnapshot(item.name, item.done, item.total, item.state, item.checking_done,
+                                         item.rate.rate(), item.rate.stalled_for())
+                    for item in step.files.values()]
+
+    def active_file_transfers(self) -> list[FileTransferSnapshot]:
+        """Active archive files across this run; safe to read from the UI thread."""
+        with self._files_lock:
+            return [FileTransferSnapshot(item.name, item.done, item.total, item.state, item.checking_done,
+                                         item.rate.rate(), item.rate.stalled_for())
+                    for step in self.steps.values() if step.stage == "archive-download" and step.status == RUNNING
+                    for item in step.files.values()]
 
     def _bytes(self, step: StepProgress, event: Mapping[str, Any]) -> None:
         from fstk.core.rate import CHECK, MOVE, RateEstimator

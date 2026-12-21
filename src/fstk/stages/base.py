@@ -113,7 +113,8 @@ class StageContext:
         raise WorkflowError(f"unknown tool adapter {name!r}")
 
     def report(self, fraction: float | None = None, message: str = "", *, start: float | None = None,
-               bytes_done: int | None = None, bytes_total: int | None = None, phase: str | None = None) -> None:
+               bytes_done: int | None = None, bytes_total: int | None = None, phase: str | None = None,
+               file_progress: dict[str, Any] | None = None) -> None:
         """``start``: the share of the work already done when this run began (a resumed download). The time left
         is then worked out from what this run has done since, not from what was already on disk.
 
@@ -124,7 +125,8 @@ class StageContext:
         PAUSE.wait_while_paused(self.cancel)
         if start is None:
             start = self.start_fraction
-        extra = {k: v for k, v in (("bytes_done", bytes_done), ("bytes_total", bytes_total), ("phase", phase))
+        extra = {k: v for k, v in (("bytes_done", bytes_done), ("bytes_total", bytes_total), ("phase", phase),
+                                   ("file_progress", file_progress))
                  if v is not None}
         if self.progress:
             if message:

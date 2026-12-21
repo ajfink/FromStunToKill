@@ -39,6 +39,7 @@ from fstk.workflow.progress import (
     ProgressTracker,
     Snapshot,
     StepProgress,
+    file_transfer_line,
     format_duration,
     is_space_block,
     percent,
@@ -729,9 +730,15 @@ class ProgressPanel(QWidget):
         moving = self.tracker.transfer_line(step.id) if self.tracker and running else ""
         if moving:                                          # bytes and speed first, then the file (owner 2026-12-14)
             msg = f"{moving} — {msg}" if msg else moving
+        file_lines = self.tracker.file_transfers(step.id) if self.tracker and running else []
+        if file_lines:
+            msg = "\n".join([msg, *(file_transfer_line(f) for f in file_lines)] if msg
+                            else [file_transfer_line(f) for f in file_lines])
         item = QTableWidgetItem(msg)
         item.setToolTip(msg or self.table.item(row, 0).toolTip())
         self.table.setItem(row, 5, item)
+        default_height = self.table.verticalHeader().defaultSectionSize()
+        self.table.setRowHeight(row, max(default_height, default_height * (1 + len(file_lines))))
         if step.status in ("failed", "blocked", "stale"):
             self.table.item(row, 0).setForeground(status_colour("failed"))
         else:

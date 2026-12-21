@@ -223,18 +223,45 @@ class ArchiveDownload(Stage):
             dest.mkdir(parents=True, exist_ok=True)
             side_total = max(1, d["total"])                 # the plan's size until the copies are chosen
             side_done: dict[str, int] = {}
+            side_positions: dict[str, int] = {}
+
+            def side_file(name: str, have: int, size: int, state: str) -> None:
+                ctx.report(sum(side_done.values()) / side_total,
+                           f"Sidecar {state}: {name}", start=0.0,
+                           file_progress={"name": name, "done": min(have, size), "total": size, "state": state})
 
             def side_progress(name: str, have: int, size: int, i=0) -> None:
                 side_done[name] = have
+                side_positions[name] = have
                 got = sum(side_done.values())
                 ctx.report(got / side_total, f"Sidecar {i}/{len(sides)}: {name}", start=0.0, bytes_done=got,
-                           bytes_total=side_total, phase="move")
+                           bytes_total=side_total, phase="move",
+                           file_progress={"name": name, "done": min(have, size), "total": size,
+                                          "state": "downloading"})
+
+            def side_check(name: str, have: int, size: int) -> None:
+                ctx.report(sum(side_done.values()) / side_total,
+                           f"Checking sidecar {name} ({have / size:.0%})", start=0.0,
+                           bytes_done=have, bytes_total=size, phase="check",
+                           file_progress={"name": name, "done": min(have, size), "total": size,
+                                          "state": "checking"})
+
+            def side_notice(f, text: str) -> None:
+                have = side_positions.get(f.name, 0)
+                side_file(f.name, have, f.size, "waiting" if text else "downloading")
+                ctx.report(None, text or f"Connection back: {f.name}", start=0.0)
 
             for i, f in enumerate(sides, start=1):
                 ctx.report(sum(side_done.values()) / side_total, f"Sidecar {i}/{len(sides)}: {f.name}", start=0.0)
+                existing = dest / f.name
+                initial = min(existing.stat().st_size, f.size) if existing.is_file() else 0
+                side_positions[f.name] = initial
+                side_file(f.name, initial, f.size, "starting")
                 how = client.fetch(d["identifier"], f, dest, cancel=ctx.cancel,
                                    progress=lambda name, have, size, i=i: side_progress(name, have, size, i),
-                                   notice=lambda text: ctx.report(None, text or "Connection back", start=0.0))
+                                   checking=side_check,
+                                   notice=lambda text, f=f: side_notice(f, text))
+                side_file(f.name, f.size, f.size, "verified")
                 # remembered at once, like every file of the item: after a restart a finished sidecar is not read
                 # again here, nor by the download below (owner 2026-12-17: only the file it stopped in is re-read)
                 if how in ("verified", "already-verified"):
@@ -265,7 +292,9 @@ class ArchiveDownload(Stage):
                 done[name] = have
                 got = sum(done.values())
                 ctx.report(got / total, f"{name} {have / GIB:.2f}/{size / GIB:.2f} GiB", start=start,
-                           bytes_done=got, bytes_total=total, phase="move")
+                           bytes_done=got, bytes_total=total, phase="move",
+                           file_progress={"name": name, "done": min(have, size), "total": size,
+                                          "state": "downloading"})
 
         def checking(name: str, have: int, size: int) -> None:
             with progress_lock:
@@ -273,7 +302,24 @@ class ArchiveDownload(Stage):
                 check_sizes[name] = size
                 got, check_total = sum(checked.values()), sum(check_sizes.values())
                 ctx.report(start, f"Checking {name} already on disk ({have / GIB:.2f}/{size / GIB:.2f} GiB read)",
-                           start=start, bytes_done=got, bytes_total=check_total, phase="check")
+                           start=start, bytes_done=got, bytes_total=check_total, phase="check",
+                           file_progress={"name": name, "done": min(have, size), "total": size,
+                                          "state": "checking"})
+
+        def file_state(name: str, have: int, size: int, state: str) -> None:
+            with progress_lock:
+                got = sum(done.values())
+                message = {
+                    "starting": f"Starting {name}",
+                    "waiting": f"Retrying {name}",
+                    "downloading": f"Connection back: {name}",
+                    "verified": f"Verified {name}",
+                    "failed": f"Stopped {name}",
+                }.get(state, f"{state.title()} {name}")
+                ctx.report(got / total, message, start=start, bytes_done=got, bytes_total=total,
+                           phase="wait" if state in ("starting", "waiting") else "move",
+                           file_progress={"name": name, "done": min(have, size), "total": size,
+                                          "state": state})
 
         def notice(text: str) -> None:
             # a lost connection (owner 2026-12-17): said in the step's message, the queue and the episode list,
@@ -287,7 +333,8 @@ class ArchiveDownload(Stage):
                                bytes_total=total, phase="move")
 
         manifest = client.download_item(sel, Path(d["dest"]), source_url=f"https://archive.org/details/{d['identifier']}",
-                                        progress=progress, checking=checking, cancel=ctx.cancel, notice=notice)
+                                        progress=progress, checking=checking, cancel=ctx.cancel, notice=notice,
+                                        file_state=file_state)
         out = StepOutput()
         out.data["selection"] = d["selection"]
         download = {"manifest": str(manifest), "verified_utc": utc_now_iso(), "files": len(sel.files),

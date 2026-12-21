@@ -166,6 +166,48 @@ def test_queue_tab_adds_runs_and_reports(env, monkeypatch):
     runner.shutdown(5)
 
 
+@pytest.mark.gui
+def test_queue_intake_row_expands_to_show_each_active_download_file(env, qtbot):
+    from fstk.ui.queue_panel import QueuePanel
+    from fstk.workflow.progress import ProgressTracker
+    from fstk.workflow.queue import RUNNING
+
+    _, tmp = env
+    store = QueueStore(tmp / "queue.json")
+    runner = make_runner(env, store)
+    item = store.add("DS9:S01E20", "intake")
+    item.status, item.step = RUNNING, "download: downloading"
+    store.save()
+    tracker = ProgressTracker({"job": "intake-test", "episode": item.episode,
+                               "steps": [{"id": "download", "stage": "archive-download", "after": []}]})
+    tracker.on_event({"kind": "step-start", "step": "download"})
+    for name, done in (("L1.tbc", 20), ("P1.tbc", 40)):
+        tracker.on_event({"kind": "progress", "step": "download",
+                          "file_progress": {"name": name, "done": done, "total": 100, "state": "starting"}})
+        tracker.on_event({"kind": "progress", "step": "download",
+                          "file_progress": {"name": name, "done": done + 1, "total": 100,
+                                            "state": "downloading"}})
+    runner.trackers[item.id] = tracker
+    panel = QueuePanel(runner, current_episode=lambda: item.episode, episodes=lambda: [item.episode])
+    qtbot.addWidget(panel)
+    panel.refresh()
+    try:
+        detail = panel.table.item(0, 5).text()
+        assert "L1.tbc — 21% · measuring speed" in detail
+        assert "P1.tbc — 41% · measuring speed" in detail
+        assert panel.table.rowHeight(0) > panel.table.verticalHeader().defaultSectionSize()
+        panel.table.selectRow(0)
+        assert panel._selected().id == item.id
+
+        tracker.on_event({"kind": "progress", "step": "download",
+                          "file_progress": {"name": "L1.tbc", "done": 100, "total": 100, "state": "verified"}})
+        panel.refresh()
+        detail = panel.table.item(0, 5).text()
+        assert "L1.tbc" not in detail and "P1.tbc" in detail
+    finally:
+        runner.shutdown(5)
+
+
 def test_sleep_command_per_os():
     from fstk.ui.services import Services
 

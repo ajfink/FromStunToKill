@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP266 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP267 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP264 (CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -5309,4 +5309,13 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
   - The app: a profile with no capture folder (such as the Minty one) now downloads, looks for local captures and offers the picker's folder under the default, with no setup re-run. A folder set in Settings, or an episode's own choice, still wins. The dialog's empty-field hint says what empty means.
 - Not done (proposed in the Minty analysis, owner did not ask): a Settings summary line for the capture folder and a pre-queue check. Note one episode's captures are large (hundreds of GiB); the default is on the home drive, so move it in Settings → Folders if that drive is small.
 - Tests: setup skip, unreachable path, non-interactive setup, profile with no folder; the old "download error says where to fix it" test is gone because that error can no longer occur. Ruff passed.
+
+
+## CP267 — per-file download progress in the Queue and Progress views (2026-12-21)
+
+- Committed the other agent's uncommitted work found on W: (no DEVLOG entry of its own), at the owner's request, after Claude's review. The archive download now reports each file's state (starting, downloading, checking MD5, retrying, verified, stopped); the Progress row and the Queue's "Now" cell list one line per active file with its percent and speed, or "stalled N s". Sidecars report the same way.
+- Display only: the bytes written, the MD5 checks and the resume rules are unchanged. A canceled download no longer starts a file that had not begun.
+- Validation: Ruff passed; full suite 1,373 passed, 3 skipped, 2 failed. Neither failure comes from this change (both fail on CP266 too):
+  - `test_quality_stage.py::test_lossless_segments_survive_an_interrupted_scan`: timing; passes alone.
+  - `test_archive_http.py::test_a_restart_mid_download_rechecks_only_the_file_it_stopped_in`: fails about 2 in 3 alone. Since `0d57155` downloads two files at once, a stop can leave two partial files, both re-read on restart; the test still expects one. **Open:** fix the test (or the expectation) — the behavior itself is safe (partial files are only re-read, never trusted).
 

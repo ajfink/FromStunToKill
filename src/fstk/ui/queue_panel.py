@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from fstk.core.errors import FstkError
+from fstk.workflow.progress import file_transfer_line
 from fstk.workflow.queue import ATTENTION, DONE, KINDS, QUEUED, RUNNING, STATUS_TEXT, status_text
 
 COLUMNS = ["#", "Episode", "Task", "Status", "Progress", "Now", "Added"]
@@ -271,6 +272,14 @@ class QueuePanel(QWidget):
                 now = f"{now} · download: {est}" if now else f"download: {est}"
             elif hold == "last-step":
                 now = f"{now} · last step before the app restarts into a newer version (to keep going: Don't restart, at the top)"
+            file_lines = []
+            if it.kind == "intake" and it.status == RUNNING:
+                tracker = self.runner.trackers.get(it.id)
+                if tracker is not None:
+                    file_lines = tracker.active_file_transfers()
+            if file_lines:
+                now = "\n".join([now, *(f"  • {file_transfer_line(f)}" for f in file_lines)] if now
+                                else [f"  • {file_transfer_line(f)}" for f in file_lines])
             cells = [str(r + 1), it.episode, KIND_SHORT.get(it.kind, it.kind),
                      "Waiting for restart" if hold == "held" else status_text(it),
                      None, now, _local(it.added_utc)]
@@ -298,6 +307,9 @@ class QueuePanel(QWidget):
             value = 1.0 if it.status == DONE else (it.progress if it.status == RUNNING else 0.0)
             bar.setValue(int(value * 1000))
             bar.setFormat(f"{value:.0%}" if it.status in (RUNNING, DONE) else "")
+            self.table.setRowHeight(r, max(self.table.verticalHeader().defaultSectionSize(),
+                                           self.table.verticalHeader().defaultSectionSize()
+                                           * (1 + len(file_lines))))
         if keep is not None and keep in items:
             self.table.selectRow(items.index(keep))
         running = sum(1 for i in items if i.status == RUNNING and not i.waiting_turn)

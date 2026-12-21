@@ -138,7 +138,7 @@ class EpisodePicker(QDialog):
         self.local_btn.clicked.connect(self.from_local)
         close.clicked.connect(self.reject)
 
-        default_dl = str(self.services.profile.sources.get("downloads_root") or "")
+        default_dl = str(self.services.profile.effective_downloads_root())
         self.dl_base = ""                                     # this episode's own choice ("" = the app's folder)
         self.dl_label = QLabel()
         self.dl_label.setWordWrap(True)
@@ -632,7 +632,7 @@ class EpisodePicker(QDialog):
     def from_local(self) -> None:
         from fstk.ui.localfolder import LocalFolderDialog
 
-        start = str(self.services.profile.sources.get("downloads_root") or "")
+        start = str(self.services.profile.effective_downloads_root())
         dlg = LocalFolderDialog(start, self)
         if dlg.exec() and dlg.chosen:
             self.create_local(dlg.chosen)

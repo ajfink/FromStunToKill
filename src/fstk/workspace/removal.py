@@ -336,7 +336,7 @@ def remove_episode(profile, episode: EpisodeId, scope, manifest=None, *, actor: 
             allowed.append((item, item.path))
             continue
         else:
-            roots = [Path(profile.sources["downloads_root"])] if profile.sources.get("downloads_root") else []
+            roots = [profile.effective_downloads_root()]
             base = next((r for r in [*roots, *plan.download_parents] if _inside(item.path, r)), roots[0] if roots else item.path)
         if not _inside(item.path, base):
             raise FstkError(f"refusing to delete {item.path}: it is not inside {base}")

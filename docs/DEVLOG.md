@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP265 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP266 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP264 (CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -5299,4 +5299,14 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **No quality effect on passing episodes:** the measurement, thresholds for auto-acceptance and the built tracks are unchanged. The later retime check and the delivery A/V check still follow.
 - Tests: borderline fit waits, commits nothing, and is applied on the next run once approved; a fit past the outer limits still blocks; limit split unit test. Ruff passed. `docs/stage-reference.md` regenerated (it also picks up earlier drift).
 - **To do on S01E15 (owner):** update the machine, then "Restart from here" on Sync LaserDisc stereo; it should now stop at the Reviews tab instead of blocking.
+
+
+## CP266 — skipped capture and DVD folders now use the app's default folders (2026-12-21)
+
+- **Found:** first Linux run (Minty debug bundle, DS9:S03E16 intake): the `download` step failed within a second with "sources.downloads_root is not set". Setup asked for the capture folder with "(Enter to skip)" and Enter left it unset (`"sources": {}`), while the data and working folders do default under `~/FromStunToKill`. Nothing said the capture folder was needed until the first step failed.
+- **Change:** the capture folder defaults to `<app home>/captures` and the DVD folder to `<app home>/dvd` (app home is `~/FromStunToKill`, or `FSTK_HOME`).
+  - Setup: the prompts now read "(Enter = <that folder>)"; Enter, or a typed folder that is not reachable, uses the default and creates it. A non-interactive setup gets the defaults too. A profile that still has no capture folder is given the default the next time setup runs.
+  - The app: a profile with no capture folder (such as the Minty one) now downloads, looks for local captures and offers the picker's folder under the default, with no setup re-run. A folder set in Settings, or an episode's own choice, still wins. The dialog's empty-field hint says what empty means.
+- Not done (proposed in the Minty analysis, owner did not ask): a Settings summary line for the capture folder and a pre-queue check. Note one episode's captures are large (hundreds of GiB); the default is on the home drive, so move it in Settings → Folders if that drive is small.
+- Tests: setup skip, unreachable path, non-interactive setup, profile with no folder; the old "download error says where to fix it" test is gone because that error can no longer occur. Ruff passed.
 

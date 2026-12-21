@@ -25,6 +25,8 @@ from fstk.config.profile import (
     Profile,
     backup_path,
     current_os,
+    default_downloads_root,
+    default_dvd_root,
     default_profile_path,
     restore_backup,
 )
@@ -135,8 +137,11 @@ def run_setup(console: Console, *, profile_path: str | os.PathLike | None = None
     _ensure_vspipe(console, profile, venv_bin, run, system, result, check_only=check_only)
     if result.created and not check_only:
         _sources(console, profile, result, system=system)
-    elif not check_only and console.interactive and not profile.sources.get("downloads_root"):
-        _sources(console, profile, result, system=system, only_unset=True)
+        _default_sources(profile, result)
+    elif not check_only and not profile.sources.get("downloads_root"):
+        if console.interactive:
+            _sources(console, profile, result, system=system, only_unset=True)
+        _default_sources(profile, result)
     if (result.changes or result.created) and not check_only:
         for root in (profile.data_root, profile.media_root):
             try:
@@ -487,19 +492,17 @@ def _sources(console: Console, profile: Profile, result: SetupResult, *, system:
     mounted = _mounted_volumes(system)
     if mounted:
         console.say("  Mounted here: " + ", ".join(mounted))
-    for key, question in (("downloads_root", "Folder holding your LaserDisc capture folders"),
-                          ("dvd_root", "Folder holding your DVD rips")):
+    for key, question, fallback in (("downloads_root", "Folder holding your LaserDisc capture folders",
+                                     default_downloads_root()),
+                                    ("dvd_root", "Folder holding your DVD rips", default_dvd_root())):
         if only_unset and profile.sources.get(key):
             continue
-        typed = console.ask(f"  {question} (Enter to skip):")
-        if not typed:
-            continue
-        p = Path(_clean_path(typed))
-        if p.is_dir():
-            profile.sources[key] = str(p)
-            result.changes.append(f"sources.{key} = {p}")
-        else:
-            console.say(f"  {p} is not reachable from here; skipped (set it later in Settings).")
+        typed = console.ask(f"  {question} (Enter = {fallback}):")
+        p = Path(_clean_path(typed)) if typed else None
+        if p is not None and not p.is_dir():
+            console.say(f"  {p} is not reachable from here; using {fallback} instead (change it in Settings → Folders).")
+            p = None
+        _set_source(profile, result, key, p or fallback)
     if only_unset:
         return
     typed = console.ask("  Shared workspace folder, to hand episodes between your machines "
@@ -511,6 +514,23 @@ def _sources(console: Console, profile: Profile, result: SetupResult, *, system:
             result.changes.append(f"shared_root = {p}")
         else:
             console.say(f"  {p} is not reachable from here; skipped.")
+
+
+def _set_source(profile: Profile, result: SetupResult, key: str, folder: Path) -> None:
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        result.problems.append(f"could not create {folder}: {exc}")
+        return
+    profile.sources[key] = str(folder)
+    result.changes.append(f"sources.{key} = {folder}")
+
+
+def _default_sources(profile: Profile, result: SetupResult) -> None:
+    """No questions to ask (not interactive): the capture and DVD folders still get the app's own defaults."""
+    for key, folder in (("downloads_root", default_downloads_root()), ("dvd_root", default_dvd_root())):
+        if not profile.sources.get(key):
+            _set_source(profile, result, key, folder)
 
 
 def check_environment() -> list[str]:

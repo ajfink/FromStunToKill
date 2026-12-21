@@ -287,8 +287,6 @@ def local_status(entry: CatalogEntry, profile) -> LocalStatus:
             return LocalStatus("removed", "removed from the list; its project is kept and adding the episode "
                                           "brings it back")
         return LocalStatus("workspace", f"episode workspace exists ({manifest.parent})")
-    if not profile.sources.get("downloads_root"):
-        return LocalStatus("remote", "sources.downloads_root is not configured")
     folder = profile.downloads_dir(ep)
     expected = [f for f in entry.selected_files if f["name"].casefold().endswith((".tbc", ".tbc.json"))]
     if not folder.is_dir():

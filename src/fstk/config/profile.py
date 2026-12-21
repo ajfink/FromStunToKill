@@ -106,6 +106,16 @@ def default_media_root() -> Path:
     return default_app_home() / "work"
 
 
+def default_downloads_root() -> Path:
+    """Where LaserDisc captures go when no capture folder was chosen (setup's Enter, or an older profile with none)."""
+    return default_app_home() / "captures"
+
+
+def default_dvd_root() -> Path:
+    """Where DVD rips are looked for when no DVD folder was chosen."""
+    return default_app_home() / "dvd"
+
+
 def episodes_under(root: Path) -> list[Path]:
     """Episode folders already holding work under a data or media root (used before moving a root)."""
     if not root.is_dir():
@@ -455,19 +465,22 @@ class Profile:
             return self.episode_media_dir(episode) / MEDIA_ROOTS[name]
         if name in SOURCE_ROOTS:
             value = self.sources.get(name)
+            if not value and name == "downloads_root":
+                return default_downloads_root()
             if not value:
                 raise ConfigError(f"sources.{name} is not set in the machine profile")
             return Path(value)
         raise ConfigError(f"unknown root {name!r}")
 
+    def effective_downloads_root(self) -> Path:
+        """The capture folder in use: the one set in Settings, else the app's own ``captures`` folder."""
+        value = self.sources.get("downloads_root")
+        return Path(value) if value else default_downloads_root()
+
     def downloads_dir(self, episode: EpisodeId, base: str | Path | None = None) -> Path:
         """The folder this machine downloads the episode's captures to: under ``base`` (this episode's own choice)
         or else under the profile's ``downloads_root``."""
-        base = base or self.sources.get("downloads_root")
-        if not base:
-            raise ConfigError("sources.downloads_root is not set in the machine profile: set it in Settings → Folders "
-                              "to the folder that holds the LaserDisc capture folders (one folder per disc side, with its .tbc files), "
-                              "or run `FromStunToKill setup`")
+        base = base or self.effective_downloads_root()
         name = self.downloads_template.format(series=episode.series, episode=episode.code,
                                               code=episode.code)
         return Path(base) / name

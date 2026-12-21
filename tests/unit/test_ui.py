@@ -1413,7 +1413,8 @@ def test_details_lists_where_the_episodes_files_are(services, qtbot, tmp_path):
     dvd = tmp_path / "DS9 S01E20.mkv"
     dvd.write_bytes(b"x")
     record_dvd(ws.store, "op", dvd)
-    assert services.location_rows(ep)[1].value.startswith("not set: no downloads folder")
+    unset = services.location_rows(ep)[1]                 # no folder chosen: the app's own captures folder
+    assert "captures" in unset.value and "S01E20" in unset.value
     services.profile.sources["downloads_root"] = str(tmp_path / "dl")
     rows = {r.key: r for r in services.location_rows(ep)}
     assert rows["paths.dvd"].value == str(dvd) and rows["paths.dvd"].set

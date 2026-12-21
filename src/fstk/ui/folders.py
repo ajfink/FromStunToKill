@@ -22,6 +22,8 @@ from fstk.config.profile import (
     change_shared_root,
     change_sources,
     default_data_root,
+    default_downloads_root,
+    default_dvd_root,
     default_media_root,
 )
 from fstk.core.errors import FstkError
@@ -47,9 +49,9 @@ class FoldersDialog(QDialog):
                              placeholder="inside the working folder")
         sources = profile.sources or {}
         self.downloads = self._row(form, "LaserDisc captures (read only)", sources.get("downloads_root", ""), None,
-                                   placeholder="folder that holds your capture folders (each with its .tbc files)")
+                                   placeholder=f"empty = {default_downloads_root()}")
         self.dvd = self._row(form, "DVD rips (read only)", sources.get("dvd_root", ""), None,
-                             placeholder="folder with the DVD video files (optional)")
+                             placeholder=f"empty = {default_dvd_root()}")
         self.shared = self._row(form, "Shared workspace (optional)", str(profile.shared_root or ""), None,
                                 placeholder="a folder both computers can reach, for Hand off…")
         lay.addLayout(form)

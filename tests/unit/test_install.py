@@ -492,14 +492,18 @@ def test_setup_leaves_a_working_vspipe_alone_and_check_only_never_configures(tmp
     assert any("not configured" in p for p in res.problems)
 
 
-def test_an_existing_profile_is_asked_for_a_missing_downloads_folder(tmp_path):
+def test_an_existing_profile_is_asked_for_a_missing_downloads_folder(tmp_path, monkeypatch):
     """The Mac's profile had no sources.downloads_root, so the first intake failed at the download step."""
+    monkeypatch.setenv("FSTK_HOME", str(tmp_path / "home"))
     env, _ = _fake_machine(tmp_path)
     path = tmp_path / "p" / "machine.json"
     kw = {"system": "linux", "env": env, "home": tmp_path, "run_text": lambda c: " libx265", "install": False,
           "doctor": _doctor_ok, "venv_bin": tmp_path / "x"}
+    # a profile an older setup left without the folder (a skipped question used to leave it unset)
     wiz.run_setup(wiz.Console(interactive=False, out=lambda t: None), profile_path=path, **kw)
-    assert not Profile.load(path).sources.get("downloads_root")
+    prof = Profile.load(path)
+    prof.sources.pop("downloads_root", None)
+    prof.save(path)
     captures = tmp_path / "captures"
     captures.mkdir()
     asked: list[str] = []
@@ -516,13 +520,67 @@ def test_an_existing_profile_is_asked_for_a_missing_downloads_folder(tmp_path):
     assert not [q for q in asked if "capture folders" in q]       # once set, it is not asked again
 
 
-def test_the_download_error_says_where_to_fix_it(tmp_path):
-    from fstk.config.profile import ConfigError, EpisodeId
+def test_skipping_the_capture_and_dvd_questions_uses_the_default_folders(tmp_path, monkeypatch):
+    """Minty 2026-12-21: Enter at the capture question left it unset and the first intake failed at the download."""
+    home = tmp_path / "home"
+    monkeypatch.setenv("FSTK_HOME", str(home))
+    env, _ = _fake_machine(tmp_path)
+    path = tmp_path / "p" / "machine.json"
+    kw = {"system": "linux", "env": env, "home": tmp_path, "run_text": lambda c: " libx265", "install": False,
+          "doctor": _doctor_ok, "venv_bin": tmp_path / "x"}
+    asked: list[str] = []
 
+    def ask(question):
+        asked.append(question)
+        return ""                                                   # Enter at every question
+
+    wiz.run_setup(wiz.Console(ask_fn=ask, out=lambda t: None), profile_path=path, **kw)
+    sources = Profile.load(path).sources
+    assert sources["downloads_root"] == str(home / "captures") and sources["dvd_root"] == str(home / "dvd")
+    assert (home / "captures").is_dir() and (home / "dvd").is_dir()
+    assert any(f"Enter = {home / 'captures'}" in q for q in asked)    # the prompt says what Enter does
+
+
+def test_a_typed_folder_that_is_not_there_falls_back_to_the_default(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    monkeypatch.setenv("FSTK_HOME", str(home))
+    env, _ = _fake_machine(tmp_path)
+    path = tmp_path / "p" / "machine.json"
+    kw = {"system": "linux", "env": env, "home": tmp_path, "run_text": lambda c: " libx265", "install": False,
+          "doctor": _doctor_ok, "venv_bin": tmp_path / "x"}
+    said: list[str] = []
+    wiz.run_setup(wiz.Console(ask_fn=lambda q: str(tmp_path / "nope") if "capture folders" in q else "",
+                              out=said.append), profile_path=path, **kw)
+    assert Profile.load(path).sources["downloads_root"] == str(home / "captures")
+    assert any("not reachable" in t and "instead" in t for t in said)
+
+
+def test_a_non_interactive_setup_still_gets_the_default_folders(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    monkeypatch.setenv("FSTK_HOME", str(home))
+    env, _ = _fake_machine(tmp_path)
+    path = tmp_path / "p" / "machine.json"
+    kw = {"system": "linux", "env": env, "home": tmp_path, "run_text": lambda c: " libx265", "install": False,
+          "doctor": _doctor_ok, "venv_bin": tmp_path / "x"}
+    wiz.run_setup(wiz.Console(interactive=False, out=lambda t: None), profile_path=path, **kw)
+    assert Profile.load(path).sources["downloads_root"] == str(home / "captures")
+
+
+def test_a_profile_without_a_capture_folder_downloads_to_the_default(tmp_path, monkeypatch):
+    """The Minty profile was saved with ``"sources": {}``: the download step must not fail on it."""
+    from fstk.config.profile import EpisodeId
+
+    home = tmp_path / "home"
+    monkeypatch.setenv("FSTK_HOME", str(home))
     prof = Profile.from_dict({"schema": "fstk-machine-profile-v1", "machine": "m", "os": "linux",
-                              "data_root": str(tmp_path / "d"), "media_root": str(tmp_path / "m")})
-    with pytest.raises(ConfigError, match="Settings → Folders"):
-        prof.downloads_dir(EpisodeId.parse("DS9:S02E02"))
+                              "data_root": str(tmp_path / "d"), "media_root": str(tmp_path / "m"), "sources": {}})
+    ep = EpisodeId.parse("DS9:S02E02")
+    assert prof.effective_downloads_root() == home / "captures"
+    assert prof.root("downloads_root", ep) == home / "captures"
+    assert prof.downloads_dir(ep).parent == home / "captures"
+    assert prof.downloads_dir(ep, tmp_path / "mine").parent == tmp_path / "mine"      # an episode's own choice wins
+    prof.sources["downloads_root"] = str(tmp_path / "set")
+    assert prof.downloads_dir(ep).parent == tmp_path / "set"                          # Settings wins over the default
 
 
 def test_doctor_fails_a_vspipe_that_prints_an_error_and_exits_non_zero(tmp_path, monkeypatch):

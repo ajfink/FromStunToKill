@@ -379,3 +379,47 @@ def test_a_new_byte_counter_does_not_count_its_starting_point_as_speed():
         tr.on_event({"kind": "progress", "step": "d", "fraction": 0.6, "bytes_done": 300 * gib + i * 70_000_000,
                      "bytes_total": 459 * gib, "phase": "move"})
     assert tr.steps["d"].rate.rate() == pytest.approx(7e6, rel=0.05)
+
+
+def test_summary_speed_and_time_left_agree_with_the_files_rows():
+    """Minty 2026-12-21 (S03E16): the summary said 6.2 MB/s and 2 h 42 min while its only file said 2.6 MB/s and
+    6 h 57 min. The other file had downloaded while this one re-read its partial data, and the step's estimator
+    flipped to "check" between every two reports, so download seconds went uncounted."""
+    from fstk.workflow.progress import file_row
+
+    t = [0.0]
+    gib = 1024 ** 3
+    tr = ProgressTracker({"job": "x", "episode": "DS9:S03E16",
+                          "steps": [{"id": "d", "stage": "archive-download", "after": []}]}, clock=lambda: t[0])
+    tr.on_event({"kind": "step-start", "step": "d"})
+    total, small, big, part = int(75.8 * gib), int(2.48 * gib), int(73.32 * gib), int(8 * gib)
+    a, checked = 0, 0
+
+    def ev(**kw):
+        tr.on_event({"kind": "progress", "step": "d", "fraction": 0.1, **kw})
+
+    ev(bytes_done=part, bytes_total=total, phase="wait", file_progress={"name": "P1.tbc", "done": part, "total": big,
+                                                                        "state": "starting"})
+    ev(bytes_done=part, bytes_total=total, phase="wait", file_progress={"name": "L1.tbc", "done": 0, "total": small,
+                                                                        "state": "starting"})
+    while a < small:                         # L1 downloads at 3 MB/s while P1 re-reads its 8 GiB, reports interleaved
+        t[0] += 0.25
+        checked = min(part, checked + int(3e6))
+        ev(bytes_done=checked, bytes_total=part, phase="check",
+           file_progress={"name": "P1.tbc", "done": checked, "total": big, "state": "checking"})
+        t[0] += 0.75
+        a = min(small, a + int(3e6))
+        ev(bytes_done=part + a, bytes_total=total, phase="move",
+           file_progress={"name": "L1.tbc", "done": a, "total": small, "state": "downloading"})
+    ev(bytes_done=part + small, bytes_total=total, phase="move",
+       file_progress={"name": "L1.tbc", "done": small, "total": small, "state": "verified"})
+    p = part
+    for _ in range(1500):                    # only P1 now, at 2.6 MB/s
+        t[0] += 1
+        p += int(2.6e6)
+        ev(bytes_done=p + small, bytes_total=total, phase="move",
+           file_progress={"name": "P1.tbc", "done": p, "total": big, "state": "downloading"})
+    (only,) = tr.file_transfers("d")
+    row = file_row(only)
+    assert "2.6 MB/s" in row.detail and tr.transfer_line("d").endswith("2.6 MB/s")
+    assert tr.step_eta("d") == pytest.approx(row.left_s, rel=0.01)       # one file left: the same time left

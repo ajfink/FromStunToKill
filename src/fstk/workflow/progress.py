@@ -547,7 +547,10 @@ class ProgressTracker:
             if step.check_rate is None:
                 step.check_rate = RateEstimator(self.clock)
             step.check_rate.update(done, total, MOVE)             # its own reading speed
-            if step.rate is not None:
+            # while another file is still downloading, its time keeps counting as download time (owner
+            # 2026-12-21: one file re-reading its partial data while another downloaded flipped the step to "check"
+            # between every two reports, the download's seconds went uncounted and the speed read 6.2 MB/s for 2.6)
+            if step.rate is not None and not self._files_moving(step):
                 step.rate.update(step.rate.done or 0, None, CHECK)
             return
         if step.rate is None:
@@ -557,6 +560,22 @@ class ProgressTracker:
         step.rate.update(done, total, phase)
         step.check_rate = None
 
+    def _files_moving(self, step: StepProgress) -> bool:
+        with self._files_lock:
+            return any(f.state in ("downloading", "starting", "waiting") for f in step.files.values())
+
+    def files_speed(self, sid: str) -> tuple[float | None, bool]:
+        """(the step's speed as the sum of its downloading files' own speeds, every downloading file stalled) when it
+        has files downloading; (None, False) otherwise. One source for the summary row and the files' rows, so the
+        summary can never disagree with them (owner 2026-12-21)."""
+        files = [f for f in self.file_transfers(sid) if f.state == "downloading"]
+        if not files:
+            return None, False
+        if all(f.stalled_for is not None for f in files):
+            return None, True
+        rates = [f.rate for f in files if f.stalled_for is None and f.rate]
+        return (sum(rates) if rates else None), False
+
     def transfer_line(self, sid: str) -> str:
         """'152.3 of 410.0 GiB · 46 MB/s' (or 'stalled 45 s'; reading files already here: their time left) for a
         running step that moves bytes; '' otherwise. The time left itself goes in the time column."""
@@ -565,6 +584,13 @@ class ProgressTracker:
         step = self.steps[sid]
         if step.status != RUNNING:
             return ""
+        if step.files:
+            from fstk.core.rate import sizes, speed
+
+            rate, stalled = self.files_speed(sid)
+            if rate is not None or stalled:
+                done = sizes(step.rate.done, step.rate.total) if step.rate is not None else ""
+                return " · ".join(p for p in (done, "stalled" if stalled else speed(rate)) if p)
         if step.check_rate is not None:
             left = step.check_rate.shown_remaining()
             return "checking files already here" + (f": {about(left)}" if left is not None else "")
@@ -574,6 +600,12 @@ class ProgressTracker:
     def _eta_step(self, step: StepProgress, now: float) -> float | None:
         if step.status != RUNNING:
             return None
+        if step.files and step.rate is not None and step.rate.total is not None and step.rate.done is not None:
+            rate, stalled = self.files_speed(step.id)
+            if stalled:
+                return None
+            if rate:                                          # the files' own speeds: agrees with their rows
+                return max(0, step.rate.total - step.rate.done) / rate
         if step.rate is not None and step.check_rate is None:
             return step.rate.shown_remaining()                # bytes and their rate: no fraction rule needed
         if step.fraction is None:

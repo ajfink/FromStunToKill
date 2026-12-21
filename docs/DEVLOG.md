@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP269 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP270 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP267 (CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -5340,4 +5340,11 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **A step already waiting** (S01E15): `Stage.review_waived` (new hook, default None) lets the engine settle an `awaiting-review` step a newer rule no longer asks about; the app treats it as settled too (Reviews tab, banner "… no longer needs a review … Continue"). Checked against S01E15's real report: "at worst 17 ms off anywhere in the episode (under one frame), start +0.62 frames from the capture geometry".
 - Tests: accepted on worst case; held when over a frame (then approved); a waiting step carries on with no decision; S01E15's numbers. Ruff passed.
 - Owner next: update the Legion; on S01E15 press Continue on the banner (or Make the finished file). The A/V check on the finished file is the place to correct any offset.
+
+
+## CP270 — a download's summary speed and time left agree with its files' rows (2026-12-21)
+
+- **Found (Minty, S03E16 screenshot):** the summary said "14.6 of 75.8 GiB · 6.2 MB/s", about 2 h 42 min left; its only file below said 2.6 MB/s, about 6 h 57 min. With two files at once, one re-read its partial data (the MD5 check) while the other downloaded. Every check report switched the step's estimator to "check" and every download report back to "move", and the estimator counts the time after a "check" report as not moving. So most download seconds went uncounted while all the bytes counted; the inflated speed then stayed in its whole-run average long after (reproduced: the longer the overlap, the higher the error).
+- **Fix** (`workflow/progress.py`): (1) the summary's speed is now the sum of its downloading files' own speeds, and its time left is the item's remaining bytes divided by that sum (one source for both rows; one file left → the same speed and time). "stalled" only when every downloading file is. (2) A check report no longer switches the step's estimator while another file is still downloading. Steps without file rows (transfers, hand-offs) are unchanged.
+- Test replays the screenshot's case through the real events; it fails on CP269 and passes now. Ruff passed.
 

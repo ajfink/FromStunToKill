@@ -54,7 +54,10 @@ def _shared_checks(profile, add) -> None:
 
     from fstk.core.fsio import read_json
     from fstk.workspace.device import identity_path
+    from fstk.workspace.volumes import desktop_mount_advice
 
+    for a in desktop_mount_advice(profile):
+        add("mount", "WARN", a.text)
     if not profile.shared_root:
         add("shared", "PASS", "off (no shared_root): this machine works alone")
         return

@@ -592,10 +592,10 @@ class SettingsDialog(QDialog):
 
     def _show_advice(self) -> None:
         """Where the folders sit against the room those drives have (before work starts, not after it fails)."""
-        from fstk.workspace.volumes import advise, list_volumes
+        from fstk.workspace.volumes import advise, desktop_mount_advice, list_volumes
 
         volumes = list_volumes()
-        advice = advise(self.services.profile, volumes)
+        advice = advise(self.services.profile, volumes) + desktop_mount_advice(self.services.profile)
         colour = {"block": "#c62828", "warn": "#ef6c00", "info": "#1565c0", "ok": "#2e7d32"}
         self.advice_label.setText("<br>".join(f"<span style='color:{colour[a.level]}'>●</span> {a.text}" for a in advice))
         work = next((a for a in advice if a.what == "Working folder"), None)

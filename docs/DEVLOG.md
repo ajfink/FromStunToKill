@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP274 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP275 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP267 (CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -5399,4 +5399,14 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - Thread safety: the search is a plain daemon thread (it never holds up quitting); its news is signals carrying the search's number, connected queued to the window's own methods, so a closed window or a replaced search gets nothing (a first version calling lambdas could run window code from the search thread; one parallel test run crashed a worker in a GUI test).
 - Found, not fixed (pre-existing, also on CP273): running `test_dvd_choice`, `test_ui_cleanup` and `test_diagnostics` together ends with "QThread: Destroyed while thread '' is still running" (CP273: the process hangs at exit; now it aborts at exit after all tests pass). Some window thread other than the bundle and DVD search is still running when the test process ends. Open item O29.
 - **Owner (Minty):** after the update, Choose DVD should open at once. Searching the whole Time Capsule can still take a while: point the DVD folder (Settings → Folders, or the window's Remember folder) at the folder that holds the rips, not the share's top.
+
+
+## CP275 — the drive check sees network drives; file-manager shares are warned about (2026-12-21)
+
+- **From:** a review of Minty's CP272 debug bundle, handed over by the owner. Each point was checked against the code.
+- **Drive check read the wrong disk (confirmed):** it said the captures folder was "on / with 130 GiB free"; `/mnt/DriveE` has 1,356 GiB. `psutil.disk_partitions(all=False)` leaves out network file systems on Linux and macOS, so `volume_of` fell back to `/`. `workspace/volumes.list_volumes` now adds network mounts from `all=True`. They are measured on daemon threads, 2 s for all of them together (the check runs on the window's thread; a dead share must not freeze it, cf. CP274). One that does not answer stays listed as "not answering", and a folder on it is "could not measure", never the drive below it. The space gate was never affected: it measures the folder itself.
+- **File-manager (GVfs) shares:** Minty's shared folder was `/run/user/1000/gvfs/…`; it worked at 09:02 and was unreachable by 09:34. `desktop_mount_advice` warns for any of the profile's folders on such a path: in the log at start, in Settings > Folders, and in `check` (which setup prints at its end).
+- **No change needed:** the profile's `vspipe` points at the environment of the old home-folder copy, but `Profile.tool` already uses the running environment's own `vspipe`, and the log shows it did.
+- **Open, for the owner:** nothing keeps a computer awake during a run, on any system (confirmed: no such code). O31.
+- Tests: `tests/unit/test_volumes.py`. Ruff passed.
 

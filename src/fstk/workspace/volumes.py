@@ -18,7 +18,10 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import sys
+import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,6 +29,11 @@ GIB = 1024 ** 3
 DOWNLOADS_NEED_GIB = 460.0        # one episode's captures (largest measured: 456 GB, S01E03)
 WORK_NEED_GIB = 80.0              # stack master + EFM audio + encodes + scratch for one episode
 DATA_NEED_GIB = 5.0               # manifests, plans, reports, logs
+NETWORK_FSTYPES = frozenset({"nfs", "nfs4", "cifs", "smb3", "smbfs", "sshfs", "fuse.sshfs", "fuse.rclone", "afpfs",
+                             "webdav", "davfs", "fuse.davfs2", "9p", "drvfs"})
+#: how long all the network drives together may take to say how much room they have: a share that stopped answering
+#: never returns, and the app asks on the window's thread
+NETWORK_WAIT_S = 2.0
 
 
 @dataclass(frozen=True)
@@ -36,6 +44,7 @@ class Volume:
     kind: str = "local"           # local | removable | network | other
     readonly: bool = False
     fstype: str = ""
+    measured: bool = True         # False: mounted, but it did not answer in time (sizes are 0)
 
     @property
     def free_gib(self) -> float:
@@ -51,6 +60,8 @@ class Volume:
 
     def label(self) -> str:
         kind = "" if self.kind == "local" else f", {self.kind}"
+        if not self.measured:
+            return f"{self.mount} (not answering{kind})"
         return f"{self.mount} ({self.free_gib:,.0f} GiB free of {self.total_gib:,.0f}{kind})"
 
 
@@ -64,15 +75,49 @@ def _windows_kind(mount: str) -> str:
     return {2: "removable", 4: "network", 3: "local", 5: "other", 6: "other"}.get(t, "local")
 
 
+def _partitions(psutil) -> list:
+    """The mounted drives, network ones included. ``all=False`` means physical devices only, which on Linux and
+    macOS leaves out every network mount (Minty 2026-12-21: the captures drive /mnt/DriveE, with 1,356 GiB free, was
+    missing from the list, so the drive check judged it by the system drive's 130 GiB)."""
+    parts = list(psutil.disk_partitions(all=False))
+    if platform.system() != "Windows":
+        have = {p.mountpoint for p in parts}
+        parts += [p for p in psutil.disk_partitions(all=True)
+                  if p.mountpoint not in have and (p.fstype or "").lower() in NETWORK_FSTYPES]
+    return parts
+
+
+def _measure_network(mounts: list[str], usage, wait_s: float) -> dict[str, tuple[int, int] | None]:
+    """mount → (total, free), or None when it failed. A mount that has not answered after ``wait_s`` is left out
+    of the result; its thread is a daemon, so it never holds up the app."""
+    got: dict[str, tuple[int, int] | None] = {}
+
+    def ask(mount: str) -> None:
+        try:
+            use = usage(mount)
+            got[mount] = (use.total, use.free)
+        except OSError:
+            got[mount] = None
+
+    threads = [threading.Thread(target=ask, args=(m,), name="drive-size", daemon=True) for m in mounts]
+    for t in threads:
+        t.start()
+    until = time.monotonic() + wait_s
+    for t in threads:
+        t.join(max(0.0, until - time.monotonic()))
+    return dict(got)
+
+
 def list_volumes() -> list[Volume]:
-    """Every mounted volume that can be measured. Pseudo file systems (proc, tmpfs, loop) are left out."""
+    """Every mounted volume, network ones included. Pseudo file systems (proc, tmpfs, loop) are left out."""
     try:
         import psutil
     except ImportError:  # pragma: no cover
         return []
     out: list[Volume] = []
     seen: set[str] = set()
-    for part in psutil.disk_partitions(all=False):
+    network: list[tuple[str, bool, str]] = []
+    for part in _partitions(psutil):
         if part.mountpoint in seen:
             continue
         seen.add(part.mountpoint)
@@ -82,8 +127,9 @@ def list_volumes() -> list[Volume]:
             kind = _windows_kind(part.mountpoint)
             if "cdrom" in opts:
                 kind = "other"
-        elif fstype in ("nfs", "nfs4", "cifs", "smbfs", "sshfs", "fuse.sshfs", "afpfs", "9p", "drvfs"):
-            kind = "network"
+        elif fstype in NETWORK_FSTYPES:
+            network.append((part.mountpoint, "ro" in opts, fstype))
+            continue
         elif fstype in ("squashfs", "overlay", "tmpfs", "devtmpfs", "ramfs", "iso9660", "udf"):
             continue
         else:
@@ -95,7 +141,36 @@ def list_volumes() -> list[Volume]:
         if use.total <= 0:
             continue
         out.append(Volume(part.mountpoint, use.total, use.free, kind, "ro" in opts, fstype))
+    sizes = _measure_network([m for m, _ro, _fs in network], psutil.disk_usage, NETWORK_WAIT_S)
+    for mount, ro, fstype in network:
+        size = sizes.get(mount)
+        if size and size[0] > 0:
+            out.append(Volume(mount, size[0], size[1], "network", ro, fstype))
+        else:                                    # still listed: its folders are not on the drive below it
+            out.append(Volume(mount, 0, 0, "network", ro, fstype, measured=False))
     return out
+
+
+_DESKTOP_MOUNT = re.compile(r"^(/run/user/\d+/gvfs|/(home/[^/]+|root)/\.gvfs)(/|$)")
+
+
+def desktop_mount(path: str | os.PathLike | None) -> bool:
+    """Is this a share opened in the Linux file manager (GVfs)? Those live only as long as the desktop session's
+    connection (Minty 2026-12-21: the shared folder dropped out within half an hour) and are not real mounts."""
+    return bool(path) and _DESKTOP_MOUNT.match(str(path)) is not None
+
+
+def desktop_mount_advice(profile) -> list[Advice]:
+    """A warning for each of the profile's folders that is a file-manager share instead of a real mount."""
+    sources = getattr(profile, "sources", None) or {}
+    folders = (("Data folder", profile.data_root), ("Working folder", profile.media_root),
+               ("Downloads folder", sources.get("downloads_root")), ("DVD folder", sources.get("dvd_root")),
+               ("Shared workspace", getattr(profile, "shared_root", None)))
+    return [Advice("warn", what, str(path),
+                   f"{what} is a share opened in the file manager ({path}). Those connections drop on their own and "
+                   "the app then loses the folder. Mount the share instead (for example under /mnt, in /etc/fstab) "
+                   "and choose that folder in Settings → Folders.")
+            for what, path in folders if desktop_mount(path)]
 
 
 def _norm(path: str) -> tuple[str, bool]:
@@ -161,10 +236,10 @@ def advise(profile, volumes: list[Volume] | None = None) -> list[Advice]:
         checks.append(("Downloads folder", Path(dl), DOWNLOADS_NEED_GIB, "downloads"))
     out: list[Advice] = []
     for what, path, need, leaf in checks:
-        if path is None:
+        if path is None or desktop_mount(path):           # (a file-manager share: ``desktop_mount_advice``)
             continue
         vol = volume_of(path, volumes)
-        if vol is None:
+        if vol is None or not vol.measured:
             out.append(Advice("info", what, str(path), f"{what}: could not measure the drive holding {path}."))
             continue
         better = suggest_folder(volumes, need, reserve, leaf=leaf, avoid=vol.mount)

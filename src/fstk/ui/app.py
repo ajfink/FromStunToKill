@@ -3387,10 +3387,11 @@ class MainWindow(QMainWindow):
 
     def _check_volumes(self) -> None:
         """Say so up front when a folder sits on a drive that cannot hold the work (first run on a small system drive)."""
-        from fstk.workspace.volumes import advise
+        from fstk.workspace.volumes import advise, desktop_mount_advice
 
         try:
             advice = [a for a in advise(self.services.profile) if a.level in ("warn", "block")]
+            advice += desktop_mount_advice(self.services.profile)
         except Exception:
             LOG.exception("drive check failed")
             return

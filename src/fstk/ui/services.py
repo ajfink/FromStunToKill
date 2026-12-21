@@ -797,6 +797,29 @@ class Services:
         with ws.store.transaction(by=actor, reason=f"Dolby Digital (AC-3) {'on' if on else 'off'}") as m:
             m.set("mode.rf_ac3", bool(on), by=actor, note="Episode › Dolby Digital (AC-3) on this disc")
 
+    def ac3_readiness(self) -> tuple[str, str]:
+        """(what turning AC-3 on means for this machine's tools, banner tone): ready; the two AC-3 programs will be
+        fetched by the intake; or what to install first (owner 2026-12-21)."""
+        from fstk.config.profile import current_os
+        from fstk.install import ac3tools
+        from fstk.install.providers import guidance
+
+        system = current_os()
+        have = {n: ac3tools.resolve(self.profile, n, system) for n in ("sox", "ldac3demodulate", "ldac3decode")}
+        notes, tone = [], "info"
+        if not have["sox"]:
+            notes.append(guidance("sox", system))
+            tone = "warn"
+        if not (have["ldac3demodulate"] and have["ldac3decode"]):
+            bundle = ac3tools.bundle_for(system)
+            if bundle is not None:
+                notes.append(f"ld-decode's AC-3 tools ({bundle.size / 1e6:.0f} MB) are downloaded by the intake the "
+                             "first time.")
+            else:
+                notes.append(ac3tools.unavailable_reason(system))
+                tone = "warn"
+        return " ".join(notes), tone
+
     def keep_rf_captures(self, episode: str | EpisodeId, *, actor: str) -> None:
         """The person keeps the decoded RF captures: the app stops offering to delete them (the menu item stays)."""
         ws = self.workspace(episode)

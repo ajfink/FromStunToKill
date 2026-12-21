@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP271 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP272 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP267 (CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -5360,4 +5360,18 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
   5. The wrapper adds `--die-with-parent`, so stopping `flatpak run` (Pause, Cancel, a timeout) also ends Decode-Orc inside the sandbox; older wrappers are rewritten when setup sees them. `--filesystem=host` still gives the sandbox the whole file system except host `/tmp`; fstk never hands Decode-Orc files there (checked).
 - Tests: the Minty case end to end (no question, wrapper found, proven to run, version said); lookup in fstk's tools folder; a wrapper that does not run; a different version; start-up repair (gone path, once only, own Decode-Orc left alone, not on Windows); old wrapper rewritten. Ruff passed.
 - **Owed (Minty):** after the update, `sh FromStunToKill.sh check` (or setup) should show Decode-Orc 2.11.1 running through the Flatpak; then confirm a Cancel during an Orc step leaves no `orc-cli` process (`pgrep -a orc-cli`).
+
+
+## CP272 — SoX and the AC-3 programs offered and fetched (2026-12-21)
+
+- **Why (owner):** "can we bundle download prompts in for these?" (`fstk check` on Minty warned about sox, ld-ac3-demodulate, ld-ac3-decode).
+- **Found:** the pinned ld-decode (vhs-decode 0.3.8.1, PyPI's newest) runs `sox | ld-ac3-demodulate | ld-ac3-decode`. The current upstream bundle (v0.4.0 / tbc-tools 3.2.5) has neither program: only `ac3-decoder` (the decode half, other arguments) and no demodulator, though v0.4.0's ld-decode still calls the old two. The matching 0.3.8 release has them: Windows suite 7z (listed) and the Linux tbc-tools AppImage (read without running it); both SHA-256s from GitHub's release metadata, re-hashed on download. No 0.3.8 build for macOS or Linux arm64. Owner chose to stay on 0.3.8 (ADR 0019 addendum).
+- **Changes:**
+  - `install/ac3tools.py` (new): pinned bundles, size + SHA-256 check, unpack (Windows: 7-Zip, then the DLLs the two programs import, read from their PE import tables, closure; Linux: tar → AppImage → `unsquashfs -o <offset>` when present, else the AppImage's own `--appimage-extract usr/bin/ld-ac3-*`), into `<tools>/ld-ac3`. `resolve()` finds the profile's/PATH's copy, else fstk's own.
+  - Setup: SoX offered with its package-manager command, the two programs offered as one download; Enter means No; never under `--yes`. Where no build exists, setup says so and how to build them.
+  - `rf-decode`: when AC-3 is on and only the two programs are missing, the step downloads them before decoding (as ld-decode installs itself); a missing SoX still blocks, now with the exact command for the platform.
+  - Turning Episode › Dolby Digital (AC-3) on says what this machine still needs (or that the intake fetches the programs).
+  - `discover` also looks in `<tools>/ld-ac3`.
+- Tests: PE import reading and DLL closure, squashfs offset, cut-off and altered downloads refused, Windows and Linux unpacking (faked), setup questions (No by default, once for both, never under `--yes`), the intake fetching them, SoX missing. Ruff passed.
+- **Owed:** a real install on Windows (Legion) and Linux (Minty) — that the two programs start; and, as before, a real AC-3 RF disc to prove the decode.
 

@@ -365,9 +365,7 @@ def _try_install(console: Console, name: str, system: str, env, home: Path, venv
         console.say("  fstk installs it by itself the first time a raw RF capture is decoded")
         return []
     if name in ("sox", "ldac3demodulate", "ldac3decode"):
-        # only Dolby Digital (AC-3) RF discs need these: never installed unasked; setup says where they come from
-        console.say("  " + providers.guidance(name, system))
-        return []
+        return _try_install_ac3(console, name, system, env, home, manager, run, program, profile, look)
     if name == "orc":
         local = kit_mod.orc_installer(kit)
         if local is not None and orc_installer is None:
@@ -387,6 +385,47 @@ def _try_install(console: Console, name: str, system: str, env, home: Path, venv
     if name not in ("vspipe", "ffprobe"):
         console.say("  " + providers.guidance(name, system))
     return []
+
+
+def _try_install_ac3(console: Console, name: str, system: str, env, home: Path, manager, run, program,
+                     profile: Profile, look) -> list[Found]:
+    """SoX and ld-decode's two AC-3 programs: only Dolby Digital (AC-3) raw RF discs need them, so they are offered
+    with No as the answer for Enter, and never under ``--yes`` (owner 2026-12-21: "bundle download prompts in for
+    these"). The two programs are asked about once, together."""
+    from fstk.install import ac3tools
+
+    asked: set[str] = console.__dict__.setdefault("_ac3_asked", set())
+    if name == "sox":
+        cmd = providers.install_command("sox", manager, program)
+        if cmd and not console.assume_yes and console.confirm(
+                f"  SoX is missing (only Dolby Digital (AC-3) RF discs need it). Install it now with "
+                f"`{' '.join(cmd)}`?", default=False):
+            rc = run(cmd)
+            if rc != 0:
+                console.say(f"  the installer exited with code {rc}")
+            return look()
+        console.say("  " + providers.guidance("sox", system))
+        return []
+    if "ac3" in asked:
+        return look()
+    asked.add("ac3")
+    bundle = ac3tools.bundle_for(system)
+    if bundle is None:
+        console.say("  " + ac3tools.unavailable_reason(system))
+        return []
+    if console.assume_yes or not console.confirm(
+            f"  ld-ac3-demodulate and ld-ac3-decode are missing (only Dolby Digital (AC-3) RF discs need them; the "
+            f"intake also fetches them by itself the first time). Download them now ({bundle.size / 1e6:.0f} MB, "
+            f"vhs-decode {ac3tools.RELEASE})?", default=False):
+        console.say("  only Dolby Digital (AC-3) RF discs need them; the intake fetches them by itself when one does")
+        return []
+    try:
+        ac3tools.install(tools_dir(system, env, home), system, env=env, run=run, say=console.say,
+                         sevenzip=profile.tools.get("sevenzip"))
+    except ac3tools.Ac3ToolsError as exc:
+        console.say(f"  {exc}")
+        return []
+    return look()
 
 
 def _kit_orc_installer(file: Path, sha: str) -> Callable:

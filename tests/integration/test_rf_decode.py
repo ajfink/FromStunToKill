@@ -4,6 +4,7 @@ the person says so."""
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -315,3 +316,56 @@ def test_a_stereo_ac3_adds_no_51_track(tmp_path):
     assert st["status"] == "passed"
     m = ws.store.load()
     assert m.get("deliverable.mux_tracks") == ["ld"] and m.get("audio.ac3")["delivered"] is False
+
+
+def test_the_intake_fetches_the_ac3_programs_when_only_they_are_missing(env, tmp_path, monkeypatch):
+    """Owner 2026-12-21: the two AC-3 programs come by themselves; SoX still has to be installed by the person."""
+    from fstk.install import ac3tools
+
+    prof, rf = env
+    (rf / "Volcanoes_DD86-DS1_Side1_CAV_PAL.ldf").rename(rf / "film_NTSC.ldf")
+    create_from_local(prof, rf, actor="op", name=NAME)
+    Services(prof).set_rf_ac3(FILM, True, actor="op")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setattr("fstk.config.profile.current_os", lambda: "linux")
+    sox = tmp_path / "bin" / "sox"
+    sox.parent.mkdir()
+    sox.write_text("")
+    sox.chmod(0o755)
+    prof.tools["sox"] = str(sox)
+    monkeypatch.setattr(ac3tools, "bundle_for", lambda system, machine=None: ac3tools.Bundle("t", 1, "0"))
+    fetched = []
+
+    def fake_install(tools, system, **kw):
+        fetched.append(tools)
+        for p in ac3tools.PROGRAMS:
+            f = ac3tools.folder(tools) / p
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("")
+            f.chmod(0o755)
+        return ac3tools.installed(tools, system)
+
+    monkeypatch.setattr(ac3tools, "install", fake_install)
+    old = os.environ.get("PATH", "")
+    nothing = tmp_path / "nothing"
+    nothing.mkdir()
+    monkeypatch.setenv("PATH", str(nothing))
+    ld = Ac3Ld()
+    st = _decode(prof, ld, "f1")
+    assert st["status"] == "passed", st.get("issues")
+    assert len(fetched) == 1 and fetched[0] == tmp_path / "xdg" / "fstk" / "tools"
+    assert [p.name for p in ld.tools] == ["sox", "ld-ac3-demodulate", "ld-ac3-decode"]
+    monkeypatch.setenv("PATH", old)
+
+
+def test_without_sox_the_step_says_how_to_install_it(env, tmp_path, monkeypatch):
+    prof, rf = env
+    (rf / "Volcanoes_DD86-DS1_Side1_CAV_PAL.ldf").rename(rf / "film_NTSC.ldf")
+    create_from_local(prof, rf, actor="op", name=NAME)
+    Services(prof).set_rf_ac3(FILM, True, actor="op")
+    nothing = tmp_path / "nothing"
+    nothing.mkdir()
+    monkeypatch.setenv("PATH", str(nothing))
+    monkeypatch.setattr("fstk.config.profile.current_os", lambda: "linux")
+    st = _decode(prof, Ac3Ld(), "s1")
+    assert st["status"] == "blocked" and "sudo apt install sox" in st["issues"][0]

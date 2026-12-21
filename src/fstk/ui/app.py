@@ -2161,8 +2161,10 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Dolby Digital (AC-3)", str(exc))
             self.rf_ac3_action.setChecked(False)
             return
+        tools, tone = self.services.ac3_readiness() if on else ("", "info")
         self.set_banner(f"Dolby Digital (AC-3) {'on' if on else 'off'}: "
-                        + ("the next intake decodes the RF with it." if on else "no 5.1 track from the disc."), "info")
+                        + ("the next intake decodes the RF with it." if on else "no 5.1 track from the disc.")
+                        + (f" {tools}" if tools else ""), tone)
 
     def delete_rf_captures(self) -> None:
         """Episode › Delete the RF captures…: only when every one is decoded, after the person says yes (owner:

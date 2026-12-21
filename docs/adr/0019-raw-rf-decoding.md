@@ -44,3 +44,18 @@ decode, "Offer to delete them" (the RF files), never automatically.
   or padded to the picture's exact length, stored as 5.1 FLAC, delivered as the "51" track titled
   "LD Dolby Digital 5.1 (AC-3 from RF)". A 2.0 AC-3 adds nothing (said in the notes).
 - Owed on a real disc: the AC-3 chain's delay against the picture (assumed none).
+
+## Addendum (CP272): the AC-3 tools are fetched
+Owner 2026-12-21: "bundle download prompts in for these". `fstk.install.ac3tools` downloads `ld-ac3-demodulate`
+and `ld-ac3-decode` from the vhs-decode **0.3.8** GitHub release, the one matching the pinned ld-decode
+(0.3.8.1), checks size and SHA-256, and keeps only the two programs (Windows: and the DLLs they import) in
+`<tools>/ld-ac3`. Windows x86-64: `decode_suite_full_v0.3.8_windows_x86_64.7z` (unpacked with 7-Zip; BCJ2).
+Linux x86-64: `tbc-tools_linux_x86_64_v.0.3.8.tar.xz` → AppImage → `usr/bin/ld-ac3-*` (need only libc/libstdc++).
+macOS and Linux arm64 have no 0.3.8 build. The newer release (v0.4.0, tbc-tools 3.2.5) was considered and not
+used: it ships only `ac3-decoder` (the decode half, other arguments) and no demodulator, while v0.4.0's own
+ld-decode still calls the two old programs, and its ld-decode is not on PyPI. Revisit when upstream ships a
+consistent set; then move ld-decode and the AC-3 tools together (the decoder version changes pictures).
+Setup offers the two programs and SoX with No as the default (never under `--yes`); the `rf-decode` step fetches
+the two programs by itself the first time a disc with AC-3 on needs them; SoX (package manager, often `sudo`)
+is said how to install. Turning AC-3 on says what this machine still needs.
+

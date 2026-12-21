@@ -15,11 +15,12 @@ intake goes on from there exactly as for decoded captures (inventory, stack or s
 """
 from __future__ import annotations
 
+import os
 import re
 import time
 from pathlib import Path
 
-from fstk.core.errors import ArtifactError, FstkError, GateError
+from fstk.core.errors import ArtifactError, FstkError, GateError, ToolError
 from fstk.core.fsio import atomic_write_json, read_json
 from fstk.core.timeutil import utc_now_iso
 
@@ -119,17 +120,26 @@ class RfDecode(Stage):
             # Dolby Digital (AC-3) RF (ADR 0019): NTSC only, through SoX and ld-decode's two AC-3 tools
             if system == "PAL":
                 raise GateError("AC-3 RF is on NTSC discs only: turn Dolby Digital (AC-3) off for this PAL disc")
+            from fstk.config.profile import current_os
+            from fstk.install import ac3tools
+            from fstk.install.providers import guidance
+
+            here = current_os()
             missing = []
             for name in ("sox", "ldac3demodulate", "ldac3decode"):
-                try:
-                    ac3_tools.append(str(ctx.profile.tool(name)))
-                except FstkError:
+                found = ac3tools.resolve(ctx.profile, name, here)
+                if found:
+                    ac3_tools.append(str(found))
+                else:
                     missing.append(name)
-            if missing:
-                from fstk.install.providers import guidance
-
-                raise GateError("Dolby Digital (AC-3) needs " + ", ".join(missing) + ". "
-                                + " ".join(dict.fromkeys(guidance(n, "") for n in missing)))
+            # the two AC-3 programs are fetched by the step itself when this machine has a build of them (owner
+            # 2026-12-21); SoX comes from the package manager and is said how to install
+            fetch_ac3 = [n for n in missing if n != "sox"] and ac3tools.bundle_for(here) is not None
+            if "sox" in missing or ([n for n in missing if n != "sox"] and not fetch_ac3):
+                why = [guidance("sox", here)] if "sox" in missing else []
+                if [n for n in missing if n != "sox"] and not fetch_ac3:
+                    why.append(ac3tools.unavailable_reason(here))
+                raise GateError("Dolby Digital (AC-3) needs " + ", ".join(missing) + ". " + " ".join(why))
         todo = [p for p in files if not _marker_ok(out, p, ac3=ac3)]
         frames = 0.0
         for p in todo:
@@ -144,8 +154,37 @@ class RfDecode(Stage):
                                  else f"{len(files)} RF capture(s) already decoded"),
                         data={"folder": str(folder), "out": str(out), "system": system,
                               "todo": [str(p) for p in todo], "kept": [p.name for p in files if p not in todo],
-                              "ac3_tools": ac3_tools,
+                              "ac3_tools": ac3_tools, "ac3_fetch": bool(ac3 and len(ac3_tools) < 3),
                               "from_names": not m.get("mode.rf_system")})
+
+    @staticmethod
+    def _fetch_ac3_tools(ctx) -> list[str]:
+        """Download and install ld-ac3-demodulate and ld-ac3-decode (the first AC-3 disc on this machine), then
+        return SoX and the two programs in that order."""
+        from fstk.config.profile import current_os
+        from fstk.install import ac3tools
+        from fstk.install.lddecode import default_tools_dir
+        from fstk.tools import process
+
+        system = current_os()
+        ctx.report(None, "downloading ld-decode's AC-3 tools (first Dolby Digital disc on this machine)")
+        sevenzip = None
+        if system == "windows":
+            try:
+                sevenzip = str(ctx.profile.tool("sevenzip"))
+            except FstkError:
+                sevenzip = None
+
+        def run(cmd: list[str]) -> int:
+            return process.run(cmd, log_path=ctx.log_dir / "ac3-tools-install.log" if ctx.log_dir else None
+                               ).returncode or 0
+
+        try:
+            ac3tools.install(default_tools_dir(system), system, env=os.environ, run=run, say=lambda t: None,
+                             sevenzip=sevenzip)
+        except ac3tools.Ac3ToolsError as exc:
+            raise ToolError(f"Dolby Digital (AC-3) tools could not be installed: {exc}") from None
+        return [str(ac3tools.resolve(ctx.profile, n, system)) for n in ("sox", "ldac3demodulate", "ldac3decode")]
 
     def run(self, ctx, plan):
         from fstk.media.rates import system_from_json
@@ -154,6 +193,8 @@ class RfDecode(Stage):
         out_dir, system = Path(d["out"]), d["system"]
         out_dir.mkdir(parents=True, exist_ok=True)
         done = []
+        if d.get("ac3_fetch"):
+            d = {**d, "ac3_tools": self._fetch_ac3_tools(ctx)}
         if d["todo"]:
             ld = ctx.tool("lddecode")
             for n, name in enumerate(d["todo"]):

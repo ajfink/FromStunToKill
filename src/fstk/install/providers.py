@@ -124,10 +124,14 @@ def guidance(tool: str, system: str) -> str:
                 + how.get(system, "your package manager") + ".")
     if tool in ("ldac3demodulate", "ldac3decode"):
         return ("ld-ac3-demodulate and ld-ac3-decode decode Dolby Digital (AC-3) from NTSC raw RF; only discs with "
-                "AC-3 need them. They are ld-decode's own tools: the Windows tools bundle and Linux AppImage of "
-                "https://github.com/oyvindln/vhs-decode/releases, or built from https://github.com/happycube/ld-decode.")
+                "AC-3 need them. On Windows and Linux (x86-64) setup and the intake fetch them from the vhs-decode "
+                "0.3.8 release, which matches fstk's ld-decode; elsewhere build them from "
+                "https://github.com/happycube/ld-decode (tools/ld-ac3-decoder).")
     if tool == "sox":
-        return "SoX is only needed for Dolby Digital (AC-3) RF discs; install it with your package manager."
+        how = {"windows": "`winget install ChrisBagwell.SoX`", "macos": "`brew install sox`",
+               "linux": "your package manager (`sudo apt install sox`, `sudo dnf install sox`, `sudo pacman -S sox`)"}
+        return ("SoX is only needed for Dolby Digital (AC-3) RF discs; install it with "
+                + how.get(system, "your package manager") + ", then run setup or start the intake again.")
     if tool == "curl":
         return "curl is optional (downloads); it comes with Windows 10+, macOS and most Linux systems."
     return f"{tool} is not installed."

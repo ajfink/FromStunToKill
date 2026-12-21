@@ -495,6 +495,13 @@ class SettingsDialog(QDialog):
         self.notifications = QCheckBox("Desktop notification when a step needs you, fails, or a run ends")
         self.notifications.setChecked(bool(prefs["notifications"]))
         form.addRow("Notifications:", self.notifications)
+        self.keep_awake = QCheckBox("Keep this computer awake while work runs (only when plugged in)")
+        self.keep_awake.setObjectName("keep_awake")
+        self.keep_awake.setChecked(bool(prefs["keep_awake"]))
+        self.keep_awake.setToolTip("Holds off sleep while an episode is being worked on or files are being transferred. "
+                                   "The screen can still turn off. On battery, paused or idle, the computer sleeps as "
+                                   "usual. Closing a laptop's lid can still put it to sleep.")
+        form.addRow("Sleep:", self.keep_awake)
         self.catalog_days = QSpinBox()
         self.catalog_days.setRange(1, 365)
         self.catalog_days.setSuffix(" days")
@@ -794,6 +801,7 @@ class SettingsDialog(QDialog):
                 self.services.save_app_prefs({"operator": self.operator.text().strip(),
                                               "notifications": self.notifications.isChecked(),
                                               "catalog_refresh_days": self.catalog_days.value(),
+                                              "keep_awake": self.keep_awake.isChecked(),
                                               "restart_when_idle": self.restart_idle.isChecked(),
                                               "lossless_intermediate": self.lossless.isChecked(),
                                               "copies_default": int(self.copies.currentData()),

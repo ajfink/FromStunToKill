@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP275 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP276 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP267 (CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -5409,4 +5409,15 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **No change needed:** the profile's `vspipe` points at the environment of the old home-folder copy, but `Profile.tool` already uses the running environment's own `vspipe`, and the log shows it did.
 - **Open, for the owner:** nothing keeps a computer awake during a run, on any system (confirmed: no such code). O31.
 - Tests: `tests/unit/test_volumes.py`. Ruff passed.
+
+
+## CP276 — the computer stays awake while work runs (2026-12-21)
+
+- **Owner:** yes to O31, as proposed: only while a run is active, only on mains power, the screen may turn off, a switch in Settings.
+- `tools/keepawake.py`: Windows `SetThreadExecutionState` (system, never display); macOS `caffeinate -i -w <pid>`; Linux `systemd-inhibit --what=sleep:idle --mode=block ... cat`, where `cat` reads a pipe from the app, so the hold ends even when the app is killed. A helper that ends or is missing is logged once per stretch of work, not retried every tick.
+- `MainWindow.check_awake`, every 10 s: held while a window run or queue item runs (not paused) or files are being transferred. No battery counts as mains; a battery whose state cannot be read counts as not plugged in. Released at close.
+- Settings > General > Sleep (`keep_awake`, on by default).
+- Known limits: closing a laptop's lid or choosing Sleep still puts Windows and macOS to sleep. On Linux with systemd 257 or later the inhibitor also refuses a suspend from the menu or the lid while work runs on mains.
+- **O29, cause found:** the "QThread: Destroyed while thread '' is still running" at exit is the Archive catalog refresh (`check_catalog_age`), started with the window and neither stopped nor waited for at close. Not fixed here.
+- Tests: `tests/unit/test_keepawake.py` (hold and release, helper gone or missing, Windows flags, power states, the window's rule, a killed app). Ruff passed. **Owed:** a look on each real system (Windows: `powercfg /requests` as administrator; Mac: `pmset -g assertions`; Linux: `systemd-inhibit --list`).
 

@@ -2072,6 +2072,7 @@ class Services:
     # ---------------------------------------------------------------- settings
     APP_PREFS: ClassVar[dict[str, Any]] = {"operator": "", "notifications": True, "catalog_refresh_days": 30, "log_level": "INFO",
                  "priority": "below_normal", "progress_columns": {}, "pane_sizes": {},
+                 "keep_awake": True,          # no sleep while work runs, on mains power only (CP276)
                  "restart_when_idle": False, "lossless_intermediate": False, "copies_default": 5,
                  "developer_mode": False,
                  # Orc's Dropout Correction: "auto" = one capture and discs that are not Star Trek; "all" = every
@@ -2113,6 +2114,8 @@ class Services:
             raise FstkError("the drive warnings already shown must be a list of names")
         if merged["dropout_correction"] not in ("auto", "all"):
             raise FstkError("dropout correction is auto (one capture and other discs) or all (every episode)")
+        if not isinstance(merged["keep_awake"], bool):
+            raise FstkError("keeping the computer awake is on or off")
         if not isinstance(merged["developer_mode"], bool):
             raise FstkError("developer mode is on or off")
         if type(merged["copies_default"]) is not int or not (1 <= merged["copies_default"] <= 12):

@@ -632,6 +632,13 @@ class MainWindow(QMainWindow):
         self.machine_first.setInterval(2000)
         self.machine_first.timeout.connect(self.publish_machine_status)
         self.machine_first.start()
+        from fstk.tools.keepawake import KeepAwake
+
+        self.keep_awake = KeepAwake()
+        self.awake_watch = QTimer(self)                    # no sleep while work runs (CP276)
+        self.awake_watch.setInterval(10_000)
+        self.awake_watch.timeout.connect(self.check_awake)
+        self.awake_watch.start()
 
         centre = QWidget()
         cl = QVBoxLayout(centre)
@@ -1726,6 +1733,24 @@ class MainWindow(QMainWindow):
                 verb = "checking" if s.get("what") == "checking" else "sending"
                 lines.append(f"{verb} {s.get('name')} for another machine ({s.get('peer')}){size}")
         return lines
+
+    def check_awake(self) -> bool:
+        """Hold off sleep while something runs or moves here, on mains power, unless paused or switched off
+        (Settings > General). Returns whether it is held."""
+        from fstk.tools.keepawake import plugged_in
+        from fstk.tools.process import PAUSE
+
+        try:
+            working = (self.busy_here() and not PAUSE.is_paused) or bool(self.transfers_here())
+            wanted = working and bool(self.services.app_prefs().get("keep_awake")) and plugged_in()
+        except Exception:
+            LOG.exception("keep-awake check")
+            wanted = False
+        return self.keep_awake.update(wanted)
+
+    def _let_sleep(self) -> None:
+        self.awake_watch.stop()
+        self.keep_awake.release()
 
     def busy_or_moving(self) -> bool:
         """Work runs here, or files are being transferred: "Restart when idle" waits for both. A download from the
@@ -4025,6 +4050,7 @@ class MainWindow(QMainWindow):
                 self.queue_runner.shutdown(5)
             with contextlib.suppress(Exception):
                 self.services.stop_media_server()        # its address leaves the shared folder with it
+            self._let_sleep()
             event.accept()
             if getattr(self, "_restarting", False):
                 self._start_new_copy()
@@ -4057,6 +4083,7 @@ class MainWindow(QMainWindow):
             LOG.warning("run did not stop within 120 s; closing anyway (saved state is kept)")
         with contextlib.suppress(Exception):
             self.services.stop_media_server()
+        self._let_sleep()
         event.accept()
         if getattr(self, "_restarting", False):
             self._start_new_copy()

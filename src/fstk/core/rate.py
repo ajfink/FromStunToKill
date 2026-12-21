@@ -64,6 +64,15 @@ class RateEstimator:
             self._last_progress_t = None                       # leaving the moving phase: no stall is building up
         self.phase = phase
 
+    def rebase(self, done: int, total: int | None = None) -> None:
+        """A new byte counter (another total): take ``done`` as the baseline without counting the jump as moved.
+
+        Owner 2026-12-21: the sidecars' counter (MB) was followed by the item's (hundreds of GiB, from what was
+        already on disk), and the jump read as 981 MB/s while the files moved at 3–4 MB/s each."""
+        self.done = int(done)
+        if total is not None:
+            self.total = int(total)
+
     def rate(self) -> float | None:
         """Bytes per second, or None without a basis."""
         if self.moving_s < MIN_MOVING_S or self.moved < MIN_BYTES:

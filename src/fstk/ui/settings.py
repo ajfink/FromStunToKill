@@ -538,8 +538,16 @@ class SettingsDialog(QDialog):
     def _wire_developer(self) -> None:
         self.developer.toggled.connect(self._tools_editable)
         self.developer.toggled.connect(self.video.set_advanced)
+        self.developer.toggled.connect(self._developer_logging)
         self._tools_editable(self.developer.isChecked())
         self.video.set_advanced(self.developer.isChecked())
+
+    def _developer_logging(self, on: bool) -> None:
+        """Developer mode turns on Detailed (DEBUG) logging; turning it off goes back to Normal (owner 2026-12-21)."""
+        if on:
+            self.log_level.setCurrentIndex(self.log_level.findData("DEBUG"))
+        elif self.log_level.currentData() == "DEBUG":
+            self.log_level.setCurrentIndex(self.log_level.findData("INFO"))
 
     def _folders(self) -> QWidget:
         w = QWidget()

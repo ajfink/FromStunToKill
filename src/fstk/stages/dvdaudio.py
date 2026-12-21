@@ -81,20 +81,58 @@ def clock_issues(fit: da.ClockFit, limits: dict | None = None) -> list[str]:
     return issues
 
 
-def clock_review_view(fit: da.ClockFit, issues: list[str], duration_s: float) -> tuple[str, dict]:
-    """(plain summary, ``review_view``) for a borderline clock: what was measured, why it is held, what to decide."""
-    frame_ms = 1000.0 / da.FPS
+def clock_review_view(fit: da.ClockFit, issues: list[str], duration_s: float, chart: str | None = None
+                      ) -> tuple[str, dict]:
+    """(plain summary, ``review_view``) for a borderline clock: what was measured, why it is held, what to look at
+    (the chart of every stretch, and each picture act on the episode bar) and what to decide."""
+    from fstk.media.clock_chart import FRAME_MS, act_tone
+
+    acts = fit.per_act_residual_ms or []
+    worst = max(acts, key=lambda a: abs(float(a["mean_ms"])), default=None)
+    act_line = ""
+    if worst is not None and len(acts) > 1:
+        others = [float(a["mean_ms"]) for a in acts if a is not worst]
+        act_line = (f" The acts average {', '.join(f'{float(a['mean_ms']):+.1f}' for a in acts)} ms; act "
+                    f"{int(worst['act']) + 1} sits furthest out ({float(worst['mean_ms']):+.1f} ms against "
+                    f"{min(others):+.1f} to {max(others):+.1f} ms for the rest).")
     summary = (f"The LaserDisc sound was timed against the DVD to ±{fit.intercept_stderr_ms:.1f} ms at the start and "
                f"±{fit.slope_stderr_ppm:.1f} ppm in rate ({fit.windows_used} stretches, {fit.coverage:.0%} of the side). "
-               f"That is {fit.intercept_stderr_ms / frame_ms:.0%} of one picture frame, a little past what the app "
-               f"accepts on its own: {'; '.join(issues)}.")
+               f"±{fit.intercept_stderr_ms:.1f} ms is {fit.intercept_stderr_ms / FRAME_MS:.0%} of one picture frame, "
+               f"a little past what the app accepts on its own: {'; '.join(issues)}.{act_line}")
+    marks = [{"start_s": float(a["start_s"]), "end_s": float(a["end_s"]), "tone": act_tone(float(a["mean_ms"])),
+              "label": f"act {int(a['act']) + 1}: {float(a['mean_ms']):+.1f} ms ({a['windows']} stretches)"}
+             for a in acts]
     view = {"verdict": "DECIDE", "tone": "warn", "headline": "the sound timing is close, but past the automatic limit",
-            "reasons": list(issues), "duration_s": duration_s, "timeline": [], "spots": [],
-            "how_to_look": ("Nothing to listen to here: the check is a number. Approve if a timing error under one "
-                            "picture frame is fine; the later checks (the moved DVD 5.1 against this sound, then the "
-                            "A/V check you do on the finished file) will still catch a real mismatch. Reject to "
-                            "measure again, for example after fixing the picture match.")}
+            "reasons": list(issues), "duration_s": duration_s, "timeline": marks, "spots": [],
+            "how_to_look": ("In the chart, each dot is one stretch of sound and how far it sits from a single "
+                            "steady clock. Look for a flat band near 0: then the clock is right and the wider error "
+                            "is just scatter, so Approve. If one act's bar sits apart from the others (the episode "
+                            "bar shows it in amber or red), that act's picture match is off: Reject, and check the "
+                            "LaserDisc-to-DVD match there. The moved 5.1 check and the A/V check on the finished "
+                            "file come later either way.")}
+    if chart:
+        view["sheet"] = Path(chart).name
     return summary, view
+
+
+def refresh_review_view(report_path: Path) -> dict:
+    """The ``ld-clock`` review view of a report, with its chart: for reports written before the chart existed (CP265),
+    the chart is drawn now beside the report from the clock it recorded (the report itself is not changed)."""
+    from fstk.media.clock_chart import render_clock_chart
+
+    rep = read_json(report_path)
+    view = dict(rep.get("review_view") or {})
+    if view.get("sheet") and (report_path.parent / view["sheet"]).is_file():
+        return view
+    clock = dict(rep["clock"])
+    windows = [da.Window(**w) for w in clock.pop("windows", [])]
+    fit = da.ClockFit(**clock, windows=windows)
+    chart = report_path.with_suffix(".png")
+    duration = float(view.get("duration_s") or rep.get("target_samples", 0) / 44100.0)
+    render_clock_chart(fit.summary(), chart, title=f"{rep.get('episode', '')}: LaserDisc sound clock against the DVD "
+                       "(held for review)", span_s=duration)
+    return clock_review_view(fit, list(rep.get("held_for_review") or view.get("reasons") or []), duration,
+                             str(chart))[1]
 
 
 @register
@@ -126,12 +164,14 @@ class DvdLdAudio(Stage):
         names = {"corrected": audio_dir / f"{ctx.episode.code}-LD20-dvdref-corrected-{run}.flac",
                  "synced": audio_dir / f"{ctx.episode.code}-LD20-dvdref-synced-{run}.flac",
                  "report": ctx.root("reports") / f"dvd-ld-audio-{run}.json"}
-        return StepPlan(self.id, params, inputs=[source, dvd], outputs=list(names.values()),
+        chart = names["report"].with_suffix(".png")
+        return StepPlan(self.id, params, inputs=[source, dvd], outputs=list(names.values()), optional_outputs=[chart],
                         space=SpaceNeed("audio", no_dvd_audio_plan_gib(source.stat().st_size),
                                         "corrected + synced 24-bit FLAC of the native WAV"),
                         summary=f"measure the LD clock against {dvd.name}, then build the synced LD track",
                         data={"source": str(source), "dvd": str(dvd), "run": run,
-                              "stream": params.get("dvd_stereo_stream"), **{k: str(v) for k, v in names.items()}})
+                              "stream": params.get("dvd_stereo_stream"), "chart": str(chart),
+                              **{k: str(v) for k, v in names.items()}})
 
     def _dvd_stereo(self, ff, dvd: Path, explicit) -> str:
         if explicit is not None:
@@ -188,7 +228,11 @@ class DvdLdAudio(Stage):
         out = StepOutput(report=Path(d["report"]))
         out.needs_review = bool(issues)
         if issues:
-            summary, view = clock_review_view(fit, issues, target / 44100.0)
+            from fstk.media.clock_chart import render_clock_chart
+
+            chart = render_clock_chart(fit.summary(), d["chart"], title=f"{ctx.episode}: LaserDisc sound clock "
+                                       "against the DVD (held for review)", span_s=target / 44100.0)
+            summary, view = clock_review_view(fit, issues, target / 44100.0, str(chart))
             report["review_summary"], report["review_view"] = summary, view
             out.notes.append(summary)
         atomic_write_json(d["report"], report)

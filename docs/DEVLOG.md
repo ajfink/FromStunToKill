@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP267 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP264 (CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
+**HEAD:** CP268 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP267 (CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
 **Updated:** 2026-12-21 by Claude (CP265: borderline LaserDisc sound timing is now a review, not a dead end; earlier: 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).)
@@ -5318,4 +5318,15 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - Validation: Ruff passed; full suite 1,373 passed, 3 skipped, 2 failed. Neither failure comes from this change (both fail on CP266 too):
   - `test_quality_stage.py::test_lossless_segments_survive_an_interrupted_scan`: timing; passes alone.
   - `test_archive_http.py::test_a_restart_mid_download_rechecks_only_the_file_it_stopped_in`: fails about 2 in 3 alone. Since `0d57155` downloads two files at once, a stop can leave two partial files, both re-read on restart; the test still expects one. **Open:** fix the test (or the expectation) — the behavior itself is safe (partial files are only re-read, never trusted).
+
+
+## CP268 — per-file download rows, a chart in the sound-timing review, dev mode logs in detail, wider window (2026-12-21)
+
+- **Download rows (owner, screenshot of S01E20):** the download step's row is now the summary ("348.7 of 459.4 GiB · 7 MB/s · 2 files downloading"); each file downloading at once has a row of its own right below it (short name, state, its own progress bar, its time left, size done and speed). Two rows are kept per download step (`MAX_PARALLEL_DOWNLOADS`), hidden while unused and folded with their stage. The Queue keeps its bullet lines.
+- **Wrong summary speed fixed:** the same screenshot showed 981 MB/s while the two files moved 2.9 and 4.1 MB/s. The sidecars' byte counter (MB) was followed by the item's counter, which starts at what is already on disk; the jump counted as moved bytes. `RateEstimator.rebase` now takes a new counter's starting point as the baseline (`ProgressTracker._bytes`, when the byte total changes). Test reproduces the case (7 MB/s, not hundreds).
+- **Sound-timing review had nothing to look at (owner, screenshot of S01E15):** `dvd-ld-audio` now draws `dvd-ld-audio-<run>.png` (`media/clock_chart.py`) when it holds a clock for review: every stretch's distance from the fitted clock, ±1/4 and ±1 frame bands, each picture act's average, how alike the two sounds were. The review shows it, marks each act on the episode bar (green/amber/red by its average), and the summary names the act furthest out. A CP265 report without a chart gets one drawn when the review opens (`refresh_review_view`; the report is not changed), so S01E15 needs no re-measure.
+- **Developer mode turns on Detailed (DEBUG) logging**, and turning it off goes back to Normal. Applied at start too (`apply_app_prefs`), unless `FSTK_LOG_LEVEL` is set.
+- **Window opens wider:** 1480×820 (was 1280×800), never larger than the screen less a margin.
+- Tests: file rows (shown, hidden, folded, finished), file row words, rate rebase, dev-mode logging (prefs and the Settings switch), window size, review chart and legacy-report chart. Ruff passed.
+- Owner next: update the Legion, open Reviews on S01E15 (the chart should appear), decide; watch a download's rows on S01E20.
 

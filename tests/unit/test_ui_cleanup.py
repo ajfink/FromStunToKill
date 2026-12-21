@@ -685,6 +685,8 @@ def test_progress_rows_sit_under_their_stages_and_finished_stages_fold(qtbot):
 
 @pytest.mark.gui
 def test_download_step_shows_each_active_file_progress_line(qtbot):
+    from PySide6.QtWidgets import QProgressBar
+
     from fstk.ui.progress_panel import ProgressPanel
 
     tracker = ProgressTracker({"job": "intake-x", "episode": "DS9:S01E20",
@@ -702,10 +704,27 @@ def test_download_step_shows_each_active_file_progress_line(qtbot):
     panel.refresh()
 
     row = panel.row_of("download")
-    text = panel.table.item(row, 5).text()
-    assert "L1.tbc — 21% · measuring speed" in text
-    assert "P1.tbc — 41% · measuring speed" in text
-    assert panel.table.rowHeight(row) > panel.table.verticalHeader().defaultSectionSize()
+    assert panel.table.item(row, 5).text() == "2 files downloading"           # the step's row: the summary
+    # owner 2026-12-21: each file a row of its own, right below the summary
+    for r, label in ((row + 1, "L1.tbc"), (row + 2, "P1.tbc")):
+        assert not panel.table.isRowHidden(r)
+        assert panel.table.item(r, 0).text().endswith(label)
+        assert panel.table.item(r, 1).text() == "downloading"
+        assert "measuring speed" in panel.table.item(r, 5).text()
+    assert panel.table.cellWidget(row + 1, 2).findChild(QProgressBar).text() == "21%"
+    assert panel.table.rowHeight(row) == panel.table.verticalHeader().defaultSectionSize()
+    tracker.on_event({"kind": "progress", "step": "download", "fraction": 0.4, "message": "",
+                      "file_progress": {"name": "L1.tbc", "done": 100, "total": 100, "state": "verified"}})
+    panel.refresh()
+    assert panel.table.item(row + 1, 0).text().endswith("P1.tbc") and panel.table.isRowHidden(row + 2)
+    stage = next(r for r, v in panel._stage_rows.items() if "download" in v[1])
+    panel.toggle_stage(stage, fold=True)
+    assert panel.table.isRowHidden(row + 1)                                   # folded with its stage
+    panel.toggle_stage(stage, fold=False)
+    assert not panel.table.isRowHidden(row + 1)
+    tracker.on_event({"kind": "step-passed", "step": "download"})
+    panel.refresh()
+    assert panel.table.isRowHidden(row + 1) and panel.table.isRowHidden(row + 2)
 
 
 @pytest.mark.gui
@@ -797,3 +816,36 @@ def test_the_episode_list_says_when_a_download_has_lost_its_connection(services,
     assert services.episode_status(EP) == ("Download · no internet connection, trying again", "warn")
     item.step = "download: DS9-S01E10-Move Along Home-M1.tbc 28.13/73.92 GiB"
     assert services.episode_status(EP) == ("Download · running 42%", "busy")
+
+
+def test_file_row_words_for_each_state():
+    from fstk.workflow.progress import FileTransferSnapshot, file_row
+
+    gib = 1024 ** 3
+    name = "DS9-S01E20-In the Hands of the Prophets-P6.tbc"
+    down = file_row(FileTransferSnapshot(name, 28 * gib, 74 * gib, "downloading", 0, 2.9e6, None))
+    assert down.label == "P6.tbc" and down.status == "downloading" and "2.9 MB/s" in down.detail
+    assert down.left_s == pytest.approx(46 * gib / 2.9e6)
+    stalled = file_row(FileTransferSnapshot(name, 28 * gib, 74 * gib, "downloading", 0, 2.9e6, 45.0))
+    assert stalled.status == "stalled" and stalled.left_s is None
+    check = file_row(FileTransferSnapshot(name, 28 * gib, 74 * gib, "checking", 7 * gib, None, None))
+    assert check.status == "checking MD5" and check.fraction == pytest.approx(7 / 74)
+
+
+@pytest.mark.gui
+def test_developer_mode_turns_on_detailed_logging(qtbot, tmp_path):
+    import logging
+    from types import SimpleNamespace
+
+    from fstk.ui.services import apply_app_prefs
+
+    prof = SimpleNamespace(ui={"developer_mode": True, "log_level": "INFO"})
+    before = logging.getLogger("fstk").level
+    try:
+        apply_app_prefs(prof)
+        assert logging.getLogger("fstk").level == logging.DEBUG
+        prof.ui["developer_mode"] = False
+        apply_app_prefs(prof)
+        assert logging.getLogger("fstk").level == logging.INFO
+    finally:
+        logging.getLogger("fstk").setLevel(before)

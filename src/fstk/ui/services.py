@@ -35,8 +35,12 @@ def apply_app_prefs(profile) -> None:
     prefs = profile.ui or {}
     with contextlib.suppress(ValueError):
         set_priority(str(prefs.get("priority") or "below_normal"))
-    if prefs.get("log_level") and not os.environ.get("FSTK_LOG_LEVEL"):
-        logging.getLogger("fstk").setLevel(getattr(logging, str(prefs["log_level"]), logging.INFO))
+    if os.environ.get("FSTK_LOG_LEVEL"):
+        return
+    # Developer mode always logs in detail (owner 2026-12-21): bug reports from it need the DEBUG lines
+    level = "DEBUG" if prefs.get("developer_mode") else prefs.get("log_level")
+    if level:
+        logging.getLogger("fstk").setLevel(getattr(logging, str(level), logging.INFO))
 
 
 def _rates(manifest):

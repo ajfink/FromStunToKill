@@ -361,3 +361,21 @@ def test_the_run_line_gives_the_running_steps_time_and_names_what_has_no_timing(
     line = panel.detail.text()
     assert "not known yet (needs timings" not in line
     assert "about 5m 00s left" in line and "whole run: not known yet" in line and "never timed" in line
+
+
+def test_a_new_byte_counter_does_not_count_its_starting_point_as_speed():
+    """Owner 2026-12-21: sidecars (MB) then the item resumed at 300 GiB showed 981 MB/s; the files moved ~7 MB/s."""
+    t = [0.0]
+    tr = ProgressTracker({"job": "x", "episode": "DS9:S01E20",
+                          "steps": [{"id": "d", "stage": "archive-download", "after": []}]}, clock=lambda: t[0])
+    tr.on_event({"kind": "step-start", "step": "d"})
+    gib = 1024 ** 3
+    for i in range(5):
+        t[0] += 2
+        tr.on_event({"kind": "progress", "step": "d", "fraction": 0.0, "bytes_done": i * 20_000_000,
+                     "bytes_total": 100_000_000, "phase": "move"})
+    for i in range(30):
+        t[0] += 10
+        tr.on_event({"kind": "progress", "step": "d", "fraction": 0.6, "bytes_done": 300 * gib + i * 70_000_000,
+                     "bytes_total": 459 * gib, "phase": "move"})
+    assert tr.steps["d"].rate.rate() == pytest.approx(7e6, rel=0.05)

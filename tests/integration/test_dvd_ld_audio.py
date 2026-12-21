@@ -149,6 +149,20 @@ def test_a_borderline_clock_waits_for_a_review_and_is_used_once_approved(env, mo
     rep = json.loads(next(p for p in _evidence(st) if p.suffix == ".json").read_text())
     assert rep["held_for_review"] and "origin standard error" in rep["held_for_review"][0]
     assert rep["review_view"]["verdict"] == "DECIDE" and "picture frame" in rep["review_summary"]
+    # something to look at (owner 2026-12-21): the chart is evidence, and the acts are marked on the episode bar
+    chart = next(p for p in _evidence(st) if p.suffix == ".png")
+    assert chart.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" and rep["review_view"]["sheet"] == chart.name
+    assert rep["review_view"]["timeline"] and all("act" in m["label"] for m in rep["review_view"]["timeline"])
+    shutil.copy(chart, "/tmp/ld-clock-chart.png")
+    # a report written before the chart existed (CP265) gets one drawn when the review is opened
+    old = next(p for p in _evidence(st) if p.suffix == ".json")
+    legacy = old.with_name("legacy-" + old.name)
+    doc = json.loads(old.read_text())
+    doc["review_view"].pop("sheet")
+    doc["review_view"]["timeline"] = []
+    legacy.write_text(json.dumps(doc))
+    view = dvdaudio.refresh_review_view(legacy)
+    assert (legacy.parent / view["sheet"]).is_file() and view["timeline"]
     ws.approvals.record(review="ld-clock", decision="APPROVED", note="well under a frame", actor="op",
                         evidence=_evidence(st), manifest=ws.store.load(), extra={"job": "b1", "step": "audio"})
     # the next run of the same job applies the approval; the step is not measured again

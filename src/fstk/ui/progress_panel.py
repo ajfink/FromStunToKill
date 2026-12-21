@@ -39,7 +39,7 @@ from fstk.workflow.progress import (
     ProgressTracker,
     Snapshot,
     StepProgress,
-    file_transfer_line,
+    file_row,
     format_duration,
     is_space_block,
     percent,
@@ -47,6 +47,9 @@ from fstk.workflow.progress import (
 
 STATUS_TEXT = STATUS_WORDS                       # kept for older imports
 SCALE = 1000
+#: rows kept under a download step, one per file downloading at once (shown only while a file is)
+FILE_ROWS = 2
+FILE_STAGES = frozenset({"archive-download"})
 DONE_MARK = "✓ "
 
 #: steps with nothing to restart: never run, or running now
@@ -129,6 +132,9 @@ class ProgressPanel(QWidget):
         self._stage_rows: dict[int, tuple[str, list[str], list[int], list[dict]]] = {}
         self._folded: set[int] = set()
         self._auto_folded: set[int] = set()
+        #: step id → its per-file rows (table row, bar, its stage row)
+        self._file_rows: dict[str, list[tuple[int, QProgressBar]]] = {}
+        self._file_stage: dict[str, int] = {}
         head = self.table.horizontalHeader()
         # every column is the person's to size: drag an edge (the last one fills what is left over)
         head.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
@@ -243,6 +249,7 @@ class ProgressPanel(QWidget):
         self.table.setRowCount(0)
         self.table.clearSpans()
         self._step_row, self._row_step, self._stage_rows = {}, {}, {}
+        self._file_rows, self._file_stage = {}, {}
         self._folded, self._auto_folded = set(), set()
         self.final_row, self.final_link = None, None
         if tracker is None:
@@ -257,7 +264,11 @@ class ProgressPanel(QWidget):
                 earlier = list(self.earlier_source(getattr(tracker, "plan", None)) or [])
             except Exception:                                # a record of the past, never a reason not to show
                 earlier = []
-        layout = stage_layout(list(tracker.steps.values()), earlier)
+        layout = []
+        for entry in stage_layout(list(tracker.steps.values()), earlier):
+            layout.append(entry)
+            if entry[0] == "step" and entry[1].stage in FILE_STAGES:     # one row per file downloading at once
+                layout += [("file", entry[1], i) for i in range(FILE_ROWS)]
         self.table.setRowCount(len(layout))
         import fstk.stages  # noqa: F401 - registers every stage, for the titles
         from fstk.stages.base import REGISTRY
@@ -270,6 +281,9 @@ class ProgressPanel(QWidget):
             if entry[0] == "earlier":
                 self._add_earlier_row(row, entry[1])
                 self._stage_rows[stage_row][2].append(row)
+                continue
+            if entry[0] == "file":
+                self._add_file_row(row, entry[1].id, stage_row)
                 continue
             step = entry[1]
             self._step_row[step.id], self._row_step[row] = row, step.id
@@ -434,6 +448,48 @@ class ProgressPanel(QWidget):
                 item.setForeground(status_colour("passed"))
             self.table.setItem(row, col, item)
 
+    def _add_file_row(self, row: int, step_id: str, stage_row: int) -> None:
+        """A row for one file of a download (hidden until a file is downloading in it)."""
+        for col in (0, 1, 3, 5):
+            item = QTableWidgetItem("")
+            item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            self.table.setItem(row, col, item)
+        bar = QProgressBar()
+        bar.setRange(0, SCALE)
+        bar.setTextVisible(True)
+        holder = QWidget()
+        bl = QHBoxLayout(holder)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.addWidget(bar)
+        self.table.setCellWidget(row, 2, holder)
+        self.table.setRowHidden(row, True)
+        self._file_rows.setdefault(step_id, []).append((row, bar))
+        self._file_stage[step_id] = stage_row
+
+    def _fill_file_rows(self, step: StepProgress, running: bool) -> int:
+        """Fill the step's file rows from the tracker; returns how many files are shown."""
+        rows = self._file_rows.get(step.id)
+        if not rows:
+            return 0
+        files = self.tracker.file_transfers(step.id) if self.tracker is not None and running else []
+        folded = self._file_stage.get(step.id) in self._folded
+        for i, (row, bar) in enumerate(rows):
+            if i >= len(files):
+                self.table.setRowHidden(row, True)
+                continue
+            fr = file_row(files[i])
+            texts = {0: f"    ↳ {fr.label}", 1: fr.status,
+                     3: "" if fr.left_s is None else f"≈{format_duration(fr.left_s)} left",
+                     5: f"{files[i].name} — {fr.detail}"}
+            for col, text in texts.items():
+                item = self.table.item(row, col)
+                item.setText(text)
+                item.setToolTip(f"{files[i].name}\n{fr.detail}")
+            bar.setValue(round(fr.fraction * SCALE))
+            bar.setFormat(percent(fr.fraction))
+            self.table.setRowHidden(row, folded)
+        return min(len(files), len(rows))
+
     def _add_stage_row(self, row: int, name: str, step_ids: list[str], earlier: list[dict] | None = None) -> None:
         item = QTableWidgetItem(name)
         f = item.font()
@@ -458,6 +514,10 @@ class ProgressPanel(QWidget):
                 self.table.setRowHidden(r, fold)
         for r in self._stage_rows[row][2]:
             self.table.setRowHidden(r, fold)
+        for sid in self._stage_rows[row][1]:                   # file rows: hidden when folded, else as they are
+            step = self.tracker.steps.get(sid) if self.tracker is not None else None
+            if step is not None and sid in self._file_rows:
+                self._fill_file_rows(step, step.status == "running")
         self._stage_row_text(row)
 
     def scroll_to_stage(self, name: str) -> None:
@@ -730,15 +790,13 @@ class ProgressPanel(QWidget):
         moving = self.tracker.transfer_line(step.id) if self.tracker and running else ""
         if moving:                                          # bytes and speed first, then the file (owner 2026-12-14)
             msg = f"{moving} — {msg}" if msg else moving
-        file_lines = self.tracker.file_transfers(step.id) if self.tracker and running else []
-        if file_lines:
-            msg = "\n".join([msg, *(file_transfer_line(f) for f in file_lines)] if msg
-                            else [file_transfer_line(f) for f in file_lines])
+        shown_files = self._fill_file_rows(step, running)
+        if shown_files:             # the files have rows of their own below: this row is the summary
+            n = f"{shown_files} file{'s' if shown_files > 1 else ''} downloading"
+            msg = f"{moving} · {n}" if moving else n
         item = QTableWidgetItem(msg)
         item.setToolTip(msg or self.table.item(row, 0).toolTip())
         self.table.setItem(row, 5, item)
-        default_height = self.table.verticalHeader().defaultSectionSize()
-        self.table.setRowHeight(row, max(default_height, default_height * (1 + len(file_lines))))
         if step.status in ("failed", "blocked", "stale"):
             self.table.item(row, 0).setForeground(status_colour("failed"))
         else:

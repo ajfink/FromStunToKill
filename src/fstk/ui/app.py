@@ -353,7 +353,7 @@ class MainWindow(QMainWindow):
         self.thread: QThread | None = None
         self.worker: PlanWorker | None = None
         self.setWindowTitle(self.idle_title())
-        self.resize(1280, 800)
+        self.resize(*self.default_size())
         self.catalog_thread: QThread | None = None
         self.bundle_thread: QThread | None = None
         self.bundle_worker: BundleWorker | None = None
@@ -1318,6 +1318,12 @@ class MainWindow(QMainWindow):
         p = self._pending[row]
         name = self.REVIEW_NAMES.get(p.review, p.review)
         view, report = load_review_view(p.evidence)
+        if p.review == "ld-clock" and report is not None and not view.get("sheet"):
+            # a CP265 report has no chart yet: draw it from the clock the report recorded
+            with contextlib.suppress(Exception):
+                from fstk.stages.dvdaudio import refresh_review_view
+
+                view = refresh_review_view(report)
         summary = self._review_summary(p.evidence)
         if p.review == "programme-start":
             # This review asks for a choice, not a binary approval. The existing thumbnail chooser records the
@@ -1595,6 +1601,20 @@ class MainWindow(QMainWindow):
         build.SHOW_COMMIT = on
         self.progress_panel.developer = on
         self.run_button.setVisible(on)
+
+    #: the window's size when it opens (owner 2026-12-21: wider than 1280, so the "What it is doing" text fits)
+    DEFAULT_SIZE: ClassVar[tuple[int, int]] = (1480, 820)
+
+    def default_size(self) -> tuple[int, int]:
+        """``DEFAULT_SIZE``, made smaller where the screen is (it always fits with a margin)."""
+        from PySide6.QtGui import QGuiApplication
+
+        w, h = self.DEFAULT_SIZE
+        screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            w, h = min(w, avail.width() - 40), min(h, avail.height() - 40)
+        return max(w, 900), max(h, 600)
 
     def idle_title(self) -> str:
         from fstk.build import RUNNING

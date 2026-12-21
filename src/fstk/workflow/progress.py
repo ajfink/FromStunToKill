@@ -123,6 +123,46 @@ def file_transfer_line(item: FileTransferSnapshot) -> str:
     return f"{label} · {speed(item.rate) or 'measuring speed'}"
 
 
+#: the state word of a file's own row in the Progress table
+FILE_STATE_WORDS = {"starting": "starting", "downloading": "downloading", "checking": "checking MD5",
+                    "waiting": "retrying"}
+
+
+@dataclass(frozen=True)
+class FileRow:
+    """One downloading file as a row of its own under the download step (owner 2026-12-21)."""
+    label: str              # the short name: what is left after the episode's own name ("P6.tbc")
+    status: str
+    fraction: float
+    left_s: float | None    # this file's time left at its own speed, or None
+    detail: str             # "28.33 of 74.23 GiB · 2.9 MB/s"
+
+
+def file_row(item: FileTransferSnapshot) -> FileRow:
+    from fstk.core.rate import speed
+
+    gib = 1024 ** 3
+    total = max(1, item.total)
+    status = FILE_STATE_WORDS.get(item.state, item.state)
+    if item.state == "checking":
+        fraction = item.checking_done / total
+        detail = f"{item.checking_done / gib:.2f} of {item.total / gib:.2f} GiB read to check it"
+        left = None
+    else:
+        fraction = item.done / total
+        detail = f"{item.done / gib:.2f} of {item.total / gib:.2f} GiB"
+        left = None
+        if item.state == "downloading" and item.stalled_for is not None:
+            status = "stalled"
+            detail += f" · nothing for {int(item.stalled_for)} s"
+        elif item.state == "downloading":
+            detail += f" · {speed(item.rate) or 'measuring speed'}"
+            if item.rate and item.rate > 0:
+                left = max(0, item.total - item.done) / item.rate
+    label = item.name.rsplit("-", 1)[-1].strip() or item.name
+    return FileRow(label, status, min(max(fraction, 0.0), 1.0), left, detail)
+
+
 def worst_first(items, status_of) -> list:
     """Problems ordered most serious first (failed, blocked, interrupted, out of date), plan order within each."""
     probs = [x for x in items if status_of(x) in SEVERITY]
@@ -512,6 +552,8 @@ class ProgressTracker:
             return
         if step.rate is None:
             step.rate = RateEstimator(self.clock)
+        elif total is not None and step.rate.total is not None and total != step.rate.total:
+            step.rate.rebase(done, total)                  # another counter: its starting point is not moved bytes
         step.rate.update(done, total, phase)
         step.check_rate = None
 

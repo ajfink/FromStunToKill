@@ -1991,3 +1991,32 @@ def test_the_picker_never_begins_the_episode_that_happens_to_be_shown(services, 
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warned.append(a[2]))
     w.open_picker()
     assert ran == [] and warned and "S04E03" in warned[0] and w.episode == shown
+
+
+def test_developer_mode_switches_the_log_detail_to_detailed(services, qtbot):
+    """Owner 2026-12-21: turning on developer mode turns on Detailed (DEBUG) logging; off goes back to Normal."""
+    dlg = _settings_dialog(services)
+    qtbot.addWidget(dlg)
+    dlg.developer.setChecked(False)
+    dlg.log_level.setCurrentIndex(dlg.log_level.findData("INFO"))
+    dlg.developer.setChecked(True)
+    assert dlg.log_level.currentData() == "DEBUG"
+    dlg.developer.setChecked(False)
+    assert dlg.log_level.currentData() == "INFO"
+    dlg.log_level.setCurrentIndex(dlg.log_level.findData("WARNING"))
+    dlg.developer.setChecked(True)
+    dlg.developer.setChecked(False)
+    assert dlg.log_level.currentData() == "INFO"
+
+
+def test_the_window_opens_wider_but_never_past_the_screen(services, qtbot):
+    from PySide6.QtGui import QGuiApplication
+
+    from fstk.ui.app import MainWindow
+
+    w = MainWindow(services, actor="op")
+    qtbot.addWidget(w)
+    avail = QGuiApplication.primaryScreen().availableGeometry()
+    width, height = w.default_size()
+    assert width == min(MainWindow.DEFAULT_SIZE[0], avail.width() - 40) or width == 900
+    assert width <= max(900, avail.width()) and MainWindow.DEFAULT_SIZE[0] > 1280

@@ -1,9 +1,10 @@
 """Choose the DVD for one episode: a file found by its episode number, one you browse to, or "no DVD"."""
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -23,6 +24,49 @@ from PySide6.QtWidgets import (
 from fstk.ui.services import Services
 
 VIDEO_FILTER = "Video (*.mkv *.mp4 *.m4v *.mov *.ts *.m2ts *.vob *.iso);;All files (*)"
+#: a search gives up after this long and keeps what it found (a share with years of backups never ends)
+SEARCH_TIME_LIMIT_S = 60.0
+#: searches still running after their window closed or a new search began: kept until they finish (they stop at
+#: the next folder); their threads never hold up quitting the app
+_RUNNING: set = set()
+
+
+class _Search(QObject):
+    """The folder search, off the window's thread (Minty 2026-12-21: searching a Time Capsule share on the window's
+    thread froze it for a minute and the system offered to force-quit the app)."""
+
+    # each carries the search's number, so a window takes only its current search's news; connected to the
+    # window's own methods, Qt queues them onto the window's thread and drops them once the window is gone
+    progress = Signal(int, int, int)            # search, folders looked in, files found
+    finished_with = Signal(int, object, str)    # search, SearchResult or None (folder unreachable), the folder
+    _numbers = 0
+
+    def __init__(self, services: Services, episode: str, folder: str, any_video: bool):
+        super().__init__()
+        self.services, self.episode, self.folder, self.any_video = services, episode, folder, any_video
+        self.canceled = False
+        _Search._numbers += 1
+        self.number = _Search._numbers
+
+    def start(self) -> None:
+        _RUNNING.add(self)
+        threading.Thread(target=self._run, name="dvd-search", daemon=True).start()
+
+    def _run(self) -> None:
+        try:
+            try:
+                reachable = Path(self.folder).is_dir()
+            except OSError:
+                reachable = False
+            if not reachable:
+                self.finished_with.emit(self.number, None, self.folder)
+                return
+            hits = self.services.dvd_search(self.episode, self.folder, any_video=self.any_video,
+                                            time_limit_s=SEARCH_TIME_LIMIT_S, cancel=lambda: self.canceled,
+                                            on_progress=lambda n, k: self.progress.emit(self.number, n, k))
+            self.finished_with.emit(self.number, hits, self.folder)
+        finally:
+            _RUNNING.discard(self)
 
 
 class DvdDialog(QDialog):
@@ -30,6 +74,7 @@ class DvdDialog(QDialog):
         super().__init__(parent)
         self.services, self.episode, self.actor = services, episode, actor
         self.changed = False
+        self._search: _Search | None = None
         self.setWindowTitle(f"DVD for {episode}")
         self.resize(760, 460)
         outer = QVBoxLayout(self)
@@ -74,7 +119,7 @@ class DvdDialog(QDialog):
         self.browse_folder = QPushButton("Folder…")
         self.browse_folder.clicked.connect(self._browse_folder)
         self.search_button = QPushButton("Search")
-        self.search_button.clicked.connect(self.search)
+        self.search_button.clicked.connect(lambda: self._stop_search() if self._search else self.search())
         self.remember = QPushButton("Remember folder")
         self.remember.clicked.connect(self.remember_folder)
         for w in (self.folder, self.browse_folder, self.search_button, self.remember):
@@ -176,27 +221,56 @@ class DvdDialog(QDialog):
             self.search()
 
     def search(self, *_args) -> None:
+        """Search the folder in the background; the window stays usable and a new search replaces the old one."""
         self.found.clear()
+        self._stop_search()
         text = self.folder.text().strip().strip('"')
         if not text:
             self.status.setText("Type or choose a folder to search.")
             return
-        try:
-            reachable = Path(text).is_dir()
-        except OSError:
-            reachable = False
-        if not reachable:
+        worker = _Search(self.services, self.episode, text, self.every.isChecked())
+        worker.progress.connect(self._searching, Qt.ConnectionType.QueuedConnection)
+        worker.finished_with.connect(self._searched, Qt.ConnectionType.QueuedConnection)
+        self._search = worker
+        self.status.setText(f"Searching {text} …")
+        self.search_button.setText("Stop")
+        worker.start()
+
+    def _stop_search(self) -> None:
+        if self._search is not None:
+            self._search.canceled = True
+            self._search = None
+        self.search_button.setText("Search")
+
+    def _searching(self, number: int, folders: int, files: int) -> None:
+        if self._search is not None and number == self._search.number:
+            self.status.setText(f"Searching {self._search.folder} … {folders:,} folders looked in, {files} file(s) "
+                                "found")
+
+    def _searched(self, number: int, hits, folder: str) -> None:
+        if self._search is None or number != self._search.number:     # an older search, replaced or stopped
+            return
+        self._search = None
+        self.search_button.setText("Search")
+        if hits is None:
             self.status.setText("That folder cannot be reached from this computer (is the drive or share connected?).")
             return
-        hits = self.services.dvd_search(self.episode, text, any_video=self.every.isChecked())
         for h in hits:
             self.found.addItem(str(h))
         if hits:
             self.found.setCurrentRow(0)
-            self.status.setText(f"{len(hits)} file(s) found; choose one.")
+        stopped = getattr(hits, "stopped", "")
+        partly = (f" The search {stopped} ({hits.folders:,} folders looked in); point it at a narrower folder to "
+                  "look further." if stopped else "")
+        if hits:
+            self.status.setText(f"{len(hits)} file(s) found; choose one.{partly}")
         else:
-            self.status.setText("Nothing found for this episode number here. Tick 'List every video file', "
-                                "search another folder, or choose the file yourself.")
+            self.status.setText("Nothing found for this episode number here." + partly + " Tick 'List every video "
+                                "file', search another folder, or choose the file yourself.")
+
+    def done(self, result: int) -> None:                   # Close, Esc, the window's X: stop a running search
+        self._stop_search()
+        super().done(result)
 
     def _record(self, file: str | None) -> None:
         try:
@@ -215,7 +289,8 @@ class DvdDialog(QDialog):
         """Make the choice visible: the file's folder in the search box, the file listed and selected."""
         if not self.folder.text().strip():
             self.folder.setText(str(Path(file).parent))
-        self.search()
+        self._stop_search()                              # no new search of the folder for this: list the file
+        self.found.clear()
         match = self.found.findItems(file, Qt.MatchFlag.MatchExactly)
         if not match:
             self.found.addItem(file)

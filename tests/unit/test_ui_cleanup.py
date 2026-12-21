@@ -849,3 +849,35 @@ def test_developer_mode_turns_on_detailed_logging(qtbot, tmp_path):
         assert logging.getLogger("fstk").level == logging.INFO
     finally:
         logging.getLogger("fstk").setLevel(before)
+
+
+@pytest.mark.gui
+def test_the_dvd_window_searches_without_freezing(services, tmp_path, qtbot, monkeypatch):  # noqa: F811
+    """Minty 2026-12-21: the search ran on the window's thread; a slow share froze the app until Force Quit."""
+    import threading
+
+    from fstk.ui import dvd as dvd_ui
+
+    gate = threading.Event()
+    real = services.dvd_search
+
+    def slow(episode, folder=None, **kw):
+        gate.wait(5)                                   # a share that takes its time
+        return real(episode, folder, **kw)
+
+    monkeypatch.setattr(services, "dvd_search", slow)
+    rip = tmp_path / "rips" / "DS9 S01E20.mkv"
+    rip.parent.mkdir()
+    rip.write_bytes(b"x")
+    services.set_dvd_root(str(rip.parent))
+    dlg = dvd_ui.DvdDialog(services, str(EP), "op")    # opens at once: the search runs in the background
+    qtbot.addWidget(dlg)
+    assert dlg.status.text().startswith("Searching") and dlg.search_button.text() == "Stop"
+    gate.set()
+    qtbot.waitUntil(lambda: dlg.found.count() == 1, timeout=5000)
+    assert dlg.found.item(0).text() == str(rip) and dlg.search_button.text() == "Search"
+    gate.clear()
+    dlg.search()                                        # closing during a search stops it and leaves no thread hanging
+    dlg.done(0)
+    gate.set()
+    qtbot.waitUntil(lambda: not dvd_ui._RUNNING, timeout=5000)

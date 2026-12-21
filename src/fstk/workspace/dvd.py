@@ -4,13 +4,30 @@ Shared by the ``fstk episode dvd`` command and the DVD dialog in the app, so bot
 """
 from __future__ import annotations
 
+import os
 import re
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 from fstk.core.errors import FstkError
 
 VIDEO_EXTENSIONS = frozenset({".mkv", ".mp4", ".m4v", ".mov", ".ts", ".m2ts", ".vob", ".iso"})
 _SKIP = 5000                  # a runaway search of a huge share stops listing here
+#: DVD rips sit a few folders down (show / season / disc); deeper is someone else's tree
+MAX_DEPTH = 6
+#: folders never searched: backups and app bundles hold huge numbers of files and never a DVD rip (Minty
+#: 2026-12-21: a search of a Time Capsule share froze the DVD window for a minute)
+SKIP_DIRS = frozenset(n.casefold() for n in (
+    "Backups.backupdb", "$RECYCLE.BIN", "System Volume Information", "lost+found", "node_modules",
+    "@eaDir", "#recycle", "Recycled", "RECYCLER", "Photos Library.photoslibrary"))
+SKIP_SUFFIXES = (".sparsebundle", ".backupbundle", ".photoslibrary", ".app", ".bundle", ".fcpbundle",
+                 ".tmbackup", ".dmg", ".pkg")
+
+
+def _skip_dir(name: str) -> bool:
+    low = name.casefold()
+    return name.startswith(".") or low in SKIP_DIRS or low.endswith(SKIP_SUFFIXES)
 
 
 _CODES = re.compile(r"s(\d{1,2})\s*e(\d{1,3})(?:\s*-\s*e?(\d{1,3}))?", re.IGNORECASE)
@@ -31,24 +48,62 @@ def names_episode(name: str, code: str) -> bool:
     return False
 
 
-def find_dvd(dvd_root: Path, code: str, *, any_video: bool = False) -> list[Path]:
+class SearchResult(list):
+    """``find_dvd``'s files, plus how the search went: ``folders`` looked in, ``stopped`` ("" when complete, else
+    why it stopped early: canceled, the time limit, too many files)."""
+
+    folders: int = 0
+    stopped: str = ""
+
+
+def find_dvd(dvd_root: Path, code: str, *, any_video: bool = False, max_depth: int = MAX_DEPTH,
+             time_limit_s: float | None = None, cancel: Callable[[], bool] | None = None,
+             on_progress: Callable[[int, int], None] | None = None) -> SearchResult:
     """Video files under ``dvd_root`` whose name carries the episode code (S01E20), case-insensitive.
 
-    ``any_video`` lists every video file instead (to pick one whose name does not carry the code).
+    ``any_video`` lists every video file instead (to pick one whose name does not carry the code). Walks at most
+    ``max_depth`` folders down, never into hidden folders, backups or app bundles (``SKIP_DIRS``,
+    ``SKIP_SUFFIXES``), never follows links, and stops when ``cancel()`` says so or after ``time_limit_s``;
+    ``on_progress(folders, files found)`` is called as it goes. A folder that cannot be read is passed over.
     """
+    result = SearchResult()
+    started = time.monotonic()
     try:
         if not dvd_root.is_dir():
-            return []
-        hits: list[Path] = []
-        for p in dvd_root.rglob("*"):
-            if p.suffix.lower() in VIDEO_EXTENSIONS and p.is_file() \
-                    and (any_video or names_episode(p.name, code)):
-                hits.append(p)
-                if len(hits) >= _SKIP:
-                    break
+            return result
     except OSError:
-        return []
-    return sorted(hits)
+        return result
+    stack: list[tuple[str, int]] = [(str(dvd_root), 0)]
+    while stack:
+        if cancel is not None and cancel():
+            result.stopped = "canceled"
+            break
+        if time_limit_s is not None and time.monotonic() - started > time_limit_s:
+            result.stopped = f"stopped after {time_limit_s:.0f} s"
+            break
+        folder, depth = stack.pop()
+        result.folders += 1
+        try:
+            with os.scandir(folder) as entries:
+                for e in entries:
+                    try:
+                        if e.is_dir(follow_symlinks=False):
+                            if depth < max_depth and not _skip_dir(e.name):
+                                stack.append((e.path, depth + 1))
+                        elif os.path.splitext(e.name)[1].lower() in VIDEO_EXTENSIONS \
+                                and (any_video or names_episode(e.name, code)) and e.is_file():
+                            result.append(Path(e.path))
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+        if on_progress is not None:
+            on_progress(result.folders, len(result))
+        if len(result) >= _SKIP:
+            result.stopped = f"stopped at {_SKIP} files"
+            break
+    result.sort()
+    return result
 
 
 def dvd_status(manifest) -> dict:

@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP273 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP274 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP267 (CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -5387,4 +5387,16 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - Rendered at 1420×824 (offscreen): picture ≈330 px with the steps folded, ≈260 px the first time with them open (was ≈30).
 - Tests: the Flex case (no list for one review, one-line headline with the rest in the tooltip, history folded, steps open once then folded, picture height), list sized for several reviews, shares saved and old pixel saves loaded. Ruff passed.
 - Not done (owner may pick later): side-by-side layout on wide screens (3), vertical thumbnails (4), "Look closer" and keys (6), font-relative sizes elsewhere (7), hideable episode list (9).
+
+
+## CP274 — the DVD window searches in the background (2026-12-21)
+
+- **Found (Minty debug bundle, three times):** Episode › Disc setup › Choose DVD froze the app for 45–60 s until the system offered Force Quit. The log has `action open-dvd` and then nothing from the window's thread until the restart. The dialog searched the DVD folder at once, on the window's thread: `find_dvd` was `rglob("*")` over the whole tree, and Minty's DVD folder is `/mnt/TimeCapsule`, a network share that also holds Time Machine backups (enormous numbers of files).
+- **Fix:**
+  - `workspace/dvd.find_dvd` walks with `os.scandir`, at most 6 folders deep, never into hidden folders, backups or bundles (`Backups.backupdb`, `*.sparsebundle`, `*.backupbundle`, `*.photoslibrary`, `*.app`, `$RECYCLE.BIN`, `System Volume Information`, …), never through links; it can be stopped (`cancel`), has a time limit, reports progress, and says how it ended (`SearchResult.folders`, `.stopped`). Files are only checked when their name already matches.
+  - `ui/dvd.DvdDialog` runs the search (including the "can this folder be reached" check) on a background thread: the window opens at once and stays usable, shows "Searching … n folders looked in", Search becomes Stop, a new search or closing the window stops the old one, and after 60 s it stops and keeps what it found, saying to point it at a narrower folder. Recording a file lists it without searching again.
+- Tests: the search skips backups, hidden and deep folders; it stops when asked and on its time limit; the window opens and stays responsive while a slow search runs, then shows the result; closing mid-search leaves nothing running. Ruff passed.
+- Thread safety: the search is a plain daemon thread (it never holds up quitting); its news is signals carrying the search's number, connected queued to the window's own methods, so a closed window or a replaced search gets nothing (a first version calling lambdas could run window code from the search thread; one parallel test run crashed a worker in a GUI test).
+- Found, not fixed (pre-existing, also on CP273): running `test_dvd_choice`, `test_ui_cleanup` and `test_diagnostics` together ends with "QThread: Destroyed while thread '' is still running" (CP273: the process hangs at exit; now it aborts at exit after all tests pass). Some window thread other than the bundle and DVD search is still running when the test process ends. Open item O29.
+- **Owner (Minty):** after the update, Choose DVD should open at once. Searching the whole Time Capsule can still take a while: point the DVD folder (Settings → Folders, or the window's Remember folder) at the folder that holds the rips, not the share's top.
 

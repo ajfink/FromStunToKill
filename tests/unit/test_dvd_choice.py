@@ -67,17 +67,19 @@ def test_dvd_dialog_finds_records_and_declines(services, tmp_path, qtbot):  # no
     qtbot.addWidget(dlg)
     assert not missing_tips(dlg)
     assert "no file is recorded" in dlg.state.text()
+    qtbot.waitUntil(lambda: dlg._search is None, timeout=5000)              # the search runs in the background
     assert dlg.found.count() == 1 and dlg.found.item(0).text() == str(hit)
     dlg.use_selected()
     assert dlg.changed and str(hit) in dlg.state.text()
     assert services.dvd_status(EP) == {"state": "set", "path": str(hit)}
     dlg.every.setChecked(True)
-    assert dlg.found.count() == 3
+    qtbot.waitUntil(lambda: dlg._search is None and dlg.found.count() == 3, timeout=5000)
     dlg.no_dvd()
     assert "no DVD" in dlg.state.text() and services.dvd_status(EP)["state"] == "none"
     dlg.folder.setText(str(tmp_path / "gone"))
     dlg.search()
-    assert "cannot be reached" in dlg.status.text() and dlg.found.count() == 0
+    qtbot.waitUntil(lambda: "cannot be reached" in dlg.status.text(), timeout=5000)
+    assert dlg.found.count() == 0
 
 
 @pytest.mark.gui
@@ -159,3 +161,28 @@ def test_any_job_start_records_the_missing_approval(tmp_path):
     st = Engine(prof, plan, actor="op").run()["steps"]["video-trim"]
     assert "no_dvd_proceed_approved" not in " ".join(st.get("issues") or [])
     assert ws.store.load().get("mode.no_dvd_proceed_approved") is True
+
+
+def test_the_search_skips_backups_hidden_folders_and_deep_trees(tmp_path):
+    """Minty 2026-12-21: searching a Time Capsule share walked its backups and froze the DVD window for a minute."""
+    root = tmp_path / "share"
+    good = root / "DS9" / "Season 3" / "Deep Space 9 - S03E16 - Prophet Motive.mkv"
+    good.parent.mkdir(parents=True)
+    good.write_bytes(b"x")
+    for skipped in ("Backups.backupdb/Mac/2026/DS9 S03E16.mkv", "Laptop.sparsebundle/bands/DS9 S03E16.mkv",
+                    ".hidden/DS9 S03E16.mkv", "a/b/c/d/e/f/g/DS9 S03E16.mkv"):
+        f = root / skipped
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x")
+    found = find_dvd(root, "S03E16")
+    assert found == [good] and found.stopped == "" and found.folders >= 3
+
+
+def test_the_search_stops_when_asked_or_out_of_time(tmp_path):
+    for i in range(30):
+        (tmp_path / f"d{i}").mkdir()
+    seen = []
+    stopped = find_dvd(tmp_path, "S01E01", cancel=lambda: len(seen) >= 3, on_progress=lambda n, k: seen.append(n))
+    assert stopped.stopped == "canceled" and stopped.folders == 3
+    timed = find_dvd(tmp_path, "S01E01", time_limit_s=0.0)
+    assert timed.stopped.startswith("stopped after")

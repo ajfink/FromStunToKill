@@ -1025,13 +1025,14 @@ class Services:
         return dvd_status(self.workspace(episode).store.load())
 
     def dvd_search(self, episode: str | EpisodeId, folder: str | Path | None = None, *,
-                   any_video: bool = False) -> list[Path]:
-        """Candidate DVD files: named with the episode code under ``folder`` (default: the profile's dvd_root)."""
-        from fstk.workspace.dvd import find_dvd
+                   any_video: bool = False, **walk) -> list[Path]:
+        """Candidate DVD files: named with the episode code under ``folder`` (default: the profile's dvd_root).
+        ``walk``: ``find_dvd``'s time limit, cancel and progress (the DVD window searches in the background)."""
+        from fstk.workspace.dvd import SearchResult, find_dvd
 
         ep = episode if isinstance(episode, EpisodeId) else EpisodeId.parse(episode)
         root = folder or (self.profile.sources or {}).get("dvd_root") or ""
-        return find_dvd(Path(root), ep.code, any_video=any_video) if root else []
+        return find_dvd(Path(root), ep.code, any_video=any_video, **walk) if root else SearchResult()
 
     def set_dvd_root(self, folder: str | Path | None) -> bool:
         """Remember ``folder`` as the profile's DVD rips folder (what Settings → Folders edits). True if it changed."""

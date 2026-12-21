@@ -8,11 +8,11 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP264 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP265 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP264 (CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
-**Updated:** 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).
+**Updated:** 2026-12-21 by Claude (CP265: borderline LaserDisc sound timing is now a review, not a dead end; earlier: 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).)
 
 ## In progress / open
 
@@ -5290,3 +5290,13 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 
 - Committed the app-saved opening pack `DS9/S04E05.npz` (Indiscretion, DVD opening frame 32, 19.987 s, runner-up NCC 0.588) and its `index.json` entry, at the owner's request. Opening-pack tests pass (see validation).
 - Not committed: `VOY/S01E02.npz` stays out, as the owner decided earlier (CP156-era note); it is still untracked on W:.
+
+
+## CP265 — borderline LaserDisc sound timing waits for a review (2026-12-21)
+
+- **Found:** the owner's Legion debug bundle (S01E15, CP264): "Sync LaserDisc stereo" (`dvd-ld-audio`) stopped as *blocked* with "origin standard error 6.5 ms" (limit 5.0). The step raised a plain `GateError` for any miss, so there was nothing to approve; the only action was "restart from here", which measures the same files and gets the same number. Everything after it (retime, audio quality, QC, remux, report) waited behind it. 6.5 ms is about one fifth of a LaserDisc frame (33 ms).
+- **Change:** a new review, `ld-clock` ("LaserDisc sound timing"). Between the automatic limits (`ACCEPT`: origin ≤ 5 ms, rate ≤ 5 ppm, leave-one-out spread ≤ 5 ppm, ≥ 40 windows, ≥ 80% coverage) and the outer limits (`REVIEWABLE`: ≤ 12 ms / 12 ppm / 12 ppm, ≥ 20 windows, ≥ 50% coverage) the step builds the tracks as before, writes the numbers and a plain explanation into its report, and waits on the Reviews tab (headline "DECIDE"). Approve commits the measured values and the run continues; Reject measures again. Past the outer limits the step still stops, now with a message saying so and pointing at the picture match. A measurement inside the automatic limits needs no review, as before.
+- **No quality effect on passing episodes:** the measurement, thresholds for auto-acceptance and the built tracks are unchanged. The later retime check and the delivery A/V check still follow.
+- Tests: borderline fit waits, commits nothing, and is applied on the next run once approved; a fit past the outer limits still blocks; limit split unit test. Ruff passed. `docs/stage-reference.md` regenerated (it also picks up earlier drift).
+- **To do on S01E15 (owner):** update the machine, then "Restart from here" on Sync LaserDisc stereo; it should now stop at the Reviews tab instead of blocking.
+

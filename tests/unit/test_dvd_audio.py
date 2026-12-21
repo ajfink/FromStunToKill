@@ -79,3 +79,20 @@ def test_part_two_on_a_feature_dvd_ignores_a_matching_cue_in_part_one():
     assert abs(fit.rate_hz - 44100 / SLOPE) < 0.1 and fit.windows_used >= 15
     s_lo, s_hi = da.ActMap(acts).dvd_span_s()
     assert abs(s_lo - (lead - 30 / FPS)) < 1.0 and s_hi > lead + 300
+
+
+def _fit(**kw):
+    base = dict(slope=1.0, intercept_s=1.0, rate_hz=44100.0, rate_ppm=0.0, residual_mad_ms=1.0, residual_max_ms=3.0,
+                windows_used=80, windows_total=90, coverage=0.95, loo_rate_ppm_range=[-1.0, 1.0],
+                intercept_stderr_ms=2.0, slope_stderr_ppm=1.0)
+    return da.ClockFit(**{**base, **kw})
+
+
+def test_clock_limits_split_accepted_reviewable_and_too_poor():
+    from fstk.stages import dvdaudio as st
+
+    good, border, poor = _fit(), _fit(intercept_stderr_ms=6.5), _fit(intercept_stderr_ms=40.0, windows_used=8)
+    assert st.clock_issues(good) == [] and st.clock_issues(good, st.reviewable_limits()) == []
+    assert "origin standard error 6.5 ms" in st.clock_issues(border)[0]       # S01E15, 2026-12-21
+    assert st.clock_issues(border, st.reviewable_limits()) == []              # a person may approve it
+    assert len(st.clock_issues(poor, st.reviewable_limits())) == 2             # too few windows and too wide: stop

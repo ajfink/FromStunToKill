@@ -132,3 +132,36 @@ def test_retime_places_dvd_51_and_subtitles_on_the_ld_timeline(env):
     h, mi, rest = stamp.split(":")
     sec, ms = rest.split(",")
     assert abs(int(h) * 3600 + int(mi) * 60 + int(sec) + int(ms) / 1000 - first) < 0.01
+
+
+def _evidence(st):
+    from pathlib import Path
+    return [Path(fp["path"]) for fp in st["outputs"]]
+
+
+def test_a_borderline_clock_waits_for_a_review_and_is_used_once_approved(env, monkeypatch):
+    prof, ws = env
+    monkeypatch.setitem(dvdaudio.ACCEPT, "max_intercept_stderr_ms", 1e-9)     # every real fit is "a little past it"
+    state = run(prof, "b1")
+    st = state["steps"]["audio"]
+    assert st["status"] == "awaiting-review", st.get("issues")
+    assert ws.store.load().get("audio.rate_method") is None                  # nothing committed before a decision
+    rep = json.loads(next(p for p in _evidence(st) if p.suffix == ".json").read_text())
+    assert rep["held_for_review"] and "origin standard error" in rep["held_for_review"][0]
+    assert rep["review_view"]["verdict"] == "DECIDE" and "picture frame" in rep["review_summary"]
+    ws.approvals.record(review="ld-clock", decision="APPROVED", note="well under a frame", actor="op",
+                        evidence=_evidence(st), manifest=ws.store.load(), extra={"job": "b1", "step": "audio"})
+    # the next run of the same job applies the approval; the step is not measured again
+    after = run(prof, "b1")["steps"]["audio"]
+    assert after["status"] == "passed", after.get("issues")
+    m = ws.store.load()
+    assert m.get("audio.rate_method") == "dvd-referenced-clock" and m.artifact("ld_synced")
+
+
+def test_a_clock_too_imprecise_even_for_review_still_stops(env, monkeypatch):
+    prof, _ws = env
+    monkeypatch.setitem(dvdaudio.ACCEPT, "max_intercept_stderr_ms", 1e-9)
+    monkeypatch.setitem(dvdaudio.REVIEWABLE, "max_intercept_stderr_ms", 1e-9)
+    st = run(prof, "c1")["steps"]["audio"]
+    assert st["status"] == "blocked"
+    assert "too imprecise to use" in st["issues"][0] and "picture match" in st["issues"][0]

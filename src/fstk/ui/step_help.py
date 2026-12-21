@@ -40,7 +40,7 @@ FORMER_NAMES: dict[str, str] = {
 #: reviews by their person-facing name (ids unchanged)
 REVIEW_NAMES: dict[str, str] = {"dvd-alignment": "LaserDisc-to-DVD match", "cadence-review": "Film frames",
                                 "programme-start": "Program start", "retime-audio": "Moved DVD 5.1",
-                                "delivery": "Sync check and approval"}
+                                "delivery": "Sync check and approval", "ld-clock": "LaserDisc sound timing"}
 
 #: the eight stages a person sees (UI plan): (name, overview.GROUPS group or "Delivered")
 STAGES: list[tuple[str, str]] = [("Download", "Download"), ("Combine", "Stack"), ("Line up", "Align"),
@@ -164,7 +164,8 @@ STEP_HELP: dict[str, tuple[str, str, str]] = {
         ""),
     "dvd-ld-audio": (
         "Times the LaserDisc stereo against the DVD through the picture alignment and builds a sample-exact LD "
-        "track at the measured rate.",
+        "track at the measured rate. If the timing is only a little less precise than the automatic limit, it "
+        "waits for you on the Reviews tab (Approve, or Reject to measure again); a much worse one stops.",
         "The LD stereo track, in sync with the picture.",
         ""),
     "dvd-free-audio": (

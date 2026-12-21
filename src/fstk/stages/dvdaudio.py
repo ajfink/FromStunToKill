@@ -41,6 +41,11 @@ RATE_METHOD = "dvd-referenced-clock"
 REPORT_SCHEMA = "fstk-dvd-ld-audio-v1"
 ACCEPT = {"min_windows": 40, "min_coverage": 0.8, "max_intercept_stderr_ms": 5.0, "max_slope_stderr_ppm": 5.0,
           "max_loo_spread_ppm": 5.0}
+#: Outer limits of a measurement a person may still approve (CP265). Between ``ACCEPT`` and these, the clock is
+#: precise to a fraction of a picture frame (a LaserDisc frame is 33 ms) but not to the automatic standard: the step waits
+#: for the ``ld-clock`` review. Past them there is too little to go on and the step stops.
+REVIEWABLE = {"min_windows": 20, "min_coverage": 0.5, "max_intercept_stderr_ms": 12.0, "max_slope_stderr_ppm": 12.0,
+              "max_loo_spread_ppm": 12.0}
 NOMINAL_1001_HZ = 44100.0 * 1000.0 / 1001.0
 
 
@@ -50,20 +55,46 @@ def _alignment_accepted(ctx, manifest):
     return ok, "accepted DVD alignment with act curves" if ok else "video.dvd_alignment (accepted) is required"
 
 
-def clock_issues(fit: da.ClockFit) -> list[str]:
+def reviewable_limits() -> dict:
+    """``REVIEWABLE``, never stricter than ``ACCEPT`` (a test or a future change that loosens ACCEPT keeps working)."""
+    return {**REVIEWABLE, "min_windows": min(REVIEWABLE["min_windows"], ACCEPT["min_windows"]),
+            "min_coverage": min(REVIEWABLE["min_coverage"], ACCEPT["min_coverage"]),
+            **{k: max(REVIEWABLE[k], ACCEPT[k]) for k in ("max_intercept_stderr_ms", "max_slope_stderr_ppm",
+                                                          "max_loo_spread_ppm")}}
+
+
+def clock_issues(fit: da.ClockFit, limits: dict | None = None) -> list[str]:
+    """What keeps a fit from the given limits (``ACCEPT``, the automatic standard, unless others are passed)."""
+    lim = ACCEPT if limits is None else limits
     issues = []
-    if fit.windows_used < ACCEPT["min_windows"]:
-        issues.append(f"only {fit.windows_used} usable windows (need {ACCEPT['min_windows']})")
-    if fit.coverage < ACCEPT["min_coverage"]:
-        issues.append(f"windows cover only {fit.coverage:.0%} of the side")
-    if fit.intercept_stderr_ms > ACCEPT["max_intercept_stderr_ms"]:
-        issues.append(f"origin standard error {fit.intercept_stderr_ms:.1f} ms")
-    if fit.slope_stderr_ppm > ACCEPT["max_slope_stderr_ppm"]:
-        issues.append(f"rate standard error {fit.slope_stderr_ppm:.1f} ppm")
+    if fit.windows_used < lim["min_windows"]:
+        issues.append(f"only {fit.windows_used} usable windows (need {lim['min_windows']})")
+    if fit.coverage < lim["min_coverage"]:
+        issues.append(f"windows cover only {fit.coverage:.0%} of the side (need {lim['min_coverage']:.0%})")
+    if fit.intercept_stderr_ms > lim["max_intercept_stderr_ms"]:
+        issues.append(f"origin standard error {fit.intercept_stderr_ms:.1f} ms (limit {lim['max_intercept_stderr_ms']:.1f})")
+    if fit.slope_stderr_ppm > lim["max_slope_stderr_ppm"]:
+        issues.append(f"rate standard error {fit.slope_stderr_ppm:.1f} ppm (limit {lim['max_slope_stderr_ppm']:.1f})")
     spread = fit.loo_rate_ppm_range[1] - fit.loo_rate_ppm_range[0]
-    if spread > ACCEPT["max_loo_spread_ppm"]:
-        issues.append(f"leave-one-out rate spread {spread:.1f} ppm")
+    if spread > lim["max_loo_spread_ppm"]:
+        issues.append(f"leave-one-out rate spread {spread:.1f} ppm (limit {lim['max_loo_spread_ppm']:.1f})")
     return issues
+
+
+def clock_review_view(fit: da.ClockFit, issues: list[str], duration_s: float) -> tuple[str, dict]:
+    """(plain summary, ``review_view``) for a borderline clock: what was measured, why it is held, what to decide."""
+    frame_ms = 1000.0 / da.FPS
+    summary = (f"The LaserDisc sound was timed against the DVD to ±{fit.intercept_stderr_ms:.1f} ms at the start and "
+               f"±{fit.slope_stderr_ppm:.1f} ppm in rate ({fit.windows_used} stretches, {fit.coverage:.0%} of the side). "
+               f"That is {fit.intercept_stderr_ms / frame_ms:.0%} of one picture frame, a little past what the app "
+               f"accepts on its own: {'; '.join(issues)}.")
+    view = {"verdict": "DECIDE", "tone": "warn", "headline": "the sound timing is close, but past the automatic limit",
+            "reasons": list(issues), "duration_s": duration_s, "timeline": [], "spots": [],
+            "how_to_look": ("Nothing to listen to here: the check is a number. Approve if a timing error under one "
+                            "picture frame is fine; the later checks (the moved DVD 5.1 against this sound, then the "
+                            "A/V check you do on the finished file) will still catch a real mismatch. Reject to "
+                            "measure again, for example after fixing the picture match.")}
+    return summary, view
 
 
 @register
@@ -80,6 +111,9 @@ class DvdLdAudio(Stage):
               "deliverable.ld_audio_source")
     writes_artifacts = ("ld_corrected", "ld_synced", "audio_timing_report")
     resource = "compute"
+    review = "ld-clock"
+    review_when = ("only when the measured clock is a little less precise than the automatic limits "
+                   "(a person approves it); far less precise stops the step")
 
     def plan(self, ctx, params):
         m = ctx.manifest
@@ -125,9 +159,11 @@ class DvdLdAudio(Stage):
         except ValueError as exc:
             raise GateError(f"the LD audio clock could not be measured against the DVD: {exc}") from None
         issues = clock_issues(fit)
-        if issues:
-            raise GateError("DVD-referenced LD clock not precise enough to accept automatically: "
-                            + "; ".join(issues))
+        too_poor = clock_issues(fit, reviewable_limits())
+        if too_poor:
+            raise GateError("DVD-referenced LD clock too imprecise to use, even with your approval: "
+                            + "; ".join(too_poor) + ". Restarting this step measures the same files again; "
+                            "check the picture match (LaserDisc to DVD) first.")
         offset_ms, drift_ppm = ld_correction({"audio.av_correction": m.get("audio.av_correction")})
         rate = fit.rate_hz / (1.0 + drift_ppm * 1e-6)
         base_skip = float(m.require("video.delta_s")) - fit.intercept_s
@@ -143,13 +179,19 @@ class DvdLdAudio(Stage):
                  "rate_minus_44100x1000/1001_ppm": round((fit.rate_hz / NOMINAL_1001_HZ - 1) * 1e6, 2)}
         report = {"schema": REPORT_SCHEMA, "created_utc": utc_now_iso(), "episode": str(ctx.episode), "run": d["run"],
                   "rate_method": RATE_METHOD, "dvd_stereo_stream": selector, "clock": fit.summary(),
-                  "acceptance": ACCEPT, "cross_checks": cross, "video_delta_s": m.get("video.delta_s"),
+                  "acceptance": ACCEPT, "reviewable_limits": reviewable_limits(), "held_for_review": issues,
+                  "cross_checks": cross, "video_delta_s": m.get("video.delta_s"),
                   "base_skip_s": base_skip, "av_correction": {"offset_ms": offset_ms, "drift_ppm": drift_ppm},
                   "effective_rate_hz": rate, "skip_s": skip, "start_sample": start, "target_samples": target,
                   "source_audio": str(source), "source_audio_sha256": sha256_file(source), "dvd": str(dvd),
                   "resample": built["resample"], "corrected": built["corrected"], "synced": built["synced"]}
-        atomic_write_json(d["report"], report)
         out = StepOutput(report=Path(d["report"]))
+        out.needs_review = bool(issues)
+        if issues:
+            summary, view = clock_review_view(fit, issues, target / 44100.0)
+            report["review_summary"], report["review_view"] = summary, view
+            out.notes.append(summary)
+        atomic_write_json(d["report"], report)
         note = (f"LD clock {fit.rate_hz:.4f} Hz ({fit.rate_ppm:+.1f} ppm ±{fit.slope_stderr_ppm:.1f}), WAV0 at master "
                 f"frame {wav0:.2f} (±{fit.intercept_stderr_ms:.1f} ms); {fit.windows_used} windows")
         out.measure("audio.rate_method", RATE_METHOD, note=note)

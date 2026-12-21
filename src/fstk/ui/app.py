@@ -1463,6 +1463,7 @@ class MainWindow(QMainWindow):
         "cadence-review": "Checked the flagged places: they are real video-shot or edited moments, not a broken "
                           "capture.",
         "retime-audio": "Listened at the flagged places: the 5.1 track lines up with the LaserDisc picture.",
+        "ld-clock": "The timing is good to well under one picture frame; the later checks will catch anything real.",
     }
 
     def _fill_decision_history(self, episode: str) -> None:

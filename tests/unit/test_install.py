@@ -1025,3 +1025,103 @@ def test_a_failed_refresh_is_recorded_for_its_build_and_cleared_after_a_good_one
     monkeypatch.setattr(launch, "refresh_local_copy", real)
     launch.code_root()
     assert not (launch.machine_dir() / launch.COPY_ERROR).exists()
+
+
+# ---------------------------------------------------------------- Decode-Orc's Flatpak (Minty, 2026-12-21)
+
+def _flatpak_machine(tmp_path, *, version="2.11.1", runs=True):
+    """A Linux machine with ffmpeg on PATH, a `flatpak` program and Decode-Orc installed as a Flatpak."""
+    env, bin_dir = _fake_machine(tmp_path)
+    _exe(bin_dir / "flatpak")
+    ran: list[list[str]] = []
+
+    def run(cmd):
+        ran.append(cmd)
+        if cmd[:2] == ["flatpak", "info"]:
+            return 0 if cmd[-1] == prov.ORC_FLATPAKS[0] else 1
+        if cmd[-1] == "--version" and Path(cmd[0]).name == "orc-cli":
+            return 0 if runs else 1
+        return 1
+
+    def run_text(cmd):
+        if cmd[:2] == ["flatpak", "info"]:
+            return f"Decode Orc - ...\n\n          ID: {cmd[-1]}\n     Version: {version}\n"
+        return " libx265"
+
+    return env, run, run_text, ran
+
+
+def test_the_wrapper_setup_writes_is_found_without_a_question(tmp_path):
+    """Minty: setup wrote …/tools/bin/orc-cli, then looked for …/tools/bin/orc and asked for a path."""
+    env, run, run_text, ran = _flatpak_machine(tmp_path)
+    path = tmp_path / "p" / "machine.json"
+    asked: list[str] = []
+    lines: list[str] = []
+
+    def ask(q):
+        asked.append(q)
+        return ""
+
+    res = wiz.run_setup(wiz.Console(ask_fn=ask, out=lines.append), profile_path=path, system="linux", env=env,
+                        home=tmp_path, run=run, run_text=run_text, install=False, doctor=_doctor_ok,
+                        venv_bin=tmp_path / "x")
+    wrapper = tmp_path / "data" / "fstk" / "tools" / "bin" / "orc-cli"
+    assert str(Profile.load(path).tool("orc")) == str(wrapper)
+    assert not [q for q in asked if "Decode-Orc" in q or "orc-cli" in q]           # no wrapper or path question
+    assert [str(wrapper), "--version"] in ran                                       # proven to run
+    assert any("Decode-Orc 2.11.1 runs" in ln for ln in lines)
+    assert not [p for p in res.problems if "Decode-Orc" in p]
+    assert "--die-with-parent" in wrapper.read_text()
+
+
+def test_discover_finds_the_wrapper_in_fstks_own_tools_folder(tmp_path):
+    from fstk.install.discover import discover
+
+    env = {"PATH": "", "XDG_DATA_HOME": str(tmp_path / "data")}
+    wrapper = prov.write_orc_flatpak_wrapper(tmp_path / "data" / "fstk" / "tools" / "bin")
+    assert [f.path for f in discover("orc", system="linux", env=env, home=tmp_path)] == [str(wrapper)]
+
+
+def test_a_flatpak_that_will_not_run_is_a_problem_and_a_different_version_is_said(tmp_path):
+    env, run, run_text, _ = _flatpak_machine(tmp_path, runs=False)
+    res = wiz.run_setup(wiz.Console(interactive=False, out=lambda t: None), profile_path=tmp_path / "p.json",
+                        system="linux", env=env, home=tmp_path, run=run, run_text=run_text, install=False,
+                        doctor=_doctor_ok, venv_bin=tmp_path / "x")
+    assert any("did not run" in p for p in res.problems)
+    env, run, run_text, _ = _flatpak_machine(tmp_path / "b", version="2.12.0")
+    lines: list[str] = []
+    wiz.run_setup(wiz.Console(interactive=False, out=lines.append), profile_path=tmp_path / "b" / "p.json",
+                  system="linux", env=env, home=tmp_path / "b", run=run, run_text=run_text, install=False,
+                  doctor=_doctor_ok, venv_bin=tmp_path / "x")
+    assert any("tested with Decode-Orc 2.11.1; this machine has 2.12.0" in ln for ln in lines)
+
+
+def test_every_start_repairs_a_profile_that_cannot_reach_the_flatpak(tmp_path):
+    """A gone wrapper (cleared ~/.local/share, a new user) is written again and the profile pointed at it."""
+    env, run, _run_text, _ = _flatpak_machine(tmp_path)
+    path = tmp_path / "p" / "machine.json"
+    prof = Profile.from_dict({"schema": "fstk-machine-profile-v1", "machine": "m", "os": "linux",
+                              "data_root": str(tmp_path / "d"), "media_root": str(tmp_path / "m"),
+                              "tools": {"orc": str(tmp_path / "gone" / "orc-cli")}})
+    prof.save(path)
+    changed = wiz.heal_tools(path, system="linux", env=env, home=tmp_path, run=run)
+    wrapper = tmp_path / "data" / "fstk" / "tools" / "bin" / "orc-cli"
+    assert changed and str(Profile.load(path).tool("orc")) == str(wrapper) and wrapper.is_file()
+    assert wiz.heal_tools(path, system="linux", env=env, home=tmp_path, run=run) == []       # once only
+    own = _exe(tmp_path / "mine" / "orc-cli")                     # an owner's own Decode-Orc is left alone
+    prof = Profile.load(path)
+    prof.tools["orc"] = str(own)
+    prof.save(path)
+    assert wiz.heal_tools(path, system="linux", env=env, home=tmp_path, run=run) == []
+    assert str(Profile.load(path).tool("orc")) == str(own)
+    assert wiz.heal_tools(path, system="windows", env=env, home=tmp_path, run=run) == []
+
+
+def test_an_older_wrapper_is_rewritten_with_die_with_parent(tmp_path):
+    old = tmp_path / "orc-cli"
+    old.write_text(f'#!/bin/sh\nexec flatpak run --filesystem=host --command=orc-cli {prov.ORC_FLATPAK} "$@"\n')
+    assert prov.is_orc_flatpak_wrapper(old)
+    prov.write_orc_flatpak_wrapper(tmp_path)
+    assert "--die-with-parent" in old.read_text()
+    assert prov.orc_flatpak_version(prov.ORC_FLATPAK, lambda c: "   Version: 2.11.1\n") == "2.11.1"
+    assert prov.orc_flatpak_version(prov.ORC_FLATPAK, lambda c: "") is None

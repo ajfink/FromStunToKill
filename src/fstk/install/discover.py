@@ -67,7 +67,10 @@ def _expand(pattern: str, env: Mapping[str, str], home: Path) -> list[str]:
 
 def _locations(name: str, system: str, tools: Path) -> list[str]:
     exe = ".exe" if system == "windows" else ""
-    own = [str(tools / f"{name}{exe}"), str(tools / "bin" / f"{name}{exe}")]
+    # by the program's own file names: the Decode-Orc wrapper is ``bin/orc-cli``, not ``bin/orc`` (Minty 2026-12-21:
+    # setup wrote it and then looked for the other name, so neither setup nor the app found it)
+    files = dict.fromkeys([*KNOWN_TOOLS[name].get("path_names", ()), name])
+    own = [str(folder / f"{f}{exe}") for f in files for folder in (tools / "bin", tools)]
     if name in ("ffmpeg", "ffprobe"):
         if system == "windows":
             return [*own, f"%LOCALAPPDATA%/Microsoft/WinGet/Links/{name}.exe",

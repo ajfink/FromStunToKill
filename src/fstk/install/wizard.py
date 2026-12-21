@@ -35,7 +35,7 @@ from fstk.core.timeutil import utc_now_iso
 from fstk.install import kit as kit_mod
 from fstk.install import orc as orc_install
 from fstk.install import providers
-from fstk.install.discover import TOOL_ORDER, Found, discover, tools_dir
+from fstk.install.discover import TOOL_ORDER, Found, discover, search_path, tools_dir
 from fstk.tools import process
 
 LABELS = {"vspipe": "VapourSynth (vspipe)", "ffmpeg": "FFmpeg", "ffprobe": "FFprobe",
@@ -90,6 +90,10 @@ class SetupResult:
 
 def _run(cmd: list[str]) -> int:
     return subprocess.call(cmd)
+
+
+def _run_quiet(cmd: list[str]) -> int:
+    return subprocess.run(cmd, capture_output=True, timeout=60, check=False, **process.hidden()).returncode
 
 
 def _run_text(cmd: list[str]) -> str:
@@ -304,12 +308,20 @@ def _tools(console: Console, profile: Profile, *, system, env, home, run, run_te
                                         else Path(configured).is_file())
         if present:
             say(f"  ok       {label}: {configured}")
+            if name == "orc" and system == "linux" and providers.is_orc_flatpak_wrapper(configured):
+                app_id = next((a for a in providers.ORC_FLATPAKS if a in Path(configured).read_text("utf-8")), None)
+                if app_id:
+                    providers.write_orc_flatpak_wrapper(Path(configured).parent, app_id)
             continue
         elif configured:
             say(f"  changed  {label}: {configured} is gone; looking again")
         found = discover(name, system=system, env=env, home=home, venv_bin=venv_bin, extra_dirs=extra_dirs,
                          first_dirs=first_dirs)
         found = _usable_kit_copy(found, kit, system, env, home, run_text)
+        if not found and name == "orc":
+            found = _orc_flatpak(console, system, env, home, run,
+                                 lambda: discover("orc", system=system, env=env, home=home, venv_bin=venv_bin,
+                                                  extra_dirs=extra_dirs))
         if not found and install:
             found = _try_install(console, name, system, env, home, venv_bin, manager, run,
                                  profile=profile, program=manager_program, extra_dirs=extra_dirs,
@@ -326,6 +338,9 @@ def _tools(console: Console, profile: Profile, *, system, env, home, run, run_te
         profile.tools[name] = choice
         result.changes.append(f"tools.{name} = {choice}")
         say(f"  found    {label}: {choice}")
+        if name == "orc":
+            _check_orc_flatpak(console, choice, system=system, env=env, home=home, run=run, run_text=run_text,
+                               install=install, orc_installer=orc_installer, result=result)
 
 
 def _try_install(console: Console, name: str, system: str, env, home: Path, venv_bin, manager, run, *,
@@ -416,11 +431,61 @@ def _try_install_orc(console: Console, system: str, env, home: Path, run, look, 
         if found or system != "linux":
             return found
         app_id = providers.orc_flatpak_id(run)
-    if app_id is not None and system == "linux" and (
-            console.assume_yes or console.confirm("  Decode-Orc is installed as a Flatpak. Create an `orc-cli` "
-                                                  "wrapper for it?")):
-        providers.write_orc_flatpak_wrapper(wrapper_dir, app_id)
+    if app_id is not None and system == "linux":
+        # nothing to ask: a two-line script in fstk's own tools folder (owner 2026-12-21)
+        path = providers.write_orc_flatpak_wrapper(wrapper_dir, app_id)
+        console.say(f"  Decode-Orc is installed as a Flatpak ({app_id}); using it through {path}")
     return look()
+
+
+def _orc_flatpak(console: Console, system: str, env, home: Path, run, look) -> list[Found]:
+    """Linux, nothing found: a Decode-Orc Flatpak that is already installed is used at once (no install, no
+    question), with or without ``--install``."""
+    if system != "linux" or not _has_flatpak(system, env, home):
+        return []
+    try:
+        app_id = providers.orc_flatpak_id(run)
+    except Exception:
+        return []
+    if app_id is None:
+        return []
+    path = providers.write_orc_flatpak_wrapper(tools_dir(system, env, home) / "bin", app_id)
+    console.say(f"  Decode-Orc is installed as a Flatpak ({app_id}); using it through {path}")
+    return look()
+
+
+def _has_flatpak(system: str, env, home: Path) -> bool:
+    import shutil
+
+    return shutil.which("flatpak", path=search_path(system, env, home)) is not None
+
+
+def _check_orc_flatpak(console: Console, wrapper: str, *, system: str, env, home: Path, run, run_text, install: bool,
+                       orc_installer: Callable | None, result: SetupResult) -> None:
+    """Proves the Flatpak wrapper runs and says which Decode-Orc it is; a version other than the pinned one is
+    offered the pinned install (owner 2026-12-21: "prove it runs")."""
+    if system != "linux" or not providers.is_orc_flatpak_wrapper(wrapper):
+        return
+    app_id = next((a for a in providers.ORC_FLATPAKS if a in Path(wrapper).read_text(encoding="utf-8")), None)
+    if app_id is not None:
+        providers.write_orc_flatpak_wrapper(Path(wrapper).parent, app_id)     # older wrappers: --die-with-parent
+    console.say("  checking Decode-Orc through its Flatpak (the first start can take a minute)...")
+    try:
+        rc = run([wrapper, "--version"])
+    except (OSError, ValueError) as exc:
+        rc, why = None, str(exc)
+    else:
+        why = f"exit code {rc}"
+    if rc != 0:
+        console.say(f"  Decode-Orc's Flatpak did not run ({why}). Try `{wrapper} --version` in a terminal.")
+        result.problems.append(f"Decode-Orc (Flatpak) did not run: {why}")
+        return
+    version = providers.orc_flatpak_version(app_id, run_text) if app_id else None
+    console.say(f"  Decode-Orc {version or '(version unknown)'} runs (Flatpak {app_id})")
+    if version and version != providers.ORC_VERSION:
+        console.say(f"  fstk is tested with Decode-Orc {providers.ORC_VERSION}; this machine has {version}.")
+        if install and console.confirm(f"  Install Decode-Orc {providers.ORC_VERSION} now?", default=False):
+            (orc_installer or orc_install.install_orc)(console, system=system, env=env, home=home, run=run)
 
 
 def _choose(console: Console, name: str, found: list[Found], run_text, sibling_of: str | None = None) -> str | None:
@@ -547,6 +612,42 @@ def check_environment() -> list[str]:
     return problems
 
 
+def heal_tools(profile_path: str | os.PathLike | None = None, *, system: str | None = None, env=None,
+               home: Path | None = None, run: Callable | None = None) -> list[str]:
+    """Quiet repairs the launcher makes on every start, before ``profile_problems`` (owner 2026-12-21): on Linux, a
+    Decode-Orc Flatpak that is installed but that the profile does not reach (no path, a path that is gone, a new
+    user, a cleared ~/.local/share) gets its ``orc-cli`` wrapper written and the profile pointed at it, so setup
+    need not run again. Returns what it changed (empty: nothing)."""
+    system = system or current_os()
+    if system != "linux":
+        return []
+    path = Path(profile_path) if profile_path else default_profile_path()
+    try:
+        profile = Profile.load(path)
+    except Exception:
+        return []
+    configured = profile.tools.get("orc") or ""
+    if configured and Path(configured).is_file() and not providers.is_orc_flatpak_wrapper(configured):
+        return []                                          # a Decode-Orc of the owner's own: left alone
+    env = os.environ if env is None else env
+    home = Path.home() if home is None else home
+    run = run or _run_quiet               # the launcher reads this process's output: `flatpak info` must not print
+    if not _has_flatpak(system, env, home):
+        return []
+    try:
+        app_id = providers.orc_flatpak_id(run)
+    except Exception:
+        return []
+    if app_id is None:
+        return []
+    wrapper = providers.write_orc_flatpak_wrapper(tools_dir(system, env, home) / "bin", app_id)
+    if configured == str(wrapper):
+        return []
+    profile.tools["orc"] = str(wrapper)
+    profile.save(path)
+    return [f"Decode-Orc: using its Flatpak through {wrapper}"]
+
+
 def profile_problems(profile_path: str | os.PathLike | None = None) -> list[str]:
     """Tools this machine's profile relies on that are no longer there, or that a required tool still lacks.
 
@@ -577,4 +678,4 @@ def profile_problems(profile_path: str | os.PathLike | None = None) -> list[str]
     return problems
 
 
-__all__ = ["Console", "SetupResult", "check_environment", "profile_problems", "run_setup"]
+__all__ = ["Console", "SetupResult", "check_environment", "heal_tools", "profile_problems", "run_setup"]

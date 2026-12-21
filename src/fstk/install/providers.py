@@ -8,6 +8,7 @@ package manager.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import stat
 from collections.abc import Callable, Mapping
@@ -147,18 +148,46 @@ def flatpak_has_orc(runner: Callable[[list[str]], int]) -> bool:
     return orc_flatpak_id(runner) is not None
 
 
-def write_orc_flatpak_wrapper(directory: Path, app_id: str = ORC_FLATPAK) -> Path:
-    """An ``orc-cli`` shell script that runs Decode-Orc's CLI inside its Flatpak with access to the file system.
+def orc_flatpak_wrapper_text(app_id: str = ORC_FLATPAK) -> str:
+    """The wrapper script. ``--filesystem=host`` lets the sandbox see the capture and working folders (this run only;
+    host ``/tmp`` stays private, and fstk never hands Decode-Orc files there). ``--die-with-parent`` ends Decode-Orc
+    inside the sandbox when fstk stops ``flatpak run`` (Pause, Cancel, a timeout); without it the sandboxed process
+    can outlive the stop."""
+    return (f'#!/bin/sh\n# written by FromStunToKill setup: Decode-Orc\'s orc-cli from its Flatpak\n'
+            f'exec flatpak run --die-with-parent --filesystem=host --command=orc-cli {app_id} "$@"\n')
 
-    The sandbox cannot see the capture and working folders unless it is told to (``--filesystem=host`` on this
-    run only, so nothing global changes).
-    """
+
+def write_orc_flatpak_wrapper(directory: Path, app_id: str = ORC_FLATPAK) -> Path:
+    """The ``orc-cli`` wrapper for Decode-Orc's Flatpak, in fstk's own tools folder (rewritten only when it differs,
+    so an older wrapper gets ``--die-with-parent``)."""
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / "orc-cli"
-    path.write_text(f'#!/bin/sh\nexec flatpak run --filesystem=host --command=orc-cli {app_id} "$@"\n',
-                    encoding="utf-8")
+    text = orc_flatpak_wrapper_text(app_id)
+    try:
+        current = path.read_text(encoding="utf-8")
+    except OSError:
+        current = None
+    if current != text:
+        path.write_text(text, encoding="utf-8")
     path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     return path
+
+
+def is_orc_flatpak_wrapper(path: str | Path) -> bool:
+    try:
+        return "--command=orc-cli" in Path(path).read_text(encoding="utf-8", errors="replace")[:600]
+    except OSError:
+        return False
+
+
+def orc_flatpak_version(app_id: str, run_text: Callable[[list[str]], str]) -> str | None:
+    """The installed Flatpak's version ("2.11.1") from ``flatpak info``, or None."""
+    try:
+        text = run_text(["flatpak", "info", app_id]) or ""
+    except (OSError, ValueError):
+        return None
+    m = re.search(r"^\s*Version:\s*(\S+)", text, re.M)
+    return m.group(1) if m else None
 
 
 def ffmpeg_has_x265(path: str, runner: Callable[[list[str]], str]) -> bool | None:

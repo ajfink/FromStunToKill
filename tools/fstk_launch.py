@@ -450,8 +450,14 @@ def repair_tools(vpy: Path) -> None:
 
     Only in a terminal, so a start from a shortcut or a scheduled task never waits for an answer."""
     probe = subprocess.run(
-        [str(vpy), "-c", "from fstk.install.wizard import profile_problems\nprint('\\n'.join(profile_problems()))"],
+        [str(vpy), "-c", "import contextlib, sys\nfrom fstk.install import wizard\n"
+                         "with contextlib.suppress(Exception):\n"
+                         "    for line in wizard.heal_tools():\n        print(line, file=sys.stderr)\n"
+                         "print('\\n'.join(wizard.profile_problems()))"],
         env=child_env(), capture_output=True, text=True, check=False)
+    for line in (getattr(probe, "stderr", None) or "").splitlines():
+        if line.startswith("Decode-Orc:"):                  # what heal_tools repaired on its own
+            say(line)
     problems = [line for line in probe.stdout.splitlines() if line.strip()]
     if not problems or not (sys.stdin and sys.stdin.isatty()):
         return

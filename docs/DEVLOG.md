@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP270 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP271 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP267 (CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -5347,4 +5347,17 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Found (Minty, S03E16 screenshot):** the summary said "14.6 of 75.8 GiB · 6.2 MB/s", about 2 h 42 min left; its only file below said 2.6 MB/s, about 6 h 57 min. With two files at once, one re-read its partial data (the MD5 check) while the other downloaded. Every check report switched the step's estimator to "check" and every download report back to "move", and the estimator counts the time after a "check" report as not moving. So most download seconds went uncounted while all the bytes counted; the inflated speed then stayed in its whole-run average long after (reproduced: the longer the overlap, the higher the error).
 - **Fix** (`workflow/progress.py`): (1) the summary's speed is now the sum of its downloading files' own speeds, and its time left is the item's remaining bytes divided by that sum (one source for both rows; one file left → the same speed and time). "stalled" only when every downloading file is. (2) A check report no longer switches the step's estimator while another file is still downloading. Steps without file rows (transfers, hand-offs) are unchanged.
 - Test replays the screenshot's case through the real events; it fails on CP269 and passes now. Ruff passed.
+
+
+## CP271 — Decode-Orc's Flatpak on Linux: found, used without questions, proven to run, repaired at start (2026-12-21)
+
+- **Found (Minty, first Linux machine):** setup installed the Flatpak and wrote the wrapper `~/.local/share/fstk/tools/bin/orc-cli`, then asked for a path anyway. `discover._locations` searched fstk's own tools folder by the tool's id (`…/bin/orc`), not its file names (`orc-cli`), so neither setup nor the app found the wrapper. Same miss on every platform for that folder; only Linux relies on it.
+- **Changes (owner asked for all five):**
+  1. `discover`: fstk's tools folder is searched by the tool's `path_names` (`orc-cli`, `orc`).
+  2. `wizard`: an installed Decode-Orc Flatpak is used without a question, also with `--check`/non-interactive (`_orc_flatpak`; only when a `flatpak` program is on PATH, read-only `flatpak info`). The wrapper question after an install is gone too.
+  3. `wizard.heal_tools`, run by the launcher on every start before `profile_problems`: on Linux, when the profile's Decode-Orc path is missing, gone or a wrapper, and the Flatpak is installed, the wrapper is (re)written and the profile pointed at it. An owner's own non-Flatpak Decode-Orc is left alone. The launcher prints what it repaired.
+  4. Setup runs `orc-cli --version` through the wrapper (a failure is a setup problem with the command to try), reads the version from `flatpak info`, says "Decode-Orc 2.11.1 runs (Flatpak …)", and on a version other than the pinned one says so and offers the pinned install.
+  5. The wrapper adds `--die-with-parent`, so stopping `flatpak run` (Pause, Cancel, a timeout) also ends Decode-Orc inside the sandbox; older wrappers are rewritten when setup sees them. `--filesystem=host` still gives the sandbox the whole file system except host `/tmp`; fstk never hands Decode-Orc files there (checked).
+- Tests: the Minty case end to end (no question, wrapper found, proven to run, version said); lookup in fstk's tools folder; a wrapper that does not run; a different version; start-up repair (gone path, once only, own Decode-Orc left alone, not on Windows); old wrapper rewritten. Ruff passed.
+- **Owed (Minty):** after the update, `sh FromStunToKill.sh check` (or setup) should show Decode-Orc 2.11.1 running through the Flatpak; then confirm a Cancel during an Orc step leaves no `orc-cli` process (`pgrep -a orc-cli`).
 

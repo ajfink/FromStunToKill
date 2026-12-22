@@ -111,7 +111,8 @@ class EpisodeReport(Stage):
             from fstk.media.rates import project_rates
 
             tags = geometry.check_colour_tags(stream, expect_dar=m.get("quality.dar"), expect_sar=m.get("quality.sar"),
-                                              pal=project_rates(m).pal)
+                                              pal=project_rates(m).pal,
+                                              converted=(m.get("deliverable.video_encoding") or {}).get("colour"))
         except Exception as exc:                      # a probe failure is reported, never hidden or fatal here
             tags = [{"check": "ffprobe", "value": str(exc), "expected": "readable", "status": "FAIL"}]
         if m.artifact("stack_master"):

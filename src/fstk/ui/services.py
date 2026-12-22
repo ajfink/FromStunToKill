@@ -22,6 +22,7 @@ from fstk.core.errors import FstkError
 from fstk.core.fsio import LockHeldError, read_json
 from fstk.core.identity import EpisodeId
 from fstk.manifest.registry import FIELDS, field_def
+from fstk.media import convert470m
 from fstk.stages.base import get_stage
 from fstk.tools import process
 from fstk.workflow.engine import Engine, EpisodeWorkspace, load_plan
@@ -981,6 +982,43 @@ class Services:
         folder.mkdir(parents=True, exist_ok=True)
         atomic_write_json(folder / LETTERBOX_FILE, {"schema": "fstk-letterbox-choice-v1", "crop": bool(on),
                                                     "by": actor, "utc": utc_now_iso()})
+
+    def convert_470m_offered(self, episode: str | EpisodeId) -> bool:
+        """The BT.470M → BT.709 conversion is offered: Deep Space Nine and Voyager (ADR 0026)."""
+        return convert470m.offered(EpisodeId.parse(str(episode)))
+
+    def convert_470m(self, episode: str | EpisodeId) -> bool:
+        return convert470m.wanted(self.workspace(episode).store.load())
+
+    def set_convert_470m(self, episode: str | EpisodeId, on: bool, *, actor: str) -> bool:
+        """Turn the conversion on or off: recorded, and written beside the reports, where the final encode finds
+        that it is out of date (only the encode and the steps after it run again). The other part of a linked pair
+        gets the same choice: the two are joined into one file. True when it changed."""
+        from fstk.workspace.episodes import partner_of
+
+        changed = self._set_convert_470m_one(episode, on, actor=actor)
+        partner = partner_of(self.workspace(episode).store.load())
+        if partner is not None and self.workspace(partner).store.exists():
+            changed = self._set_convert_470m_one(partner, on, actor=actor) or changed
+        return changed
+
+    def _set_convert_470m_one(self, episode: str | EpisodeId, on: bool, *, actor: str) -> bool:
+        from fstk.core.fsio import atomic_write_json
+        from fstk.core.timeutil import utc_now_iso
+
+        ws = self.workspace(episode)
+        if not convert470m.offered(ws.episode):
+            raise FstkError(f"{ws.episode}: the BT.470M → BT.709 conversion is for Deep Space Nine and Voyager")
+        if convert470m.wanted(ws.store.load()) == bool(on):
+            return False
+        with ws.store.transaction(by=actor, reason="BT.470M → BT.709 conversion " + ("on" if on else "off")) as m:
+            m.set("mode.convert_470m", bool(on), by=actor, note="BT.470M → BT.709 colorspace")
+        folder = self.profile.root("reports", ws.episode)
+        folder.mkdir(parents=True, exist_ok=True)
+        atomic_write_json(folder / convert470m.CHOICE_FILE,
+                          {"schema": "fstk-color-470m-choice-v1", "convert": bool(on), "by": actor,
+                           "utc": utc_now_iso()})
+        return True
 
     def splits_needed(self, episode: str | EpisodeId) -> bool:
         """Several episodes on this side: the person keeps or picks where each starts (ADR 0018)."""

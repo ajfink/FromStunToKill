@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from fstk.core.errors import ArtifactError
+from fstk.media import convert470m
 
 
 def video_title(capture: str, rates=None) -> str:
@@ -29,10 +30,11 @@ def video_title(capture: str, rates=None) -> str:
     return f"title=LaserDisc {capture}, {rates.treatment}, {rates.label}"
 
 
-def _colour(rates) -> list[str]:
+def _colour(rates, converted: bool = False) -> list[str]:
     from fstk.media.encode import colour_for
 
-    prim, trc, mat = colour_for(rates)       # an interlaced encode's field order is copied with the stream
+    # a converted encode (ADR 0026) is BT.709; an interlaced encode's field order is copied with the stream
+    prim, trc, mat = convert470m.TAGS if converted else colour_for(rates)
     return ["-color_primaries", prim, "-color_trc", trc, "-colorspace", mat]
 
 
@@ -86,7 +88,8 @@ def transcode_args(src: Path, track, out: Path) -> list[str]:
 
 def remux_tracks_args(*, video: Path, audio: list[tuple[Path, object]], srt: Path | None, capture: str,
                       duration_s: float, out: Path, rates=None,
-                      chapters: Path | None = None) -> tuple[list[str], list[tuple[str, int, str, str]]]:
+                      chapters: Path | None = None,
+                      converted: bool = False) -> tuple[list[str], list[tuple[str, int, str, str]]]:
     """Like :func:`remux_args` for any delivered audio list ``[(file, AudioTrack), ...]`` (first is default).
     ``chapters``: an FFMETADATA file whose chapters the file carries (the disc's own, ADR 0016 phase 2)."""
     inputs = ["-i", str(video)]
@@ -113,7 +116,7 @@ def remux_tracks_args(*, video: Path, audio: list[tuple[Path, object]], srt: Pat
     args = ["-y", "-loglevel", "warning", *inputs, *maps, *chap,
             "-c", "copy", "-map_metadata", "1",
             "-metadata:s:v:0", video_title(capture, rates),
-            "-disposition:v:0", "default", *meta, *_colour(rates),
+            "-disposition:v:0", "default", *meta, *_colour(rates, converted),
             "-color_range", "tv", "-max_interleave_delta", "0", "-t", str(duration_s), str(out)]
     return args, pairs
 

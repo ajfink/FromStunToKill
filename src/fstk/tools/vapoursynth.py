@@ -304,6 +304,23 @@ class VapourSynth:
         return arr.reshape(n, height, width, 3) if channels == 3 else arr.reshape(n, height, width)
 
 
+    def luma_through(self, script: Path, first: int, last: int, *, width: int, height: int, vf: str,
+                     cancel=None):
+        """Frames ``first``..``last`` of ``script`` put through the FFmpeg filter ``vf``: their luma as
+        (n, height, width) ``float32`` in 8-bit code units, unscaled (as ``FFmpeg.luma_frames`` reads them)."""
+        import numpy as np
+
+        n = int(last) - int(first) + 1
+        ff = [self.ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-f", "yuv4mpegpipe", "-i", "-",
+              "-vf", f"{vf},extractplanes=y,format=gray10le", "-f", "rawvideo", "-pix_fmt", "gray10le", "-"]
+        res = process.run_pipeline([self.serve(script, int(first), int(last)), ff], env=self.env(),
+                                   log_path=self._log("converted-luma"), capture_stdout=True, cancel=cancel)
+        data = res.stdout or b""
+        if res.returncode != 0 or len(data) != width * height * 2 * n:
+            raise ToolError(f"could not read converted frames {first}..{last} of {script}: {res.describe()}")
+        return np.frombuffer(data, "<u2").reshape(n, height, width).astype(np.float32) * 0.25
+
+
 @dataclass
 class ScriptScan:
     thumbs: Any                                  # uint8 (frames, width*height)

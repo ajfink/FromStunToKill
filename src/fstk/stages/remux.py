@@ -145,6 +145,7 @@ class Remux(Stage):
                               "tmp": str(out.with_name(out.stem + ".tmp" + out.suffix)),
                               "duration": m.require("video.duration_s"), "capture": m.require("audio.capture"),
                               "rates": {"system": m.get("video.system"), "picture": m.get("mode.picture")},
+                              "converted": bool((m.get("deliverable.video_encoding") or {}).get("colour")),
                               "want_51": want_51, "want_srt": want_srt, "chapters": chapters,
                               "layout": [t.to_dict() for t in tracks],
                               "encoded_dir": str(ctx.root("audio") / "delivery" / out.stem)})
@@ -192,7 +193,7 @@ class Remux(Stage):
         args, pairs = remux_tracks_args(video=Path(d["video"]), audio=delivered,
                                         srt=Path(d["srt"]) if d.get("srt") else None, capture=d["capture"],
                                         duration_s=d["duration"], out=Path(d["tmp"]), rates=_rates(d),
-                                        chapters=chapter_file)
+                                        chapters=chapter_file, converted=bool(d.get("converted")))
         Path(d["tmp"]).parent.mkdir(parents=True, exist_ok=True)
         res = ff.run(args, name="remux", cancel=ctx.cancel)
         tmp = Path(d["tmp"])

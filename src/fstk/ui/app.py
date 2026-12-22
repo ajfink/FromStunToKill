@@ -56,6 +56,7 @@ from PySide6.QtWidgets import (
 
 from fstk.core.errors import FstkError
 from fstk.core.identity import EpisodeId
+from fstk.media import convert470m
 from fstk.ui.colours import quiet_css, tone
 from fstk.ui.details import DetailsPanel
 from fstk.ui.progress_panel import ProgressPanel
@@ -733,6 +734,9 @@ class MainWindow(QMainWindow):
                                   "A widescreen film in black bars: cut the bars and signal the film's ratio (1.85:1, "
                                   "2.35:1, …). Off: the whole frame is kept, as on the disc.")
         self.letterbox_action.setCheckable(True)
+        self.convert_action = A(convert470m.LABEL, self.toggle_convert_470m, convert470m.TOOLTIP)
+        self.convert_action.setObjectName("convert-470m")
+        self.convert_action.setCheckable(True)
         self.sound_action = A("Sound…", self.choose_sound,
                               "This disc has digital and analogue sound: deliver one of them, or both as separate "
                               "tracks.")
@@ -964,7 +968,8 @@ class MainWindow(QMainWindow):
     #: (show_episode shows the ones that apply)
     def _disc_specific_actions(self) -> tuple:
         return (self.start_action, self.end_action, self.splits_action, self.rf_system_action, self.rf_ac3_action,
-                self.rf_delete_action, self.letterbox_action, self.sound_action, self.picture_action,
+                self.rf_delete_action, self.letterbox_action, self.convert_action, self.sound_action,
+                self.picture_action,
                 self.join_action)
 
     def _episode_only_actions(self) -> list:
@@ -1158,8 +1163,8 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         groups = [
             ("Disc setup", (self.dvd_button, self.start_action, self.end_action, self.splits_action,
-                            self.rf_system_action, self.rf_ac3_action, self.letterbox_action, self.sound_action,
-                            self.picture_action)),
+                            self.rf_system_action, self.rf_ac3_action, self.letterbox_action, self.convert_action,
+                            self.sound_action, self.picture_action)),
             ("Reviews", (self.efm_button, self.delivery_button)),
             ("Free up space", (self.release_action, self.rf_delete_action, self.leftovers_action)),
             ("Other computers", (self.handoff_button, self.bring_media_action)),
@@ -1269,6 +1274,13 @@ class MainWindow(QMainWindow):
         self.letterbox_action.setVisible(letterbox_offered)
         self.letterbox_action.setEnabled(letterbox_offered and not frozen)
         self.letterbox_action.setChecked(letterbox_on)
+        convert_offered, convert_on = False, False
+        with contextlib.suppress(FstkError, OSError, ValueError):
+            convert_offered = self.services.convert_470m_offered(episode)     # Deep Space Nine, Voyager
+            convert_on = convert_offered and self.services.convert_470m(episode)
+        self.convert_action.setVisible(convert_offered)
+        self.convert_action.setEnabled(convert_offered and not frozen)
+        self.convert_action.setChecked(convert_on)
         both = False
         with contextlib.suppress(FstkError, OSError, ValueError):
             view = self.services.sound_choice_view(episode)
@@ -2279,6 +2291,20 @@ class MainWindow(QMainWindow):
             return
         self.set_banner(f"{episode.split(':')[-1]}: letterbox bars {'cut' if on else 'kept'} from the next delivery "
                         "(Make the finished file measures the picture again).", "info")
+
+    def toggle_convert_470m(self, checked: bool | None = None) -> None:
+        """Episode › BT.470M → BT.709 Colorspace (ADR 0026): recorded; the next finished file is made with it."""
+        episode = self.episode
+        if not episode:
+            return
+        on = self.convert_action.isChecked() if checked is None else bool(checked)
+        try:
+            self.services.set_convert_470m(episode, on, actor=self.actor)
+        except (FstkError, OSError) as exc:
+            QMessageBox.warning(self, "Colorspace", str(exc))
+            return
+        self.set_banner(f"{episode.split(':')[-1]}: color conversion {'on' if on else 'off'}. It applies when the "
+                        "finished file is made (Make the finished file).", "info")
 
     def open_splits(self):
         """Episode › Episodes on this side…: where each episode starts (ADR 0018)."""

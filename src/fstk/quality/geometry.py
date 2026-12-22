@@ -367,10 +367,14 @@ EXPECTED_TAGS_PAL = {"color_primaries": "bt470bg", "color_transfer": "bt470bg", 
 
 
 def check_colour_tags(stream: dict, *, expect_dar: str | None = None, expect_sar: str | None = None,
-                      pal: bool = False) -> list[dict]:
-    """ffprobe stream dict vs the SMPTE 170M (PAL: BT.470BG) / limited-range recipe and the locked aspect."""
+                      pal: bool = False, converted: str | None = None) -> list[dict]:
+    """ffprobe stream dict vs the SMPTE 170M (PAL: BT.470BG) / limited-range recipe and the locked aspect.
+    ``converted``: the color standard of a converted encode (ADR 0026), expected in its place."""
     rows = []
-    for key, want in (EXPECTED_TAGS_PAL if pal else EXPECTED_TAGS).items():
+    tags = EXPECTED_TAGS_PAL if pal else EXPECTED_TAGS
+    if converted:
+        tags = {**dict.fromkeys(("color_primaries", "color_transfer", "color_space"), converted), "color_range": "tv"}
+    for key, want in tags.items():
         got = stream.get(key)
         rows.append({"check": key, "value": got, "expected": want, "status": "PASS" if got == want else "FAIL"})
     for key, want in (("sample_aspect_ratio", expect_sar), ("display_aspect_ratio", expect_dar)):

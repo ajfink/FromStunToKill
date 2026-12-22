@@ -23,8 +23,9 @@ from fractions import Fraction
 from pathlib import Path
 
 from fstk.core.errors import ArtifactError, FstkError, GateError, WorkflowError
-from fstk.core.fsio import atomic_write_json
+from fstk.core.fsio import atomic_write_json, read_json
 from fstk.core.timeutil import utc_now_iso
+from fstk.media import convert470m
 from fstk.media import fidelity as fid
 from fstk.media.encode import (
     check_encoded_stream,
@@ -32,6 +33,7 @@ from fstk.media.encode import (
     final_encode_args,
 )
 from fstk.media.finish import finish_matches_base
+from fstk.media.rates import project_rates
 from fstk.tools import process
 
 from .base import ArtifactExists, SpaceNeed, Stage, StepOutput, StepPlan, ValueSet, register
@@ -55,6 +57,21 @@ class EncodeFinal(Stage):
     writes_artifacts = ("padfixed_video",)
     writes = ("deliverable.video_encoding",)
     resource = "compute"
+
+    def still_current(self, step_state: dict) -> str | None:
+        """The person turned the BT.470M conversion on or off after this encode was made (ADR 0026)."""
+        for fp in step_state.get("outputs", []):
+            report = Path(fp.get("path", ""))
+            if report.name != "encode-final.json":
+                continue
+            try:
+                chosen = bool(read_json(report.parent / convert470m.CHOICE_FILE).get("convert"))
+                made = bool(read_json(report).get("convert_470m"))
+            except (OSError, ValueError):
+                return None                  # no choice was ever made (or the report's own check covers it)
+            if chosen != made:
+                return f"the BT.470M → BT.709 color conversion was turned {'on' if chosen else 'off'}"
+        return None
 
     def plan(self, ctx, params):
         try:
@@ -111,12 +128,21 @@ class EncodeFinal(Stage):
             planned = round(estimate, 2)
             basis = f"{frames} frames × {settings.encoder.bytes_per_frame} B ({settings.encoder.label})"
         encode_gib = planned
-        head = f"{describe_video(settings)} → {out.name}"
+        convert = convert470m.wanted(m)
+        if convert:
+            if project_rates(m).pal:
+                raise GateError("The BT.470M → BT.709 conversion is for NTSC discs; turn it off for this PAL one.")
+            missing = ctx.tool("ffmpeg").missing_filters(convert470m.FILTERS)
+            if missing:
+                raise GateError(f"This computer's FFmpeg has no {' or '.join(missing)} filter, which the BT.470M → "
+                                "BT.709 conversion needs. Install a full FFmpeg build, or turn the conversion off "
+                                "(Episode menu).")
+        head = f"{describe_video(settings)}{', converted to BT.709' if convert else ''} → {out.name}"
         reuse = None
         if tmp.is_file():
             ident = attempt_identity(script, master, settings.to_dict(), chroma=video["chroma"],
                                      preset=str(video["preset"]), frames=frames, out_name=out.name,
-                                     keyframes=keyframes)
+                                     keyframes=keyframes, convert_470m=convert)
             reuse = reuse_basis(tmp, ident, ctx.previous, f"{self.id}: {head}", [script, master])
         if reuse:
             # the file is already on disk: promoting it needs no new space
@@ -134,7 +160,7 @@ class EncodeFinal(Stage):
                         data={"reuse": reuse, "encode_gib": encode_gib, "script": str(script), "master": str(master), "out": str(out), "tmp": str(tmp),
                               "report": str(report), "frames": m.require("video.frames"),
                               "duration": m.require("video.duration_s"), "capture": m.require("audio.capture"),
-                              "locked_dar": m.get("quality.dar"), "keyframes": keyframes,
+                              "locked_dar": m.get("quality.dar"), "keyframes": keyframes, "convert_470m": convert,
                               "rates": {"system": m.get("video.system"), "picture": m.get("mode.picture")},
                               "field_order": m.get("video.field_order"),
                               "chroma": video["chroma"], "settings": settings.to_dict(),
@@ -163,6 +189,7 @@ class EncodeFinal(Stage):
         rates = rates_for(**(d.get("rates") or {}))
         common = dict(aspect=aspect, frames=d["frames"], duration_s=d["duration"], capture=d["capture"],
                       out=d["tmp"], settings=settings, rates=rates, field_order=d.get("field_order"),
+                      convert_470m=bool(d.get("convert_470m")),
                       # half a frame early: FFmpeg forces the first frame at or after each time, so it is exactly frame k
                       keyframes=[float((k - Fraction(1, 2)) / rates.output) for k in d.get("keyframes") or []])
         served: dict[str, int] = {}
@@ -190,7 +217,7 @@ class EncodeFinal(Stage):
                 # what this file was made from, so a later run can reuse it if a check after the encode fails
                 ident = attempt_identity(Path(d["script"]), Path(d["master"]), d["settings"], chroma=d["chroma"],
                                          preset=d["preset"], frames=int(d["frames"]), out_name=out_path.name,
-                                         keyframes=d.get("keyframes"))
+                                         keyframes=d.get("keyframes"), convert_470m=bool(d.get("convert_470m")))
                 write_attempt_record(tmp, ident)
             return res
 
@@ -213,6 +240,8 @@ class EncodeFinal(Stage):
         else:
             res = encode()
         expected = expected_video(settings)
+        if d.get("convert_470m"):
+            expected["colour"] = convert470m.TAGS[0]
 
         def check_stream():
             ctx.report(0.9, "verifying encoded stream (full decode)")
@@ -249,7 +278,8 @@ class EncodeFinal(Stage):
         fidelity = None
         if not issues:
             ctx.report(0.99, "comparing sampled frames of the encode with its source")
-            fidelity = encode_fidelity(vs, ff, Path(d["script"]), tmp, int(d["frames"]), cancel=ctx.cancel)
+            fidelity = encode_fidelity(vs, ff, Path(d["script"]), tmp, int(d["frames"]), cancel=ctx.cancel,
+                                       convert_470m=bool(d.get("convert_470m")))
             issues += fidelity.issues
             if fidelity.not_run:
                 notes.append(f"encode check not run: {fidelity.not_run}. The stream itself was verified above "
@@ -263,6 +293,7 @@ class EncodeFinal(Stage):
         atomic_write_json(d["report"], {"schema": "fstk-encode-final-v1", "created_utc": utc_now_iso(),
                                         "episode": str(ctx.episode), "aspect": aspect, "chroma": d["chroma"], "preset": d["preset"],
                                         "settings": d["settings"], "description": d["description"],
+                                        "convert_470m": bool(d.get("convert_470m")),
                                         "expected_stream": expected,
                                         "fidelity": fidelity.to_dict() if fidelity is not None else None,
                                         "recipe_override": d["recipe_override"], "issues": issues, "notes": notes,
@@ -337,14 +368,28 @@ def _read_source_luma(vs, script: Path, runs, *, cancel=None) -> dict:
     return source
 
 
-def encode_fidelity(vs, ff, script: Path, encoded: Path, frames: int, *, cancel=None) -> fid.Fidelity:
+def _read_converted_luma(vs, script: Path, runs, *, cancel=None) -> dict:
+    """Luma of the sampled frames as a converted encode was fed them: the chain's frames through the same
+    conversion, so the check compares like with like."""
+    info = vs.info(script)
+    source: dict = {}
+    for run in runs:
+        arr = vs.luma_through(script, run[0], run[-1], width=int(info["width"]), height=int(info["height"]),
+                              vf=convert470m.filter_chain(), cancel=cancel)
+        source.update({run[0] + k: arr[k] for k in range(len(arr))})
+    return source
+
+
+def encode_fidelity(vs, ff, script: Path, encoded: Path, frames: int, *, cancel=None,
+                    convert_470m: bool = False) -> fid.Fidelity:
     """Sampled luma PSNR/SSIM of the encode against the chain it was fed (``media.fidelity``). The source frames
     come from the chain itself (one short vspipe read per place); the encode's from one decode per 32 frames.
     When the chain's frames cannot be read at all the check is reported as not run (``not_run``) rather than as a
     failed encode: the stream was already verified, and a check that could not look says nothing about it."""
     runs = fid.sample_frames(frames)
     try:
-        source = _read_source_luma(vs, script, runs, cancel=cancel)
+        read = _read_converted_luma if convert_470m else _read_source_luma
+        source = read(vs, script, runs, cancel=cancel)
     except FstkError as exc:
         out = fid.Fidelity()
         out.not_run = f"the chain's frames could not be read for the comparison ({exc})"
@@ -396,7 +441,7 @@ def _set_aside(tmp: Path, out: Path) -> None:
 
 
 def attempt_identity(script: Path, master: Path, settings: dict, *, chroma: str, preset: str, frames: int,
-                     out_name: str, keyframes: list[int] | None = None) -> dict:
+                     out_name: str, keyframes: list[int] | None = None, convert_470m: bool = False) -> dict:
     """What an encode was made from: the exact chain (full hash), the master (head/tail hash, as the engine records
     it), the output settings and the frame count. Two encodes with the same identity are the same encode."""
     import json
@@ -409,6 +454,8 @@ def attempt_identity(script: Path, master: Path, settings: dict, *, chroma: str,
              "settings": settings, "chroma": chroma, "preset": preset, "frames": int(frames), "out": out_name}
     if keyframes:
         ident["keyframes"] = [int(k) for k in keyframes]       # episode starts (ADR 0018); absent otherwise
+    if convert_470m:
+        ident["convert_470m"] = True                           # ADR 0026; absent otherwise
     return json.loads(json.dumps(ident))      # the form it takes in the record on disk
 
 

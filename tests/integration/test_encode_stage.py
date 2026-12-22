@@ -259,3 +259,67 @@ def test_two_pass_bitrate_encode_keeps_x265_stats_relative_to_the_output_dir(env
     st = _run_counting(env, "two-pass")["steps"]["enc"]
     assert st["status"] == "passed", st.get("issues")
     assert CountingVs.encodes == 2
+
+
+# ---- ADR 0026: the optional BT.470M → BT.709 conversion ---------------------------------------------------
+class ConvertingVs(CountingVs):
+    def luma_through(self, script, first, last, *, width, height, vf, cancel=None):
+        import numpy as np
+
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(self.source), "-vf",
+                              f"{vf},extractplanes=y,format=gray10le", "-f", "rawvideo", "-"],
+                             capture_output=True, check=True).stdout
+        frames = np.frombuffer(raw, "<u2").reshape(-1, height, width).astype(np.float32) * 0.25
+        return frames[first:last + 1]
+
+    def info(self, script):
+        return {**super().info(script), "width": 160, "height": 120}
+
+
+@pytest.mark.skipif(bool(FFmpeg("ffmpeg", "ffprobe").missing_filters(("zscale", "colorspace")))
+                    if shutil.which("ffmpeg") else True, reason="ffmpeg without zscale")
+def test_the_color_conversion_can_be_turned_on_after_an_episode_was_encoded(env):
+    from fstk.ui.services import Services
+
+    prof, ws, y4m = env
+    services = Services(prof)
+
+    def go(job):
+        ConvertingVs.encodes = 0
+        CountingVs.encodes = 0
+        plan = {"schema": PLAN_SCHEMA, "episode": str(EP), "job": job, "steps": [
+            {"id": "enc", "stage": "encode-final", "after": [],
+             "params": {"planned_gib": 0.01, "estimate_basis": "test clip"}}]}
+        state = Engine(prof, plan, actor="op", tool_overrides={
+            "vapoursynth": ConvertingVs(y4m, FRAMES), "ffmpeg": FFmpeg("ffmpeg", "ffprobe")}).run()
+        st = state["steps"]["enc"]
+        assert st["status"] == "passed", st.get("issues")
+        video = ws.store.load().artifact("padfixed_video")["name"]
+        return CountingVs.encodes, FFmpeg("ffmpeg", "ffprobe").probe(prof.root("out", EP) / video).only("video").raw
+
+    encodes, raw = go("delivery-a")
+    assert encodes == 1 and raw["color_primaries"] == "smpte170m"
+    assert services.set_convert_470m(EP, True, actor="op") and not services.set_convert_470m(EP, True, actor="op")
+    encodes, raw = go("delivery-b")                                  # not carried over from delivery-a
+    assert encodes == 1
+    assert [raw[k] for k in ("color_primaries", "color_transfer", "color_space")] == ["bt709"] * 3
+    assert ws.store.load().get("deliverable.video_encoding")["colour"] == "bt709"
+    assert go("delivery-b")[0] == 0 and go("delivery-c")[0] == 0     # current: resumed, then carried over
+    services.set_convert_470m(EP, False, actor="op")
+    encodes, raw = go("delivery-c")
+    assert encodes == 1 and raw["color_primaries"] == "smpte170m"
+    assert "colour" not in ws.store.load().get("deliverable.video_encoding")
+
+
+def test_the_remux_and_the_checks_expect_bt709_only_for_a_converted_file():
+    from fstk.media.remux import remux_tracks_args
+    from fstk.quality.geometry import check_colour_tags
+
+    def args(**kw):
+        return " ".join(remux_tracks_args(video=Path("v.mkv"), audio=[], srt=None, capture="P1", duration_s=1.0,
+                                          out=Path("o.mkv"), **kw)[0])
+
+    assert "-color_primaries bt709" in args(converted=True) and "-color_primaries smpte170m" in args()
+    stream = {"color_primaries": "bt709", "color_transfer": "bt709", "color_space": "bt709", "color_range": "tv"}
+    assert {r["status"] for r in check_colour_tags(stream, converted="bt709")} == {"PASS"}
+    assert "FAIL" in {r["status"] for r in check_colour_tags(stream)}

@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP283 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP284 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP282 (CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -5479,3 +5479,12 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Queue (owner, same evening):** S01E19's blocked intake stayed in the queue beside the new intake made with "Add captures from a folder". A new job of the same work now takes a blocked item's place (as it did one waiting for review), replacing a project clears its queue items, and a queue saved with such a leftover is put right when the app starts. It held nothing up.
 - Tests: a blocked job from CP279 is resumed and takes the captures there; the download step with no count at all fetches nothing; the window with 6 of S01E19's 12 captures. **Owed:** S01E19 on Minty.
 - Full suite on Linux: 1438 passed, 3 skipped; ruff passed.
+
+## CP284 — optional BT.470M → BT.709 color conversion for DS9 and Voyager (2026-12-22)
+
+- **Owner:** a checkbox in intake/download for DS9 and Voyager, "BT.470M -> BT.709", with a tooltip saying it can be converted later.
+- **ADR 0026** (amends ADR 0020). Off by default. Add an episode window: its own line under the download controls; an episode already listed shows its own setting and is changed only if clicked. Later: Episode › Disc setup › BT.470M → BT.709 Colorspace, then Make the finished file.
+- **Pipeline:** `media/convert470m.py` holds the published command; the final encode applies it and tags BT.709, its source comparison converts the source the same way, and remux, QC and the episode report expect BT.709 for such a file. A new hook use: `EncodeFinal.still_current` redoes the encode when the choice changes, including over a finished job's carried-over step. No new download or stack.
+- **Checked with real FFmpeg:** tags and pixels of a 4:2:2 and a 4:2:0 encode; off → on → off through the engine. **Not checked:** a full episode, the tooltip and checkbox on a real screen, the Mac's FFmpeg (without zscale the encode step refuses and says so).
+- Full suite on Linux: 1443 passed, 3 skipped; ruff passed.
+

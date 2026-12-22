@@ -486,6 +486,15 @@ class FFmpeg:
             out.update({idx: frames[k] for k, idx in enumerate(group)})
         return out
 
+    def missing_filters(self, names) -> list[str]:
+        """Which of ``names`` this FFmpeg build does not have."""
+        res = process.run([self.ffmpeg, "-hide_banner", "-filters"], capture_stdout=True,
+                          log_path=self._log("filters"))
+        data = res.stdout or b""
+        text = data.decode("utf-8", "replace") if isinstance(data, bytes) else data
+        have = {line.split()[1] for line in text.splitlines() if len(line.split()) > 2}
+        return [n for n in names if n not in have]
+
     def luma_frames(self, path: str | Path, indices: list[int], width: int, height: int, *,
                     cancel=None) -> dict:
         """The luma plane of decoded frames by exact index, unscaled and unconverted (``extractplanes=y``, read as

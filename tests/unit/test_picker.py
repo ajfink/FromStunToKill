@@ -228,3 +228,60 @@ def test_picker_speaks_plainly(services, qtbot):
     assert "On this computer: Not downloaded" in text
     assert plain_warning("raw EFM count (4) differs from TBC count (6); check the audio-stage prerequisites") == \
         "Only 4 of the 6 captures include the digital sound; the best of those 4 is used."
+
+
+def test_picker_offers_the_color_conversion_for_ds9_and_voyager_only(services, qtbot):
+    from fstk.media import convert470m
+    from fstk.ui.picker import EpisodePicker
+
+    dlg = EpisodePicker(services, actor="op")
+    qtbot.addWidget(dlg)
+    assert dlg.convert.text() == convert470m.LABEL and "convert it later" in dlg.convert.toolTip()
+    dlg.search.setText("TNG S04E21")
+    dlg.tree.setCurrentItem(_find(dlg.tree, "S04E21", "TNG"))
+    assert dlg.convert.isHidden()
+    dlg.search.setText("DS9 S01E20")
+    dlg.tree.setCurrentItem(_find(dlg.tree, "S01E20"))
+    assert not dlg.convert.isHidden() and not dlg.convert.isChecked()
+    dlg.convert.click()
+    dlg.accept_selection()
+    assert services.convert_470m("DS9:S01E20")
+
+    again = EpisodePicker(services, actor="op")                  # an episode in the list shows its own setting
+    qtbot.addWidget(again)
+    again.search.setText("DS9 S01E20")
+    again.tree.setCurrentItem(_find(again.tree, "S01E20"))
+    assert again.convert.isChecked()
+    again.accept_selection()                                     # not clicked: left as it was
+    assert services.convert_470m("DS9:S01E20")
+
+
+def test_both_parts_of_a_linked_pair_get_the_same_color_choice(services, qtbot):
+    from fstk.ui.picker import EpisodePicker
+
+    dlg = EpisodePicker(services, actor="op")
+    qtbot.addWidget(dlg)
+    dlg.extended.setChecked(True)
+    dlg.search.setText("DS9 S01E0")
+    for code in ("S01E01", "S01E02"):
+        _find(dlg.tree, code).setSelected(True)
+    dlg.convert.click()
+    dlg.create_pair()
+    assert services.convert_470m("DS9:S01E01") and services.convert_470m("DS9:S01E02")
+    services.set_convert_470m("DS9:S01E02", False, actor="op")
+    assert not services.convert_470m("DS9:S01E01")
+
+
+def test_the_episode_menu_turns_the_conversion_on_later(services, qtbot, tmp_path):
+    from fstk.ui.app import MainWindow
+    from fstk.ui.picker import EpisodePicker
+
+    dlg = EpisodePicker(services, actor="op")
+    qtbot.addWidget(dlg)
+    dlg.create_local(str(_local_folder(tmp_path)))
+    w = MainWindow(services, actor="op")
+    qtbot.addWidget(w)
+    w.select_episode("VOY:S01E01")
+    assert w.convert_action.isVisible() and not w.convert_action.isChecked()
+    w.convert_action.trigger()
+    assert services.convert_470m("VOY:S01E01")

@@ -13,6 +13,7 @@ from fractions import Fraction
 from typing import Any
 
 from fstk.core.errors import ArtifactError
+from fstk.media import convert470m
 
 X265_PARAMS = ("colorprim=smpte170m:transfer=smpte170m:colormatrix=smpte170m:"
                "range=limited:log-level=error:info=0")
@@ -26,8 +27,8 @@ def colour_for(rates) -> tuple[str, str, str]:
     return COLOUR["PAL" if rates is not None and rates.pal else "NTSC"]
 
 
-def x265_params(rates=None) -> str:
-    prim, trc, mat = colour_for(rates)
+def x265_params(rates=None, colour: tuple[str, str, str] | None = None) -> str:
+    prim, trc, mat = colour or colour_for(rates)
     if (prim, trc, mat) == COLOUR["NTSC"]:
         return X265_PARAMS
     x265_trc = {"gamma28": "bt470bg"}.get(trc, trc)      # x265 names BT.470BG's transfer bt470bg
@@ -81,7 +82,8 @@ SPLIT_ENCODERS = ("libx265", "libx264", "ffv1")
 def final_encode_args(*, aspect: str, frames: int, duration_s: float, capture: str, out: str,
                       chroma: str | None = None, preset: str | None = None, settings=None,
                       pass_no: int | None = None, stats: str | None = None, rates=None,
-                      keyframes: list[float] | None = None, field_order: str | None = None) -> list[str]:
+                      keyframes: list[float] | None = None, field_order: str | None = None,
+                      convert_470m: bool = False) -> list[str]:
     """FFmpeg arguments after the ``-f yuv4mpegpipe -i -`` input.
 
     ``settings`` (``fstk.config.output.OutputSettings``) picks the encoder and quality; without it the
@@ -89,7 +91,8 @@ def final_encode_args(*, aspect: str, frames: int, duration_s: float, capture: s
     (per-episode chroma decision; smoke-run presets). Pass 1 of a two-pass encode writes nowhere.
     ``rates`` (``fstk.media.rates.Rates``, ADR 0016; default NTSC film) sets the stream title; an interlaced
     output is stored as whole frames flagged top field first, so players deinterlace it. ``keyframes`` (seconds):
-    a key frame that starts a closed group of pictures at each (several episodes on one side, ADR 0018)."""
+    a key frame that starts a closed group of pictures at each (several episodes on one side, ADR 0018).
+    ``convert_470m``: the picture is converted from BT.470M and the file is tagged BT.709 (ADR 0026)."""
     from fstk.config.output import DEFAULTS, OutputSettings, video_args
 
     if frames <= 0 or duration_s <= 0:
@@ -108,8 +111,8 @@ def final_encode_args(*, aspect: str, frames: int, duration_s: float, capture: s
     if enc.presets and str(video["preset"]) not in enc.presets:
         raise ArtifactError(f"unknown {enc.label} preset {video['preset']!r}")
     settings = OutputSettings(video, settings.audio, settings.overridden)
-    prim, trc, mat = colour_for(rates)
-    base = x265_params(rates) + (":forced-idr=1" if keyframes else "")
+    prim, trc, mat = convert470m.TAGS if convert_470m else colour_for(rates)
+    base = x265_params(rates, (prim, trc, mat)) + (":forced-idr=1" if keyframes else "")
     codec = video_args(settings, base_params=base, pass_no=pass_no, stats=stats, colour=(prim, trc, mat))
     forced: list[str] = []
     if keyframes:
@@ -138,7 +141,11 @@ def final_encode_args(*, aspect: str, frames: int, duration_s: float, capture: s
         if field_order not in ("tff", "bff"):
             raise ArtifactError("an interlaced encode needs the master's measured field order (video.field_order)")
         fields = ["-field_order", "tt" if field_order == "tff" else "bb"]
-    return ["-map", "0:v:0", "-an", "-sn", "-aspect", aspect, *codec,
+    conversion = []
+    if convert_470m:
+        conversion = ["-vf", convert470m.encode_filter(settings.encoder.probe[video["chroma"]][1],
+                                                       interlaced=rates is not None and rates.interlaced)]
+    return ["-map", "0:v:0", "-an", "-sn", *conversion, "-aspect", aspect, *codec,
             "-color_primaries", prim, "-color_trc", trc,
             "-colorspace", mat, "-color_range", "tv", *fields, *forced,
             "-frames:v", str(frames), "-t", str(duration_s),
@@ -165,6 +172,10 @@ def check_encoded_stream(stream: dict[str, Any], *, probe_frames: int, decoded_f
         issues.append(f"encoded profile is {stream.get('profile')!r}, expected {spec['profile']}")
     if stream.get("pix_fmt") != spec["pix_fmt"]:
         issues.append(f"encoded pixel format is {stream.get('pix_fmt')!r}, expected {spec['pix_fmt']}")
+    if spec.get("colour"):
+        for key in ("color_primaries", "color_transfer", "color_space"):
+            if stream.get(key) != spec["colour"]:
+                issues.append(f"encoded {key} is {stream.get(key)!r}, expected {spec['colour']}")
     want_rate = rate if "/" in rate else f"{rate}/1"
     if stream.get("r_frame_rate") not in (want_rate,):
         issues.append(f"encoded rate is {stream.get('r_frame_rate')!r}, expected {want_rate}")

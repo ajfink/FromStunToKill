@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 
 from fstk.catalog.index import PAIR_NOTE
 from fstk.core.errors import FstkError
+from fstk.media import convert470m
 
 STATE_COLOURS = {"workspace": "#1565c0", "removed": "#6d4c41", "downloaded": "#2e7d32", "partial": "#ef6c00",
                  "remote": "#616161", "lookup-only": "#9e9e9e"}
@@ -176,6 +177,12 @@ class EpisodePicker(QDialog):
         self.no_dvd.setObjectName("no_dvd")
         dlrow.addWidget(self.no_dvd)
         dlrow.addWidget(self.begin_btn)
+        #: Deep Space Nine and Voyager (ADR 0026); None until the person clicks, so an episode already in the
+        #: list keeps its own setting
+        self.convert_choice: bool | None = None
+        self.convert = QCheckBox(convert470m.LABEL)
+        self.convert.setObjectName("convert_470m")
+        self.convert.clicked.connect(self._convert_clicked)
         self.set_download_base("")
         from fstk.ui.tips import apply_tips
 
@@ -203,6 +210,7 @@ class EpisodePicker(QDialog):
             "copies": copies_mod.tooltip("A new episode starts at the number in Settings › General."),
             "no_dvd": "Record that the episodes you begin have no DVD: they take the LaserDisc-only route (no DVD "
                       "alignment, no DVD 5.1 or subtitles). An episode that already has a DVD recorded keeps it.",
+            "convert": convert470m.TOOLTIP,
             "local_btn": "Use captures you already have in a folder or on a network share, instead of downloading.",
             "adopt_btn": "Take over an episode another computer handed off (shared workspace).",
         })
@@ -242,6 +250,10 @@ class EpisodePicker(QDialog):
                                       "minute). To move an episode to a free one: Episode › Hand off….")
         layout.addWidget(self.machines_line)
         layout.addLayout(dlrow)
+        colorrow = QHBoxLayout()                              # its own line: it changes the picture, not the download
+        colorrow.addWidget(self.convert)
+        colorrow.addStretch(1)
+        layout.addLayout(colorrow)
         layout.addLayout(buttons)
         self.populate()
         if getattr(services, "profile", None) is not None and services.profile.shared_root:
@@ -336,7 +348,35 @@ class EpisodePicker(QDialog):
         """The selected episodes that "Begin download" can start (selectable, or already a workspace), in list order."""
         return [d for d in self.pair_selection() if d[0].selectable or d[1].state == "workspace"]
 
+    # ------------------------------------------------------------ color (ADR 0026)
+    def _convert_clicked(self, on: bool) -> None:
+        self.convert_choice = bool(on)
+
+    def update_convert(self) -> None:
+        """Shown for Deep Space Nine and Voyager (and with nothing selected, for "Use my own captures…")."""
+        if self.extended.isChecked():
+            chosen = self.pair_selection()
+        else:
+            chosen = self.startable_selection()
+            if len(chosen) <= 1:
+                data = self.selected()
+                chosen = [data] if data else []
+        offered = [(e, st) for e, st in chosen if convert470m.offered(e.episode_id)]
+        self.convert.setVisible(bool(offered) or not chosen)
+        on = bool(self.convert_choice)
+        if self.convert_choice is None and len(offered) == 1 and offered[0][1].state == "workspace":
+            try:
+                on = self.services.convert_470m(offered[0][0].episode_id)
+            except (FstkError, OSError, ValueError):
+                on = False
+        self.convert.setChecked(on)
+
+    def apply_convert(self, ep) -> None:
+        if self.convert_choice is not None and convert470m.offered(ep):
+            self.services.set_convert_470m(ep, self.convert_choice, actor=self.actor)
+
     def selection_changed(self) -> None:
+        self.update_convert()
         if not self.extended.isChecked():
             n = len(self.startable_selection())
             self.begin_btn.setEnabled(n > 0)
@@ -367,6 +407,7 @@ class EpisodePicker(QDialog):
             self.selection_changed()
             return
         data = item.data(0, ROLE_ENTRY) if item is not None else None
+        self.update_convert()
         self.create_btn.setEnabled(bool(data and data[0].selectable and data[1].state != "workspace"))
         self.open_btn.setEnabled(bool(data and data[1].state == "workspace"))
         n = len(self.startable_selection())
@@ -450,6 +491,7 @@ class EpisodePicker(QDialog):
             if st.state == "workspace":
                 if self.begin and self.dl_base:              # "Change folder…" for an episode already in the list
                     self.services.set_downloads_base(e.episode_id, self.dl_base, actor=self.actor)
+                self.apply_convert(e.episode_id)
                 self.chosen = e.episode_id
             elif e.selectable:
                 existing = "error"
@@ -460,6 +502,7 @@ class EpisodePicker(QDialog):
                         return
                 self.chosen = self.services.create_from_catalog(e, actor=self.actor, existing=existing,
                                                                 downloads_base=self.dl_base)
+                self.apply_convert(self.chosen)
             else:
                 return
         except FstkError as exc:
@@ -488,6 +531,7 @@ class EpisodePicker(QDialog):
                 if st.state == "workspace":
                     if self.dl_base:
                         self.services.set_downloads_base(e.episode_id, self.dl_base, actor=self.actor)
+                    self.apply_convert(e.episode_id)
                     started.append(e.episode_id)
                     continue
                 existing = "error"
@@ -498,6 +542,7 @@ class EpisodePicker(QDialog):
                         continue
                 started.append(self.services.create_from_catalog(e, actor=self.actor, existing=existing,
                                                                   downloads_base=self.dl_base))
+                self.apply_convert(started[-1])
             except FstkError as exc:
                 problems.append(f"{e.series}:{e.code}: {exc}")
         if problems:
@@ -640,6 +685,7 @@ class EpisodePicker(QDialog):
                     existing[str(ep)] = choice
             first, _second = self.services.create_pair(chosen[0][0], chosen[1][0], actor=self.actor,
                                                        existing=existing, downloads_base=self.dl_base)
+            self.apply_convert(first)                          # the other part follows: they are one file
         except FstkError as exc:
             QMessageBox.warning(self, "Cannot create the linked pair", str(exc))
             return
@@ -721,6 +767,7 @@ class EpisodePicker(QDialog):
             return
         try:
             self.chosen = self.services.create_from_local(folder, actor=self.actor, existing=existing, name=name)
+            self.apply_convert(self.chosen)
         except (FstkError, ValueError) as exc:
             QMessageBox.warning(self, "Cannot use this folder", str(exc))
             return

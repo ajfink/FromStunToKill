@@ -206,6 +206,8 @@ def stream_inventory(streams: list[dict], fmt: dict, tracks: list[str], duration
             problems.append(f"profile={v.get('profile')}")
         if v.get("pix_fmt") != spec["pix_fmt"]:
             problems.append(f"pix_fmt={v.get('pix_fmt')}")
+        if spec.get("colour") and v.get("color_primaries") != spec["colour"]:
+            problems.append(f"color_primaries={v.get('color_primaries')}")
         if v.get("r_frame_rate") not in ((rate if "/" in rate else f"{rate}/1"), rate_label):
             problems.append(f"rate={v.get('r_frame_rate')}")
         if (v.get("width"), v.get("height")) != tuple(raster):

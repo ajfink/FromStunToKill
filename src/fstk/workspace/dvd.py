@@ -78,7 +78,7 @@ def find_dvd(dvd_root: Path, code: str, *, any_video: bool = False, max_depth: i
         if cancel is not None and cancel():
             result.stopped = "canceled"
             break
-        if time_limit_s is not None and time.monotonic() - started > time_limit_s:
+        if time_limit_s is not None and time.monotonic() - started >= time_limit_s:
             result.stopped = f"stopped after {time_limit_s:.0f} s"
             break
         folder, depth = stack.pop()

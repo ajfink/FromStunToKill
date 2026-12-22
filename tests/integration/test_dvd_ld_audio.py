@@ -154,7 +154,6 @@ def test_a_borderline_clock_waits_for_a_review_and_is_used_once_approved(env, mo
     chart = next(p for p in _evidence(st) if p.suffix == ".png")
     assert chart.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" and rep["review_view"]["sheet"] == chart.name
     assert rep["review_view"]["timeline"] and all("act" in m["label"] for m in rep["review_view"]["timeline"])
-    shutil.copy(chart, "/tmp/ld-clock-chart.png")
     # a report written before the chart existed (CP265) gets one drawn when the review is opened
     old = next(p for p in _evidence(st) if p.suffix == ".json")
     legacy = old.with_name("legacy-" + old.name)

@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP277 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP267 (CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
+**HEAD:** CP278 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP277 (CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
 **Updated:** 2026-12-21 by Claude (CP265: borderline LaserDisc sound timing is now a review, not a dead end; earlier: 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).)
@@ -5430,3 +5430,9 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Crash after saving a debug bundle (found on the way, in the app since CP262):** the finished thread and the window could both delete the worker. The window now waits for the thread to end, as the other two window threads already did. The bundle test alone crashed in 4 of 30 runs on CP276 and 0 of 30 now; it was also the crashed worker in the parallel run before CP274.
 - Tests: the writer keeps every frame it was given; a refresh is stopped while the Archive does not answer; closing the window stops the refresh. Both former flaky tests passed 15 of 15. Ruff passed.
 
+
+## CP278 — Windows CI: six tests from CP265-CP275; parts of the owner's Ubuntu CI patch (2026-12-21)
+
+- **GitHub run 50926587852 (CP277, pushed on the owner's word):** Ubuntu and macOS passed; Windows 6 failed, 1411 passed. All six were tests: a leftover copy to `/tmp`; the executable bit; a zero-second search limit against Windows' coarse clock (`find_dvd` now stops at the limit, not just past it); fake programs that are `.cmd` files on Windows; two Linux mount-point checks (skipped there).
+- **`ubuntu-ci-fix.patch` (owner, written against CP267; does not apply to CP277):** its thread fix is replaced by CP277's daemon threads, so `finish_background` and its test were not taken. Taken: no test crawls archive.org (`tests/conftest.py`), and the restart-mid-download test reads which files are finished from `download-verified.csv` (a whole file not yet verified is re-read).
+- Full suite on Linux: 1421 passed, 3 skipped; ruff passed. **Owed:** the Windows fixes have not run on Windows; confirm on the next GitHub run.

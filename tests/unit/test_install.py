@@ -1146,7 +1146,7 @@ def test_sox_and_the_ac3_programs_are_offered_with_no_as_the_default(tmp_path, m
     def fake_install(tools, system, **kw):
         installs.append(system)
         for p in ac3tools.PROGRAMS:
-            _exe(ac3tools.folder(tools) / p)
+            existing_executable(ac3tools.folder(tools) / p)
         return ac3tools.installed(tools, system)
 
     monkeypatch.setattr(ac3tools, "install", fake_install)
@@ -1163,11 +1163,11 @@ def test_sox_and_the_ac3_programs_are_offered_with_no_as_the_default(tmp_path, m
     wiz.run_setup(wiz.Console(ask_fn=enter, out=lambda t: None), profile_path=path, **kw)
     assert not [c for c in ran if c[-1] == "sox"] and installs == []
     assert len([q for q in asked if "Download them now" in q]) == 1               # asked once for both programs
-    assert any("SoX is missing" in q and "apt-get install -y sox" in q for q in asked)
+    assert any("SoX is missing" in q and "apt-get" in q and "install -y sox" in q for q in asked)
     yes = wiz.Console(ask_fn=lambda q: "n" if "ld-decode" in q and "raw RF" in q else "y", out=lambda t: None)
     wiz.run_setup(yes, profile_path=path, **kw)
     prof = Profile.load(path)
-    assert Path(prof.tool("sox")).name == "sox" and installs == ["linux"]
+    assert Path(prof.tool("sox")).stem == "sox" and installs == ["linux"]
     assert Path(prof.tool("ldac3demodulate")).parent.name == "ld-ac3"
 
 

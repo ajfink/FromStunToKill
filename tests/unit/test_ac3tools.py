@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import io
 import struct
+import sys
 import tarfile
 from pathlib import Path
 
@@ -135,4 +136,5 @@ def test_linux_install_takes_the_two_programs_out_of_the_appimage(tmp_path, monk
     got = ac3tools.install(tmp_path, "linux", env={}, run=lambda c: 0, say=lambda t: None, machine="x86_64",
                            fetch_file=lambda url, dest: dest.write_bytes(payload))
     assert sorted(got) == ["ld-ac3-decode", "ld-ac3-demodulate"]
-    assert all(p.stat().st_mode & 0o100 for p in got.values())
+    if sys.platform != "win32":                       # Windows has no executable bit
+        assert all(p.stat().st_mode & 0o100 for p in got.values())

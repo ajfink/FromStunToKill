@@ -417,18 +417,20 @@ def test_a_restart_mid_download_rechecks_only_the_file_it_stopped_in(server, tmp
     assert 0 < (tmp_path / stop_in.name).stat().st_size < stop_in.size
     assert not (tmp_path / "download-manifest.csv").exists()          # the item is not finished
     on_disk = {f.name: (tmp_path / f.name).stat().st_size if (tmp_path / f.name).exists() else 0 for f in sel.files}
-    finished = {f.name for f in sel.files if on_disk[f.name] == f.size}
-    partial = {f.name for f in sel.files if 0 < on_disk[f.name] < f.size}
-    assert stop_in.name in partial and len(partial) <= archive_http.MAX_PARALLEL_DOWNLOADS and finished
+    with (tmp_path / "download-verified.csv").open(newline="", encoding="utf-8") as stream:
+        finished = {row["Name"] for row in csv.DictReader(stream)}     # a whole file not yet verified is not finished
+    partial = {name for name, size in on_disk.items() if size and name not in finished}
+    incomplete = {f.name for f in sel.files if on_disk[f.name] < f.size}
+    assert finished and stop_in.name in partial and len(partial) <= c.max_parallel_downloads
     read: dict[str, int] = {}
     n = len(server.requests)
     c.download_item(sel, tmp_path, source_url="x",
                     checking=lambda name, have, size: read.__setitem__(name, have))
     assert read == {name: on_disk[name] for name in partial}           # only the unfinished files, only their bytes
     fetched = [p for p, _ in server.requests[n:] if not p.startswith("/metadata")]
-    assert len(fetched) == len(sel.files) - len(finished)              # finished files are not downloaded again
+    assert len(fetched) == len(incomplete)                             # nothing complete is downloaded again
     assert all(r is not None for p, r in server.requests[n:]
-               if any(name.replace(" ", "%20") in p for name in partial))
+               if any(name.replace(" ", "%20") in p for name in partial & incomplete))
 
 
 class _FlakyNet:

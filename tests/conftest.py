@@ -37,6 +37,21 @@ def pytest_collection_modifyitems(config, items):
                 item.add_marker(skip)
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _no_live_catalog_check():
+    """A window checks the Archive catalog's age 1.5 s after opening, on a thread of its own; with an old snapshot
+    that crawls archive.org. For the whole run, not per test: a window from one test can start its check during a
+    later one."""
+    try:
+        from fstk.ui.services import Services
+    except ImportError:                                   # no Qt in this environment
+        yield
+        return
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Services, "refresh_catalog", lambda self, cancel=None: "")
+        yield
+
+
 @pytest.fixture(autouse=True)
 def _never_touch_the_operator_profile(monkeypatch, tmp_path):
     """``Profile.save()`` on a profile built in memory falls back to the per-user machine.json.

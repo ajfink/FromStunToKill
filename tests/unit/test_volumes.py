@@ -1,6 +1,7 @@
 """Network drives in the drive check, and shares opened in the Linux file manager (Minty, 2026-12-21)."""
 from __future__ import annotations
 
+import sys
 import threading
 import time
 from types import SimpleNamespace as NS
@@ -29,6 +30,7 @@ def _profile(**kw):
     return NS(**{**base, **kw})
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux mount points are not Windows paths")
 def test_a_captures_folder_on_a_network_mount_is_judged_by_that_drive(monkeypatch):
     """The check said /mnt/DriveE (1,356 GiB free) was "on / with 130 GiB free"."""
     sizes = {"/": (160, 130), "/mnt/DriveE": (7452, 1356)}
@@ -69,6 +71,8 @@ def test_a_file_manager_share_is_warned_about_and_a_real_mount_is_not():
     (a,) = vol.desktop_mount_advice(_profile(shared_root=share))
     assert a.level == "warn" and a.what == "Shared workspace" and "Mount the share" in a.text
     assert vol.desktop_mount_advice(_profile(shared_root="/mnt/SwapFolder/FSTK Shared")) == []
+    if sys.platform == "win32":                       # there the folder becomes a Windows path
+        return
     here = [vol.Volume("/", 160 * GIB, 130 * GIB)]
     assert "Downloads folder" not in [x.what for x in vol.advise(_profile(sources={"downloads_root": share}), here)]
 

@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP279 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP280 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP279 (CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -5442,3 +5442,11 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 
 - **CP278 on GitHub (run 50932937435):** all three systems green, so the Windows fixes are confirmed there (1416 passed, 8 skipped; macOS 1421 passed, 3 skipped). Ubuntu passed 1319 but skipped 105: `setup-ffmpeg` could not download FFmpeg ("fetch failed"; also in the CP267 run) and `continue-on-error` let the run go on, so the video tests were skipped in a green run.
 - Now Ubuntu installs `ffmpeg` with apt; `setup-ffmpeg` is used on Windows only, without `continue-on-error`; a new step on every system runs `ffmpeg` and `ffprobe` and stops the job when either is missing. Workflow only; no app or test change.
+
+
+## CP280 — review pane: the picture buttons stay in view while "What to look for" is open (2026-12-21)
+
+- **Owner (Legion, S01E20):** the steps say "Press Blink", but with them open the row with LaserDisc / DVD / Difference / Blink was missing; it came back when the steps were folded.
+- **Cause (CP273):** the picture panel had a fixed minimum of 17 text lines and the pane around it a fixed 50 px, so when the steps took height Qt cut off the panel's bottom, where the buttons are.
+- **Fix:** neither has a fixed minimum now; the layout's own counts, so the picture shrinks (never under 100 px) and the buttons stay. With the steps folded the picture gets the same room as before.
+- Test at 1480x820 and 1280x768 with the steps open and folded; it fails on the old code. Full suite on Linux: 1423 passed, 3 skipped; ruff passed.

@@ -356,10 +356,9 @@ class SpotViewer(QWidget):
         picture_layout.addLayout(controls)
         from fstk.ui.panes import splitter
 
-        # the picture is what is judged: it keeps about 17 lines of height (≈280 px at normal text size), the
-        # thumbnails no more than one row needs (owner 2026-12-21: the picture got 30 px on the Flex)
+        # the picture is what is judged: it gets every pixel the rest leaves, the thumbnails no more than one row
+        # needs (owner 2026-12-21: the picture got 30 px on the Flex)
         line = self.fontMetrics().height()
-        self.picture_panel.setMinimumHeight(17 * line)
         # one row of thumbnails with their time and verdict, and the scroll bar: no more, no less
         row = self.thumbs.iconSize().height() + 2 * line + self.thumbs.style().pixelMetric(
             QStyle.PixelMetric.PM_ScrollBarExtent) + 12
@@ -368,6 +367,9 @@ class SpotViewer(QWidget):
         options = {"name": "review_spots", "sizes": [140, 400], "stretch": [0, 1], "min_px": 60}
         options.update(pane_options or {})
         self.split = splitter(Qt.Orientation.Vertical, [self.thumbs, self.picture_panel], **options)
+        # no fixed minimum: the layout's own counts the caption, a small picture and the buttons. A larger fixed one
+        # cut the button row off when "What to look for" was open (owner 2026-12-21, Legion)
+        self.picture_panel.setMinimumHeight(0)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.split, 1)

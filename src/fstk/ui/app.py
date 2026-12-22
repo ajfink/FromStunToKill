@@ -482,6 +482,7 @@ class MainWindow(QMainWindow):
             sizes=[80, 500, 130], stretch=[0, 5, 1], min_px=50,
             load=lambda: self.services.app_prefs().get("pane_sizes") or {},
             save=lambda sizes: self._remember_panes(sizes))
+        middle.setMinimumHeight(0)                        # its layout's own minimum: nothing in it is cut off
         rc.addWidget(self.review_split, 1)
         rc.addLayout(review_buttons)
         review_page = QWidget()

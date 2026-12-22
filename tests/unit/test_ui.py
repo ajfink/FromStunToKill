@@ -2076,3 +2076,42 @@ def test_remembered_pane_sizes_are_shares_and_old_pixel_saves_still_load():
     assert proportions([0.3, 0.7]) == [0.3, 0.7]
     assert proportions([0, 500]) == [0.0, 1.0]                     # a pane hidden when it was saved
     assert proportions([0, 0]) is None and proportions("x") is None and proportions([True, 3]) is None
+
+
+@pytest.mark.gui
+@pytest.mark.parametrize("size", [(1480, 820), (1280, 768)])
+def test_the_picture_buttons_stay_in_view_while_the_steps_are_open(services, tmp_path, qtbot, size):
+    """Owner 2026-12-21 (Legion): the steps say "Press Blink", but with them open the row holding Blink was cut off.
+    The picture gives up height instead."""
+    from PIL import Image
+
+    from fstk.ui.app import MainWindow
+    from fstk.ui.services import PendingReview
+
+    sheet = tmp_path / "sheet.png"
+    Image.new("RGB", (500, 400), (40, 90, 160)).save(sheet)
+    report = tmp_path / "report.json"
+    report.write_text(json.dumps({"review_view": {
+        "verdict": "CHECK THE FLAGGED POINTS", "tone": "warn", "headline": "5 of 14 spot checks agree.",
+        "duration_s": 100.0, "timeline": [], "sheet": "sheet.png",
+        "how_to_look": "Pick a spot below.\nPress Blink to switch between the LaserDisc and the DVD picture.\n"
+                       "The same moment on both means the match is right: approve.\nA jump means a shift: reject.",
+        "spots": [{"time_s": 10 * i, "label": "act 1", "verdict": "agrees", "tone": "good", "detail": "Similarity 0.96",
+                   "views": [{"name": "LaserDisc", "rect": [0, 0, 240, 180]},
+                             {"name": "DVD", "rect": [250, 0, 240, 180]}]} for i in range(14)]}}))
+    w = MainWindow(services, actor="op")
+    qtbot.addWidget(w)
+    w.resize(*size)
+    w.show()
+    w.tabs.setCurrentWidget(w.review_page)
+    w.banner.show_message("Waiting for you: Match LaserDisc to DVD.", "warn")
+    pending = PendingReview("j", "dvd-alignment", "dvd-alignment", "dvd-alignment", (str(report), str(sheet)), "")
+    w.services.pending_reviews = lambda episode=None: [pending]
+    w.refresh_reviews("DS9:S01E20")
+    for opened in (True, False, True):
+        w.review_how_toggle.setChecked(opened)
+        qtbot.wait(80)
+        for b in (w.review_spots.blink, w.review_spots.next_button, *w.review_spots.view_group.buttons(), w.approve):
+            assert b.visibleRegion().boundingRect() == b.rect(), (opened, b.text())
+        assert w.review_spots.big.visibleRegion().boundingRect().height() >= 90
+    assert w.height() <= size[1]                                       # and the window did not have to grow

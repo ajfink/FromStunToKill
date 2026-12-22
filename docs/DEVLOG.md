@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP289 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP290 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP282 (CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP290 (Claude): the BT.470M → BT.709 conversion is on by default for DS9 and Voyager; untick it to keep the disc's own colors.
 - CP288 (Claude): the subtitle timing check compares with the DVD's own timing and flags only a difference.
 - CP287 (Claude): the levels check reads the DVD in its own codes (every DVD episode was flagged as brighter than its DVD); a refused keep-awake hold says why and is tried again every 5 minutes.
 - CP286 (owner's `remux-aac-fix.patch`, applied by Claude): AAC and AC-3 tracks are whole and in time with FFmpeg before 8.1. The color message names the step the work restarts at (Encode video).
@@ -5529,3 +5530,10 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 
 - **Owner (in another session):** Mint asks for a password before it allows the hold. CP287's retry every 5 minutes could have brought that prompt up every 5 minutes. Retries now pass `--no-ask-password` (systemd 257 or later); the first try of a stretch of work may still ask.
 - Full suite on Linux: 1457 passed, 3 skipped; ruff passed.
+
+## CP290 — the color conversion is on by default for DS9 and Voyager (2026-12-22)
+
+- **Owner, after comparing S01E20 both ways:** "The updates one is better; let's make it the default and the user needs to UNtick the box to disable it." ADR 0026 amended.
+- Order of precedence: the person's tick or untick; else, for an episode already encoded, the color it was made with (no finished file goes out of date by itself); else the other part of a linked pair; else on. PAL discs are off by default.
+- **Mac:** Homebrew's plain `ffmpeg` has no `zscale`, so a converted encode stops there with the commands to run. Setup now installs and prefers `ffmpeg-full`, and the setup check warns when the filters are missing. The owner's Mac reports a plain "9.1" build: **probably affected, not confirmed**.
+- Full suite on Linux: 1458 passed, 3 skipped; ruff passed.

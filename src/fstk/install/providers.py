@@ -28,7 +28,7 @@ INSTALL: dict[str, dict[str, list[str] | None]] = {
     "ffmpeg": {
         "winget": ["winget", "install", "-e", "--id", "Gyan.FFmpeg", "--accept-package-agreements",
                    "--accept-source-agreements"],
-        "brew": ["brew", "install", "ffmpeg"],
+        "brew": ["brew", "install", "ffmpeg-full"],     # the plain one has no zscale (DS9 and Voyager, ADR 0026)
         "apt": ["sudo", "apt-get", "install", "-y", "ffmpeg"],
         "pacman": ["sudo", "pacman", "-S", "--noconfirm", "ffmpeg"],
         "dnf": None,        # Fedora's ffmpeg-free has no libx265: RPM Fusion is needed, which is the owner's call
@@ -114,7 +114,7 @@ def guidance(tool: str, system: str) -> str:
                 "so install the same one on every machine.")
     if tool in ("ffmpeg", "ffprobe"):
         where = {"windows": f"Install with `winget install Gyan.FFmpeg`, or download a full build from {FFMPEG_WINDOWS}.",
-                 "macos": "Install with `brew install ffmpeg`, or use a static arm64 build with libx265.",
+                 "macos": "Install with `brew install ffmpeg-full`, or use a static arm64 build with libx265 and zscale.",
                  "linux": "Install ffmpeg with your package manager (it must include libx265)."}
         return "FFmpeg 9.x with libx265 is required. " + where.get(system, "")
     if tool == "sevenzip":

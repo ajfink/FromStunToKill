@@ -105,6 +105,17 @@ def exe_version(path: str | Path, args: list[str] | None = None) -> str | None:
 def probe_ffmpeg(path: str | Path) -> list[tuple[str, str, str]]:
     """Encoder + pixel format the 4:2:2 chain needs; read from ffmpeg itself."""
     out = []
+    try:
+        from fstk.media.convert470m import FILTERS
+        from fstk.tools.ffmpeg import FFmpeg
+
+        missing = FFmpeg(str(path), "ffprobe").missing_filters(FILTERS)
+        out.append(("color conversion filters", "WARN" if missing else "PASS",
+                    f"missing: {', '.join(missing)}. Deep Space Nine and Voyager are converted to BT.709 unless you untick "
+                    "it, and their final encode will stop without these; install a full FFmpeg build" if missing
+                    else "available"))
+    except Exception as exc:
+        out.append(("color conversion filters", "WARN", f"could not run ffmpeg ({exc.__class__.__name__})"))
     for label, args, needle in (("libx265 encoder", ["-hide_banner", "-encoders"], "libx265"),
                                 ("yuv422p10le pixel format", ["-hide_banner", "-pix_fmts"], "yuv422p10le")):
         try:

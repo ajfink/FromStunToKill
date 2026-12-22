@@ -145,8 +145,8 @@ FIELDS: tuple[FieldDef, ...] = (
     _F("mode.rf_ac3", "setting", "bool",
        "Raw RF, NTSC: also decode the disc's Dolby Digital (AC-3) as a 5.1 track (ADR 0019; off by default)"),
     _F("mode.convert_470m", "setting", "bool",
-       "Convert the finished picture from BT.470M to BT.709 in the final encode (DS9 and Voyager; off by default; "
-       "ADR 0026)"),
+       "Convert the finished picture from BT.470M to BT.709 in the final encode (DS9 and Voyager; on unless "
+       "unticked; ADR 0026)"),
     _F("mode.letterbox_crop", "setting", "bool",
        "Cut the letterbox bars of a widescreen film and signal its film ratio (off by default; ADR 0016 phase 2)"),
     _F("mode.format", "setting", "str", "Episode format", v38="format", choices=("one_part", "two_part")),

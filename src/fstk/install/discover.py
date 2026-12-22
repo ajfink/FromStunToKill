@@ -78,7 +78,8 @@ def _locations(name: str, system: str, tools: Path) -> list[str]:
                     f"%ProgramFiles%/ffmpeg/bin/{name}.exe", f"C:/ffmpeg/bin/{name}.exe",
                     f"~/tools/ffmpeg/bin/{name}.exe", f"~/tools/ffmpeg/{name}.exe"]
         if system == "macos":
-            return [*own, f"~/tools/ffmpeg/{name}", f"/opt/homebrew/bin/{name}", f"/usr/local/bin/{name}",
+            return [*own, f"~/tools/ffmpeg/{name}", f"/opt/homebrew/opt/ffmpeg-full/bin/{name}",
+                    f"/usr/local/opt/ffmpeg-full/bin/{name}", f"/opt/homebrew/bin/{name}", f"/usr/local/bin/{name}",
                     f"/opt/local/bin/{name}"]
         return [*own, f"/usr/bin/{name}", f"/usr/local/bin/{name}", f"~/.local/bin/{name}", f"~/tools/ffmpeg/{name}"]
     if name == "orc":

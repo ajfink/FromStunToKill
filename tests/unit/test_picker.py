@@ -236,24 +236,24 @@ def test_picker_offers_the_color_conversion_for_ds9_and_voyager_only(services, q
 
     dlg = EpisodePicker(services, actor="op")
     qtbot.addWidget(dlg)
-    assert dlg.convert.text() == convert470m.LABEL and "convert it later" in dlg.convert.toolTip()
+    assert dlg.convert.text() == convert470m.LABEL and "change it later" in dlg.convert.toolTip()
     dlg.search.setText("TNG S04E21")
     dlg.tree.setCurrentItem(_find(dlg.tree, "S04E21", "TNG"))
     assert dlg.convert.isHidden()
     dlg.search.setText("DS9 S01E20")
     dlg.tree.setCurrentItem(_find(dlg.tree, "S01E20"))
-    assert not dlg.convert.isHidden() and not dlg.convert.isChecked()
+    assert not dlg.convert.isHidden() and dlg.convert.isChecked()                 # on unless unticked
     dlg.convert.click()
     dlg.accept_selection()
-    assert services.convert_470m("DS9:S01E20")
+    assert not services.convert_470m("DS9:S01E20")
 
     again = EpisodePicker(services, actor="op")                  # an episode in the list shows its own setting
     qtbot.addWidget(again)
     again.search.setText("DS9 S01E20")
     again.tree.setCurrentItem(_find(again.tree, "S01E20"))
-    assert again.convert.isChecked()
+    assert not again.convert.isChecked()
     again.accept_selection()                                     # not clicked: left as it was
-    assert services.convert_470m("DS9:S01E20")
+    assert not services.convert_470m("DS9:S01E20")
 
 
 def test_both_parts_of_a_linked_pair_get_the_same_color_choice(services, qtbot):
@@ -267,12 +267,12 @@ def test_both_parts_of_a_linked_pair_get_the_same_color_choice(services, qtbot):
         _find(dlg.tree, code).setSelected(True)
     dlg.convert.click()
     dlg.create_pair()
-    assert services.convert_470m("DS9:S01E01") and services.convert_470m("DS9:S01E02")
-    services.set_convert_470m("DS9:S01E02", False, actor="op")
-    assert not services.convert_470m("DS9:S01E01")
+    assert not services.convert_470m("DS9:S01E01") and not services.convert_470m("DS9:S01E02")
+    services.set_convert_470m("DS9:S01E02", True, actor="op")
+    assert services.convert_470m("DS9:S01E01")
 
 
-def test_the_episode_menu_turns_the_conversion_on_later(services, qtbot, tmp_path):
+def test_the_episode_menu_turns_the_conversion_off_later(services, qtbot, tmp_path):
     from fstk.ui.app import MainWindow
     from fstk.ui.picker import EpisodePicker
 
@@ -282,9 +282,9 @@ def test_the_episode_menu_turns_the_conversion_on_later(services, qtbot, tmp_pat
     w = MainWindow(services, actor="op")
     qtbot.addWidget(w)
     w.select_episode("VOY:S01E01")
-    assert w.convert_action.isVisible() and not w.convert_action.isChecked()
+    assert w.convert_action.isVisible() and w.convert_action.isChecked()
     w.convert_action.trigger()
-    assert services.convert_470m("VOY:S01E01")
+    assert not services.convert_470m("VOY:S01E01")
     assert "applied at the “Encode video” step" in w.banner.text()
 
 
@@ -308,6 +308,8 @@ def test_the_color_message_says_what_to_click(services, qtbot, tmp_path, monkeyp
     (reports / "encode-final.json").write_text(json.dumps({"status": "PASS"}))      # encoded before the option
     with ws.store.transaction(by="t", reason="encoded") as m:
         m.set_artifact("padfixed_video", root="out", name="v.mkv")
+    w.show_episode(ep)
+    assert not w.convert_action.isChecked()              # made without the conversion: stays so until ticked
     ran = []
     monkeypatch.setattr(w, "run_delivery", lambda: ran.append(1))
     w.convert_action.trigger()
@@ -328,3 +330,33 @@ def test_the_color_message_says_what_to_click(services, qtbot, tmp_path, monkeyp
     w.select_episode("DS9:S01E20")
     assert w.episode == "DS9:S01E20"                     # the message (and its button) was about the other episode
     assert w.banner.isHidden() or "BT.470M" not in w.banner.text()
+
+
+def test_the_conversion_is_the_default_but_never_puts_a_finished_file_out_of_date(services):
+    """Owner 2026-12-22: on for Deep Space Nine and Voyager unless unticked."""
+    from fstk.core.identity import EpisodeId
+    from fstk.manifest.model import Manifest
+
+    def new(ep, **kw):
+        ws = services.workspace(ep)
+        m = Manifest.new(EpisodeId.parse(ep), title="t")
+        for k, v in kw.items():
+            m.set(k.replace("__", "."), v, by="t")
+        ws.store.create(m, by="t", reason="t")
+        return ws
+
+    new("DS9:S02E03"), new("VOY:S01E05"), new("TNG:S04E21"), new("DS9:S02E05", video__system="PAL")
+    assert services.convert_470m("DS9:S02E03") and services.convert_470m("VOY:S01E05")
+    assert not services.convert_470m("TNG:S04E21") and not services.convert_470m("DS9:S02E05")
+    new("DS9:S02E06", deliverable__video_encoding={"encoder": "x265"})               # made before, without it
+    assert not services.convert_470m("DS9:S02E06")
+    new("DS9:S02E08", deliverable__video_encoding={"encoder": "x265", "colour": "bt709"})
+    assert services.convert_470m("DS9:S02E08")
+    assert services.set_convert_470m("DS9:S02E06", True, actor="op") and services.convert_470m("DS9:S02E06")
+    # a pair is joined into one file: the part with nothing settled follows the part already made
+    link = {"parts": ["DS9:S01E01", "DS9:S01E02"], "title": "Emissary"}
+    for part, made in ((1, {"encoder": "x265"}), (2, None)):
+        ws = new(link["parts"][part - 1], **({"deliverable__video_encoding": made} if made else {}))
+        with ws.store.transaction(by="t", reason="pair") as m:
+            m.doc["sources"]["pair"] = {**link, "part": part}
+    assert not services.convert_470m("DS9:S01E01") and not services.convert_470m("DS9:S01E02")

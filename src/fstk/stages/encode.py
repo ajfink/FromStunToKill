@@ -128,15 +128,15 @@ class EncodeFinal(Stage):
             planned = round(estimate, 2)
             basis = f"{frames} frames × {settings.encoder.bytes_per_frame} B ({settings.encoder.label})"
         encode_gib = planned
-        convert = convert470m.wanted(m)
+        convert = convert470m.wanted(ctx.profile, ctx.episode, m)
         if convert:
             if project_rates(m).pal:
                 raise GateError("The BT.470M → BT.709 conversion is for NTSC discs; turn it off for this PAL one.")
             missing = ctx.tool("ffmpeg").missing_filters(convert470m.FILTERS)
             if missing:
                 raise GateError(f"This computer's FFmpeg has no {' or '.join(missing)} filter, which the BT.470M → "
-                                "BT.709 conversion needs. Install a full FFmpeg build, or turn the conversion off "
-                                "(Episode menu).")
+                                f"BT.709 conversion needs. {convert470m.full_build()} Or untick Episode › Disc setup › "
+                                f"{convert470m.LABEL}.")
         head = f"{describe_video(settings)}{', converted to BT.709' if convert else ''} → {out.name}"
         reuse = None
         if tmp.is_file():

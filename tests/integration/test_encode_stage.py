@@ -63,6 +63,7 @@ def env(tmp_path):
     m.set("video.duration_s", FRAMES * 1001 / 24000, by="t")
     m.set("audio.capture", "P2", by="t")
     m.set("mode.chroma_output", "420", by="t")      # the y4m fixture is 4:2:0; the 4:2:2 default has its own test
+    m.set("mode.convert_470m", False, by="t")       # the conversion has its own tests
     m.set_artifact("stack_master", root="prores", name=master.name)
     m.set_artifact("encode_script", root="scripts", name=script.name)
     ws = EpisodeWorkspace(prof, EP)

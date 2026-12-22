@@ -988,7 +988,8 @@ class Services:
         return convert470m.offered(EpisodeId.parse(str(episode)))
 
     def convert_470m(self, episode: str | EpisodeId) -> bool:
-        return convert470m.wanted(self.workspace(episode).store.load())
+        ws = self.workspace(episode)
+        return convert470m.wanted(self.profile, ws.episode, ws.store.load())
 
     def set_convert_470m(self, episode: str | EpisodeId, on: bool, *, actor: str) -> bool:
         """Turn the conversion on or off: recorded, and written beside the reports, where the final encode finds
@@ -1030,7 +1031,7 @@ class Services:
         ws = self.workspace(episode)
         if not convert470m.offered(ws.episode):
             raise FstkError(f"{ws.episode}: the BT.470M → BT.709 conversion is for Deep Space Nine and Voyager")
-        if convert470m.wanted(ws.store.load()) == bool(on):
+        if convert470m.wanted(self.profile, ws.episode, ws.store.load()) == bool(on):
             return False
         with ws.store.transaction(by=actor, reason="BT.470M → BT.709 conversion " + ("on" if on else "off")) as m:
             m.set("mode.convert_470m", bool(on), by=actor, note="BT.470M → BT.709 colorspace")

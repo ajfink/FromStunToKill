@@ -177,8 +177,8 @@ class EpisodePicker(QDialog):
         self.no_dvd.setObjectName("no_dvd")
         dlrow.addWidget(self.no_dvd)
         dlrow.addWidget(self.begin_btn)
-        #: Deep Space Nine and Voyager (ADR 0026); None until the person clicks, so an episode already in the
-        #: list keeps its own setting
+        #: Deep Space Nine and Voyager (ADR 0026); None until the person clicks: a new episode then gets the default
+        #: (on) and one already in the list keeps its own setting
         self.convert_choice: bool | None = None
         self.convert = QCheckBox(convert470m.LABEL)
         self.convert.setObjectName("convert_470m")
@@ -363,7 +363,7 @@ class EpisodePicker(QDialog):
                 chosen = [data] if data else []
         offered = [(e, st) for e, st in chosen if convert470m.offered(e.episode_id)]
         self.convert.setVisible(bool(offered) or not chosen)
-        on = bool(self.convert_choice)
+        on = self.convert_choice is not False
         if self.convert_choice is None and len(offered) == 1 and offered[0][1].state == "workspace":
             try:
                 on = self.services.convert_470m(offered[0][0].episode_id)

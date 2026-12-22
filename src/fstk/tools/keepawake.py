@@ -13,11 +13,14 @@ from __future__ import annotations
 import logging
 import os
 import subprocess
+import tempfile
+import time
 from collections.abc import Callable
 
 from fstk.tools import process
 
 LOG = logging.getLogger("fstk.keepawake")
+RETRY_S = 300
 WHY = "Work on a LaserDisc is running"
 _ES_CONTINUOUS, _ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
 
@@ -62,39 +65,61 @@ class KeepAwake:
         self._windows_state = windows_state
         self._child: subprocess.Popen | None = None
         self.held = False
-        self._gave_up = False         # it did not work for this stretch of work: said once, not tried every tick
+        self._retry_at: float | None = None      # it did not work: when to try again (never every tick)
+        self._failures = 0
+        self._errors = None                      # what the helper program said (a file: a pipe could fill up)
 
     def update(self, wanted: bool) -> bool:
         if not wanted:
             self.release()
-            self._gave_up = False
+            self._retry_at, self._failures = None, 0
             return False
         if self._child is not None and self._child.poll() is not None:
-            LOG.warning("this computer is no longer kept awake: %s ended (exit code %s)", self._child.args[0],
-                        self._child.returncode)
+            why = f"{self._child.args[0]} ended (exit code {self._child.returncode}){self._said()}"
             self._drop_child()
-            self.held, self._gave_up = False, True
-        if not self.held and not self._gave_up:
+            self.held = False
+            self._failed(f"this computer is no longer kept awake: {why}")
+        elif self.held and self._failures:               # it outlived a tick: this time it was granted
+            LOG.info("this computer is kept awake again")
+            self._failures = 0
+        if not self.held and (self._retry_at is None or time.monotonic() >= self._retry_at):
             self._hold()
         return self.held
+
+    def _failed(self, message: str) -> None:
+        """Said the first time only; tried again after RETRY_S while work runs (minty 2026-12-22: refused at 00:31,
+        allowed at 06:59, and a night's work ran without it)."""
+        self._failures += 1
+        self._retry_at = time.monotonic() + RETRY_S
+        LOG.log(logging.WARNING if self._failures == 1 else logging.DEBUG, "%s; trying again every %d minutes", message,
+                RETRY_S // 60)
+
+    def _said(self) -> str:
+        try:
+            self._errors.seek(0)
+            text = " ".join(self._errors.read(2000).decode("utf-8", "replace").split())
+        except (OSError, ValueError, AttributeError):
+            return ""
+        return f": {text}" if text else ""
 
     def _hold(self) -> None:
         try:
             if self.system == "windows":
                 self.held = self._windows_state(_ES_CONTINUOUS | _ES_SYSTEM_REQUIRED)
             elif (cmd := holder_command(self.system)) is not None:
+                if self._errors is not None:
+                    self._errors.close()
+                self._errors = tempfile.TemporaryFile()      # noqa: SIM115 (kept open while the helper runs)
                 self._child = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                               stderr=subprocess.DEVNULL, **process.hidden())
+                                               stderr=self._errors, **process.hidden())
                 self.held = True
         except (OSError, AttributeError, ValueError) as exc:
-            LOG.warning("this computer cannot be kept awake: %s", exc)
-            self._gave_up = True
+            self._failed(f"this computer cannot be kept awake: {exc}")
             return
         if self.held:
-            LOG.info("keeping this computer awake while work runs")
+            LOG.log(logging.DEBUG if self._failures else logging.INFO, "keeping this computer awake while work runs")
         else:
-            LOG.warning("this computer cannot be kept awake: the system refused")
-            self._gave_up = True
+            self._failed("this computer cannot be kept awake: the system refused")
 
     def release(self) -> None:
         if not self.held:

@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP286 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP287 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP282 (CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP287 (Claude): the levels check reads the DVD in its own codes (every DVD episode was flagged as brighter than its DVD); a refused keep-awake hold says why and is tried again every 5 minutes.
 - CP286 (owner's `remux-aac-fix.patch`, applied by Claude): AAC and AC-3 tracks are whole and in time with FFmpeg before 8.1. The color message names the step the work restarts at (Encode video).
 - CP285 (Claude): turning the color conversion on or off says to click “Make the finished file”, with that button in the message.
 - CP284 (Claude): optional BT.470M → BT.709 color conversion for DS9 and Voyager, off by default (ADR 0026).
@@ -5505,3 +5506,11 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Owner:** "Specify which step the workflow re-starts at to inherit the colorspace rework." The message and tooltip now say the work restarts at “Encode video”, with Build the file and Check the file after it and earlier steps kept.
 - **From the same screenshot (S01E20):** a run that starts by redoing an out-of-date step now reads "Restarting at …" instead of "Stopped at …: it is out of date"; the color message leaves when another episode is selected (its button works on the episode shown).
 - Full suite on Linux: 1448 passed, 3 skipped; ruff passed.
+
+## CP287 — two Minty bundles (S01E19, S03E16 on CP286): the levels flag was the check's own error (2026-12-22)
+
+- **CP286 confirmed on Minty (FFmpeg 8.0.1):** both episodes had failed at remux with "compatibility audio packet hash changed" (00:41 and 09:49), passed on CP286, QC 15/15, A/V check approved.
+- **Levels vs DVD:** `VapourSynth.frames(pix_fmt="gray")` used `format=gray`, which stretches video range to 0-255: the DVD's 37 was read as 24 on every episode with a DVD (S01E19, S01E20, S03E16). It takes the luma plane now. Undone by hand on the three reports the median differs by 0 to 3 codes (limit 6). S03E16's white point then reads about 7.5 codes above the DVD, just over the limit of 6. Report only (ADR 0020). The fallback read of the encode check used the same path and could have failed a good encode.
+- **Keep-awake:** `systemd-inhibit` ended with exit code 1 on 6 of 11 tries, each within 30 s, among them 00:31, after which nothing held sleep off until 06:59. The reason was thrown away, so the cause is **undetermined**. Now logged, and tried again every 5 minutes while work runs. The renders' logs show the computer did not sleep.
+- **Subtitles "best shift 0.5 s" (all three episodes):** not a retiming error. S01E20's own DVD subtitles against the DVD's own sound measure 0.50 s; the delivered file 0.55 s. The check should compare with the DVD's own lead; not changed yet.
+- Full suite on Linux: 1451 passed, 3 skipped (one new test corrected after the run and run alone); ruff passed.

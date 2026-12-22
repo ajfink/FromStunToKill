@@ -1,6 +1,8 @@
 """fstk.tools.vapoursynth: the frame reader (vspipe y4m)."""
 from __future__ import annotations
 
+import shutil
+
 import pytest
 
 from fstk.core.errors import ToolError
@@ -81,3 +83,25 @@ sys.stderr.write("Script evaluation failed: boom\\n"); sys.exit(1)
     with pytest.raises(ToolError, match="boom"):
         list(VapourSynth(exe, "ffmpeg").iter_planes(tmp_path / "s.vpy"))
     assert (tmp_path / "starts").read_text() == "x"
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not available")
+@pytest.mark.parametrize("pix_fmt", ["yuv420p", "yuv422p10le"])
+def test_gray_frames_keep_the_clips_own_luma_codes(tmp_path, pix_fmt):
+    """minty 2026-12-22: the DVD's 37 was read as 24, so every DVD episode's levels were flagged."""
+    import subprocess
+
+    import numpy as np
+
+    scale, dtype = (4, "<u2") if "10" in pix_fmt else (1, "u1")
+    c = (32, 64) if "422" in pix_fmt else (32, 32)
+    raw = b"".join(np.full(n, v * scale, dtype).tobytes()
+                   for v in (16, 37, 235) for n, v in ((64 * 64, v), (c[0] * c[1] * 2, 128)))
+    y4m = tmp_path / "in.y4m"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", pix_fmt, "-s", "64x64", "-i", "-",
+                    "-strict", "-1", "-f", "yuv4mpegpipe", str(y4m)], input=raw, check=True)
+    vs = VapourSynth("vspipe", "ffmpeg")
+    vs.serve = lambda script, first=None, last=None: ["ffmpeg", "-v", "error", "-i", str(y4m), "-strict", "-1",
+                                                      "-f", "yuv4mpegpipe", "-"]
+    got = vs.frames(tmp_path / "s.vpy", 0, 2, width=64, height=64, pix_fmt="gray")
+    assert [int(np.median(f)) for f in got] == pytest.approx([16, 37, 235], abs=1)     # 10-bit rounds down

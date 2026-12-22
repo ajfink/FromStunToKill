@@ -40,6 +40,27 @@ def test_a_helper_that_ends_or_is_missing_is_not_started_again_every_tick(monkey
     assert not keepawake.KeepAwake("linux").update(True)
 
 
+def test_a_refusal_says_why_and_is_tried_again_while_the_work_goes_on(monkeypatch, caplog):
+    """minty 2026-12-22: refused at 00:31 (exit code 1, no reason logged) and not tried again until 06:59."""
+    now = [1000.0]
+    monkeypatch.setattr(keepawake.time, "monotonic", lambda: now[0])
+    caplog.set_level("INFO", logger="fstk.keepawake")
+    _holder(monkeypatch, "import sys; sys.exit('Failed to inhibit: Access denied')")
+    k = keepawake.KeepAwake("linux")
+    k.update(True)
+    k._child.wait(20)
+    assert not k.update(True) and "Failed to inhibit: Access denied" in caplog.text
+    now[0] += keepawake.RETRY_S + 1
+    assert k.update(True)
+    k._child.wait(20)
+    assert not k.update(True) and sum(r.levelname == "WARNING" for r in caplog.records) == 1      # said once
+    _holder(monkeypatch)
+    assert not k.update(True)
+    now[0] += keepawake.RETRY_S + 1
+    assert k.update(True) and k.update(True) and "kept awake again" in caplog.text
+    k.release()
+
+
 def test_windows_asks_for_the_system_only_and_lets_go():
     flags = []
     k = keepawake.KeepAwake("windows", windows_state=lambda f: flags.append(f) or True)

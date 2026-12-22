@@ -272,7 +272,9 @@ class VapourSynth:
 
         ``rgb48le`` → (n, height, width, 3) ``uint16`` and ``rgb24`` → the same shape in ``uint8``,
         both through an explicit BT.601 limited → full conversion (the matrix the stack master uses
-        and the payload clip converts back with); ``gray`` → (n, height, width) ``uint8``. The 16-bit
+        and the payload clip converts back with); ``gray`` → (n, height, width) ``uint8``, the clip's own luma
+        codes. (``format=gray`` alone would stretch video range to 0-255: a DVD's 37 read as 24, and every DVD
+        episode was flagged as brighter than its DVD, minty 2026-12-22.) The 16-bit
         form is the default because the chain is 10-bit and replacement frames are written back into it
         (audit 1, item A2). ``vspipe`` is asked for the exact range, so indices are the script's own.
         """
@@ -286,7 +288,7 @@ class VapourSynth:
             vf = (f"scale={width}:{height}:in_range=tv:in_color_matrix=bt601:out_range=pc:"
                   f"flags=area+accurate_rnd+full_chroma_int,format={pix_fmt}")
         elif pix_fmt == "gray":
-            vf = f"scale={width}:{height}:flags=area,format=gray"
+            vf = f"extractplanes=y,scale={width}:{height}:flags=area,format=gray"
         else:
             raise ToolError(f"unsupported pix_fmt {pix_fmt!r}")
         ff = [self.ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-f", "yuv4mpegpipe", "-i", "-",

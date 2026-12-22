@@ -260,13 +260,16 @@ STATUS_HELP = {
 
 def step_tooltip(stage_id: str, title: str = "") -> str:
     """Rich-text tooltip for a step row."""
+    from fstk.ui.colours import readable
+
     what, result, review = STEP_HELP.get(stage_id, ("", "", ""))
-    head = f"<b>{step_name(stage_id, title)}</b>" + (f" <span style='color:gray'>({stage_id})</span>"
+    gray = readable("#808080", tooltip=True).name()
+    head = f"<b>{step_name(stage_id, title)}</b>" + (f" <span style='color:{gray}'>({stage_id})</span>"
                                                        if stage_id in STEP_NAMES else "")
     if stage_id in FORMER_NAMES:
-        head += f"<br><span style='color:gray'>formerly “{FORMER_NAMES[stage_id]}”</span>"
+        head += f"<br><span style='color:{gray}'>formerly “{FORMER_NAMES[stage_id]}”</span>"
     if title and title != step_name(stage_id, title) and title != FORMER_NAMES.get(stage_id):
-        head += f"<br><span style='color:gray'>{title}</span>"
+        head += f"<br><span style='color:{gray}'>{title}</span>"
     if not what:
         return head
     parts = [head, what, f"<i>Produces:</i> {result}"]

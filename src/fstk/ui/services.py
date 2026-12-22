@@ -2240,9 +2240,9 @@ class Services:
                  "keep_awake": True,          # no sleep while work runs, on mains power only (CP276)
                  "restart_when_idle": False, "lossless_intermediate": False, "copies_default": 5,
                  "developer_mode": False,
-                 # Orc's Dropout Correction: "auto" = one capture and discs that are not Star Trek; "all" = every
-                 # episode, stacked ones too (CP216, owner 2026-12-14)
-                 "dropout_correction": "auto",
+                 # Orc's Dropout Correction: "all" = every episode, stacked ones too (the default since 2026-12-22);
+                 # "single" = only one capture and discs that are not Star Trek; "auto" = saved before that, reads as on
+                 "dropout_correction": "all",
                  # the drive check's blocking warnings already shown on this computer (written at start-up; Mac
                  # 2026-12-12: undeclared, it made every later Settings save fail with "unknown app setting(s)")
                  "volume_advice_seen": [],
@@ -2250,7 +2250,9 @@ class Services:
 
     def dropouts_every_episode(self) -> bool:
         """The app setting runs Orc's Dropout Correction on stacked episodes too (CP216)."""
-        return self.app_prefs().get("dropout_correction") == "all"
+        from fstk.workflow.plans import dropouts_setting
+
+        return dropouts_setting(self.profile.ui)
 
     def app_prefs(self) -> dict[str, Any]:
         return {**self.APP_PREFS, **(self.profile.ui or {})}
@@ -2277,8 +2279,8 @@ class Services:
         if not (isinstance(merged["volume_advice_seen"], list)
                 and all(isinstance(x, str) for x in merged["volume_advice_seen"])):
             raise FstkError("the drive warnings already shown must be a list of names")
-        if merged["dropout_correction"] not in ("auto", "all"):
-            raise FstkError("dropout correction is auto (one capture and other discs) or all (every episode)")
+        if merged["dropout_correction"] not in ("single", "auto", "all"):
+            raise FstkError("dropout correction is single (one capture and other discs) or all (every episode)")
         if not isinstance(merged["keep_awake"], bool):
             raise FstkError("keeping the computer awake is on or off")
         if not isinstance(merged["developer_mode"], bool):

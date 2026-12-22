@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from fstk.core.errors import FstkError
+from fstk.ui.colours import readable
 from fstk.workflow.progress import file_transfer_line
 from fstk.workflow.queue import ATTENTION, DONE, KINDS, QUEUED, RUNNING, STATUS_TEXT, status_text
 
@@ -356,7 +357,7 @@ class QueuePanel(QWidget):
         text = fc.line()
         self.space_line.setVisible(bool(text))
         self.space_line.setText(text)
-        self.space_line.setStyleSheet("color: #c62828;" if fc.short else "")
+        self.space_line.setStyleSheet(f"color: {readable('#c62828').name()};" if fc.short else "")
         self._space_short = bool(fc.short)
 
     def _update_space_button(self, items) -> None:

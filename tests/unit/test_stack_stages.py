@@ -748,6 +748,25 @@ def test_a_single_capture_delivery_plan_asks_for_it_and_a_stack_does_not(env):
     assert next(s["params"] for s in every["steps"] if s["stage"] == "stack-render")["dropout_correct"] is True
 
 
+@pytest.mark.parametrize(("made", "again"), [("off", False), (None, False), ("interpolate (Orc)", True)])
+def test_a_stack_already_rendered_keeps_what_it_was_made_with(env, made, again):
+    """Owner 2026-12-22: on by default. A finished episode must not render its master again for that: its captures
+    may be deleted. Nor may one made with the correction lose it when the box is unticked later."""
+    from fstk.workflow.plans import delivery_plan
+
+    _, ws, _ = env
+    with ws.store.transaction(by="t", reason="t") as m:
+        m.set("stack.frames", 1000, by="t", note="t")
+        m.set("mode.dvd_reference_available", False, by="t", note="t")
+        m.set_artifact("stack_master", root="prores", name="S01E20-stack-master.mkv")
+        if made:
+            m.set("stack.dropout_correction", made, by="t")
+    for setting in (True, False):
+        plan = delivery_plan(ws.store.load(), dropouts_every_episode=setting)
+        params = next(s["params"] for s in plan["steps"] if s["stage"] == "stack-render")
+        assert params.get("dropout_correct", False) is again
+
+
 def test_a_master_rendered_without_dropout_correction_is_kept_and_rendered_again_with_it(env):
     """S04E04 (Legion 2026-12-14): one capture, its 2,211 RF dropouts in the picture never corrected. With the
     correction asked for, the master rendered without it is moved aside (never deleted) and rendered again."""

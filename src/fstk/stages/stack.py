@@ -391,13 +391,17 @@ TREK_SERIES = frozenset({"DS9", "VOY", "TNG"})
 def dropout_correction_reason(manifest, *, every_episode: bool = False) -> str:
     """Why the master's render runs Orc's Dropout Correction, or "" (CP216, owner 2026-12-14): on by default for a
     single capture (nothing else fills its dropouts) and for discs that are not Star Trek (usually one capture, often
-    worn); ``every_episode`` (the app setting) turns it on for stacked episodes too, where it fills the pixels no copy
-    had clean."""
+    worn); ``every_episode`` (the app setting, on by default since 2026-12-22) turns it on for stacked episodes too,
+    where it fills the pixels no copy had clean. A stack already rendered keeps what it was made with, whatever the
+    setting says now: another choice would render the master again, from captures that may be deleted, and run every
+    later step again."""
     labels = list(manifest.capture_labels)
     if len(labels) == 1:
         return "one capture"
     if manifest.episode.series not in TREK_SERIES:
         return "not a Star Trek disc"
+    if manifest.artifact("stack_master"):
+        every_episode = manifest.get("stack.dropout_correction") not in (None, "off")
     return "the app setting: every episode" if every_episode else ""
 
 

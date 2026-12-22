@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from fstk.core.errors import FstkError
+from fstk.ui.colours import quiet_css, readable
 
 #: (part, checkbox text, what it does)
 PARTS = (
@@ -58,7 +59,7 @@ class RemoveDialog(QDialog):
                             "Handed off, and the other machine has not taken it over yet: removing it here would "
                             "lose what it needs. Take it back first, or wait until it is taken over.")
             handed.setWordWrap(True)
-            handed.setStyleSheet("color: gray;" if taken else "color: #b00020;")
+            handed.setStyleSheet(f"color: {quiet_css() if taken else readable('#b00020').name()};")
             lay.addWidget(handed)
             self.blocked = "" if taken else frozen
         self.boxes: dict[str, QCheckBox] = {}
@@ -78,9 +79,9 @@ class RemoveDialog(QDialog):
             note = QLabel(hint + (f"\n{where[part]}" if where[part] else ""))
             note.setWordWrap(True)
             note.setContentsMargins(24, 0, 0, 6)
-            note.setStyleSheet("color: gray;")
+            note.setStyleSheet(f"color: {quiet_css()};")
             if part == "captures" and self.chosen_folder:
-                note.setStyleSheet("color: #b00020;")
+                note.setStyleSheet(f"color: {readable('#b00020').name()};")
             self.notes[part] = note
             lay.addWidget(note)
         if not self.plan.captures:                     # nothing fstk may delete there

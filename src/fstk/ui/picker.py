@@ -12,7 +12,6 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -35,6 +34,7 @@ from PySide6.QtWidgets import (
 from fstk.catalog.index import PAIR_NOTE
 from fstk.core.errors import FstkError
 from fstk.media import convert470m
+from fstk.ui.colours import readable
 
 STATE_COLOURS = {"workspace": "#1565c0", "removed": "#6d4c41", "downloaded": "#2e7d32", "partial": "#ef6c00",
                  "remote": "#616161", "lookup-only": "#9e9e9e"}
@@ -300,10 +300,10 @@ class EpisodePicker(QDialog):
                                                            else status.state))
             item.setToolTip(6, "\n".join(p.describe() for p in others))
             item.setData(0, ROLE_ENTRY, (e, status))
-            item.setForeground(5, QColor(STATE_COLOURS.get(status.state, "#616161")))
+            item.setForeground(5, readable(STATE_COLOURS.get(status.state, "#616161")))
             if not e.selectable:
                 for col in range(7):
-                    item.setForeground(col, QColor("#9e9e9e"))
+                    item.setForeground(col, readable("#9e9e9e"))
             groups[key].addChild(item)
             shown += 1
         for g in groups.values():                     # a season row says what is inside before it is opened

@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 
 from fstk.core.errors import FstkError
 from fstk.tools.orc_efm import PARETO_METRICS
+from fstk.ui.colours import quiet_css, readable
 from fstk.ui.visual import DetailsToggle, TimelineBar, headline_html
 
 STATUS_COLOURS = {"PASS": "#2e7d32", "WARN": "#ef6c00", "FAIL": "#c62828", "ERROR": "#6a1b9a", "SKIP": "#616161"}
@@ -303,7 +304,7 @@ class EfmCaptureReview(QDialog):
                 item = QTableWidgetItem("—" if v is None else str(v))
                 if key in PARETO_METRICS and v is not None and v == d["best"].get(key):
                     item.setFont(bold)
-                    item.setForeground(QColor("#2e7d32"))
+                    item.setForeground(readable("#2e7d32"))
                 if key == "capture" and v == d.get("auto"):
                     item.setText(f"{v}  ★ automatic")
                 if key == "capture" and v == d.get("current"):
@@ -431,7 +432,7 @@ class EfmCaptureReview(QDialog):
         strip.set_overview(doc, message)
         if doc is not None:
             text, tone = describe(doc)
-            words.setText(f"<span style='color:{tone_colour(tone)};font-weight:600'>{text}</span>")
+            words.setText(f"<span style='color:{readable(tone_colour(tone)).name()};font-weight:600'>{text}</span>")
 
     def _listen(self, row: int, label: str, seconds: float) -> None:
         """Choose the capture and play it from just before the clicked moment."""
@@ -657,7 +658,7 @@ class DeliveryReview(QDialog):
                               "and the file is made again (the picture is not encoded again). · <b>Reject</b>: "
                               "record that it is not usable and why; nothing runs by itself.")
         self.endings.setWordWrap(True)
-        self.endings.setStyleSheet("color: gray;")
+        self.endings.setStyleSheet(f"color: {quiet_css()};")
         lay = QVBoxLayout(self)
         lay.addLayout(top)
         lay.addWidget(self.summary)

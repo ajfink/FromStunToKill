@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from fstk.core.errors import FstkError
 from fstk.core.identity import suggest_series_code
 from fstk.stages.remux import final_stem
+from fstk.ui.colours import readable
 from fstk.workspace.episodes import ProjectName
 
 YEAR_RE = re.compile(r"(?<!\d)(19[2-9]\d|20[0-4]\d)(?!\d)")
@@ -210,7 +211,7 @@ class NameDialog(QDialog):
         try:
             name = self.current()
         except FstkError as exc:
-            self.preview.setText(f"<span style='color:#b45309'>{exc}</span>")
+            self.preview.setText(f"<span style='color:{readable('#b45309').name()}'>{exc}</span>")
             ok.setEnabled(False)
             return
         stem = final_stem(name.episode, name.title, name.sources_identity())

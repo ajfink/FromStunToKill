@@ -639,13 +639,12 @@ def cmd_plan_intake(args) -> int:
 
 def cmd_plan_delivery(args) -> int:
     from fstk.core.fsio import atomic_write_json
-    from fstk.workflow.plans import delivery_plan
+    from fstk.workflow.plans import delivery_plan, dropouts_setting
     from fstk.workspace.dvd import approve_no_dvd
 
     ws = _workspace(args, args.episode)
     approve_no_dvd(ws.store, "cli")          # "no DVD" recorded before CP185 lacked the route's approval
-    every = (ws.profile.ui or {}).get("dropout_correction") == "all"
-    plan = delivery_plan(ws.store.load(), dropouts_every_episode=every)
+    plan = delivery_plan(ws.store.load(), dropouts_every_episode=dropouts_setting(ws.profile.ui))
     out = Path(args.out) if args.out else ws.state_dir / "plans" / f"{plan['job']}.plan.json"
     atomic_write_json(out, plan)
     _print(args, {"plan": str(out), "steps": [s["stage"] for s in plan["steps"]]},

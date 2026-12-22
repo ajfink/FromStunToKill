@@ -8,7 +8,6 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt, Signal, Slot
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
@@ -19,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from fstk.ui.colours import readable
 from fstk.ui.step_help import STAGE_OF_GROUP
 from fstk.workspace.machines import short_name
 from fstk.workspace.overview import DONE, FAILED, GROUP_NAMES, NEEDS, PARTLY, RUNNING
@@ -110,9 +110,9 @@ class OverviewView(QWidget):
             for i, g in enumerate(GROUP_NAMES):
                 tone = TONE.get(r.cells.get(g, ""))
                 if tone:
-                    item.setForeground(FIRST_GROUP + i, QColor(tone))
+                    item.setForeground(FIRST_GROUP + i, readable(tone))
             if r.waiting:
-                item.setForeground(len(COLUMNS) - 1, QColor(TONE[NEEDS]))
+                item.setForeground(len(COLUMNS) - 1, readable(TONE[NEEDS]))
             self.tree.addTopLevelItem(item)
         self.tree.setSortingEnabled(True)
         mine = sum(1 for r in self.rows if r.mine)

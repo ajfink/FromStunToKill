@@ -636,6 +636,22 @@ def test_settings_speak_plainly_and_group_processing_choices(svc, qtbot):
     assert "General" in PAGES
 
 
+def test_dropouts_on_stacks_are_corrected_unless_unticked(svc, qtbot):
+    """Owner 2026-12-22. "auto" was saved on every computer while off was the default, so it must read as on."""
+    from fstk.ui.settings import SettingsDialog
+
+    assert svc.dropouts_every_episode()
+    svc.profile.ui = {**(svc.profile.ui or {}), "dropout_correction": "auto"}
+    assert svc.dropouts_every_episode()
+    dlg = SettingsDialog(svc, None)
+    qtbot.addWidget(dlg)
+    assert dlg.dropouts_all.isChecked()
+    svc.save_app_prefs({"dropout_correction": "single"})
+    again = SettingsDialog(svc, None)
+    qtbot.addWidget(again)
+    assert not again.dropouts_all.isChecked() and not svc.dropouts_every_episode()
+
+
 def test_replacing_a_project_clears_its_queue_items(svc):
     from fstk.workflow.queue import FAILED
 

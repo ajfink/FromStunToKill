@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from fstk.ui.colours import readable
 from fstk.ui.services import Services
 
 VIDEO_FILTER = "Video (*.mkv *.mp4 *.m4v *.mov *.ts *.m2ts *.vob *.iso);;All files (*)"
@@ -193,7 +194,8 @@ class DvdDialog(QDialog):
             size = f.stat().st_size
             reach = f"{size / 2**30:.2f} GiB, reachable"
         except OSError:
-            reach = "<span style='color:#c62828'>not reachable from this computer now</span>"
+            reach = (f"<span style='color:{readable('#c62828').name()}'>not reachable from this computer "
+                     "now</span>")
         pack = ""
         try:
             if not self.services.app_prefs().get("developer_mode"):

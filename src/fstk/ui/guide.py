@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from fstk.ui.colours import quiet_css
 from fstk.ui.step_help import STAGES
 
 #: one line per stage: what happens there, and whether it can stop for you
@@ -97,7 +98,7 @@ def how_it_works_html() -> str:
 
 def glossary_html() -> str:
     rows = "".join(f"<tr><td style='padding:3px 10px 3px 0'><b>{_esc(plain)}</b></td>"
-                   f"<td style='padding:3px 10px 3px 0;color:gray'>{_esc(term)}</td>"
+                   f"<td style='padding:3px 10px 3px 0;color:{quiet_css()}'>{_esc(term)}</td>"
                    f"<td style='padding:3px 0'>{_esc(text)}</td></tr>"
                    for term, plain, text in GLOSSARY)
     return ("<qt><h3>Glossary</h3><p>The words the app uses, the technical word you may meet in logs and reports, "
@@ -164,7 +165,7 @@ class WelcomePanel(QWidget):
         self.stages.setWordWrap(True)
         self.stages.setTextFormat(Qt.TextFormat.RichText)
         more = QLabel("Help › How it works says more; Help › Glossary explains the words.")
-        more.setStyleSheet("color: gray;")
+        more.setStyleSheet(f"color: {quiet_css()};")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 16, 24, 16)
         lay.addWidget(head)

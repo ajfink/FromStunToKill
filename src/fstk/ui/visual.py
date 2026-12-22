@@ -31,6 +31,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from fstk.ui.colours import quiet_css, readable
+
 #: banner and headline tones: status colors stay semantic; "info" and "neutral" use the DS9 palette (fstk.ui.theme)
 TONES = {"good": "#2e7d32", "warn": "#e65100", "bad": "#c62828", "info": "#513037", "neutral": "#54585b"}
 
@@ -384,7 +386,7 @@ class SpotViewer(QWidget):
         self.thumbs.clear()
         for s in self.spots:
             item = QListWidgetItem(QIcon(self._crop(s, 0)), f"{clock(float(s.get('time_s', 0)))}\n{s.get('verdict', '')}")
-            item.setForeground(QBrush(QColor(tone_colour(s.get("tone")))))
+            item.setForeground(QBrush(readable(tone_colour(s.get("tone")))))
             item.setToolTip(s.get("label", ""))
             self.thumbs.addItem(item)
         self.thumbs.blockSignals(False)
@@ -412,10 +414,10 @@ class SpotViewer(QWidget):
         if names != self._view_names:
             self._rebuild_view_buttons(names)
         self.view = min(self.view, len(names) - 1)
-        colour = tone_colour(s.get("tone"))
+        colour = readable(tone_colour(s.get("tone"))).name()
         self.caption.setText(f"<b>{clock(float(s.get('time_s', 0)))}</b> &nbsp;{_esc(s.get('label', ''))} &nbsp;"
                              f"<span style='color:{colour};font-weight:600'>{_esc(s.get('verdict', ''))}</span>"
-                             + (f"<br><span style='color:#9e9e9e'>{_esc(s['detail'])}</span>" if s.get("detail") else ""))
+                             + (f"<br><span style='color:{quiet_css()}'>{_esc(s['detail'])}</span>" if s.get("detail") else ""))
         self._paint()
         self.spot_changed.emit(index)
 

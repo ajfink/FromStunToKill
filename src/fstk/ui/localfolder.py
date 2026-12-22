@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from fstk.ui.colours import readable
 from fstk.workspace.local_source import find_capture_folders
 
 
@@ -63,7 +64,7 @@ class LocalFolderDialog(QDialog):
         if running_elevated():
             warn = QLabel(ELEVATED_NOTE)
             warn.setWordWrap(True)
-            warn.setStyleSheet("color: #b71c1c;")
+            warn.setStyleSheet(f"color: {readable('#b71c1c').name()};")
             lay.addWidget(warn)
         lay.addWidget(self.status)
         self.found = QListWidget()

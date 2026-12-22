@@ -9,6 +9,7 @@ from __future__ import annotations
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QWidget
 
+from fstk.ui.colours import quiet_css, readable
 from fstk.ui.guide import STAGE_LINES
 from fstk.ui.step_help import STAGES
 from fstk.workspace.overview import DONE, FAILED, NEEDS, PARTLY, RUNNING
@@ -39,7 +40,7 @@ class StageStrip(QWidget):
         for i, (name, _group) in enumerate(STAGES):
             if i:
                 arrow = QLabel("›")
-                arrow.setStyleSheet("color: gray;")
+                arrow.setStyleSheet(f"color: {quiet_css()};")
                 lay.addWidget(arrow)
             b = QToolButton()
             b.setAutoRaise(True)
@@ -70,7 +71,8 @@ class StageStrip(QWidget):
             mark, words = MARKS.get(st, ("", st))
             b.setText(f"{mark} {name}".strip() + (" ⚑" if name in MAY_STOP else ""))
             weight = "600" if name == now else "400"
-            color = COLORS.get(st, "palette(text)" if name == now else "gray")
+            color = (readable(COLORS[st]).name() if st in COLORS
+                     else self.palette().color(self.foregroundRole()).name() if name == now else quiet_css())
             b.setStyleSheet(f"QToolButton {{ color: {color}; font-weight: {weight}; padding: 2px 6px; }}")
             tip = f"<b>{name}</b> — {words}<br>{STAGE_LINES[name]}"
             if name in MAY_STOP:

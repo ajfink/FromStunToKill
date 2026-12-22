@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QApplication
 PLUM = "#513037"
 PERIWINKLE = "#a2afdb"
 SLATE = "#7d86a7"
+SLATE_DEEP = "#5a6385"      # the highlighted menu item: white text needs a darker slate than SLATE
 GREY = "#54585b"
 MAROON = "#462224"
 MAROON_HOVER = "#5c2f33"
@@ -28,7 +29,9 @@ STYLE = f"""
 QMenuBar {{ background: {PLUM}; color: #f3eef0; padding: 2px; }}
 QMenuBar::item {{ background: transparent; padding: 4px 10px; }}
 QMenuBar::item:selected {{ background: {MAROON}; border-radius: 3px; }}
-QMenu::item:selected {{ background: {SLATE}; color: white; }}
+QMenu::item {{ padding: 5px 26px 5px 28px; border: 0; }}
+QMenu::item:selected {{ background: {SLATE_DEEP}; color: white; }}
+QMenu::item:disabled {{ color: palette(placeholder-text); background: transparent; }}
 QProgressBar {{ border: 1px solid {GREY}; border-radius: 3px; text-align: center; }}
 QProgressBar::chunk {{ background: {PERIWINKLE}; border-radius: 2px; }}
 QToolButton#primary, QPushButton#primary {{
@@ -58,5 +61,8 @@ def apply(app: QApplication | None = None) -> None:
     style = STYLE
     if dark:                                         # keep the system's dark header sections
         style = style.split("QHeaderView::section")[0]
+        # plum on a dark window and white numbers on a periwinkle bar cannot be read
+        style += (f"QLabel#episodeTitle {{ color: {PERIWINKLE}; font-size: 17px; font-weight: 700; }}\n"
+                  f"QProgressBar::chunk {{ background: {SLATE_DEEP}; border-radius: 2px; }}\n")
     app.setStyleSheet(app.styleSheet() + style)
     app.setProperty("fstk_theme", True)

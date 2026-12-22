@@ -163,7 +163,7 @@ def rows(summaries: Mapping[str, Any], *, labels: list[str], corrected: bool | N
         status = "PASS"
         how = "filled from the other captures by the stack"
         how += ("; the few pixels no capture had clean were corrected by Orc's Dropout Correction" if corrected else
-                "; pixels no capture had clean are left (Dropout Correction for stacks is off in Settings › General)"
+                "; pixels no capture had clean are left (Dropout Correction was not run on this stack)"
                 if corrected is False else "")
     out.append({"area": "Dropouts", "check": "RF dropouts (ld-decode's flags)", "status": status,
                 "detail": f"{what}: {how}"})

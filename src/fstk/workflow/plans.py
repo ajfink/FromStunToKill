@@ -56,6 +56,12 @@ MASTER_BYTES_PER_STACK_FRAME = 500_000     # FFV1 10-bit 4:2:2: 415 KB/frame mea
 ENCODE_BYTES_PER_OUTPUT_FRAME = 110_000
 
 
+def dropouts_setting(prefs: dict[str, Any] | None) -> bool:
+    """The app setting "Correct dropouts on stacked episodes too": on unless unticked ("single"). "auto" is what
+    every computer saved while off was the default, whether or not the person ever looked at it: it now means on."""
+    return (prefs or {}).get("dropout_correction") != "single"
+
+
 def delivery_plan(manifest, *, job: str | None = None, dropouts_every_episode: bool = False) -> dict[str, Any]:
     """Everything after intake, in order, for the episode's DVD choice.
 

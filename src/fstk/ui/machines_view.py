@@ -7,7 +7,6 @@ import threading
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject, Qt, Signal, Slot
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
@@ -23,6 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from fstk.ui.colours import readable
 from fstk.workspace.machines import MachineStatus, local_time, short_name
 
 TONES = {"idle": "#2e7d32", "running": "#1565c0", "receiving": "#00838f", "sending": "#00838f",
@@ -128,7 +128,7 @@ class MachinesView(QWidget):
         self.tree.header().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.offer_text = QLabel()
         self.offer_text.setWordWrap(True)
-        self.offer_text.setStyleSheet("font-weight: 600; color: #00838f;")
+        self.offer_text.setStyleSheet(f"font-weight: 600; color: {readable('#00838f').name()};")
         self.offer_go = QPushButton("Hand off…")
         self.offer_no = QPushButton("Not now")
         self.offer_go.setToolTip("Open the hand-off window for the waiting episode; nothing moves until you choose.")
@@ -189,11 +189,11 @@ class MachinesView(QWidget):
             row = QTreeWidgetItem([short_name(ms.machine) + (" (this one)" if ms.mine else ""), ms.state, doing(ms),
                                    until(ms), str(len(ms.queued) or ""), awaiting_text(ms), version,
                                    local_time(_when(ms))])
-            row.setForeground(1, QColor(TONES.get(ms.state, "#616161")))
+            row.setForeground(1, readable(TONES.get(ms.state, "#616161")))
             if ms.awaiting:
-                row.setForeground(5, QColor("#1565c0"))
+                row.setForeground(5, readable("#1565c0"))
             if vtone:
-                row.setForeground(6, QColor("#e65100"))
+                row.setForeground(6, readable("#e65100"))
                 row.setToolTip(6, "This machine runs a different version of the app. Restart it there (when its "
                                   "queue is idle) so every machine runs the same code.")
             self.tree.addTopLevelItem(row)
@@ -255,7 +255,7 @@ class HandoffDialog(QDialog):
             item = QTreeWidgetItem([short_name(ms.machine) + (" (this one)" if ms.mine else ""),
                                     ms.state + (f": {doing(ms)}" if ms.running else ""), free, est.text(), move])
             item.setData(0, Qt.ItemDataRole.UserRole, "" if ms.mine else ms.device)
-            item.setForeground(1, QColor(TONES.get(ms.state, "#616161")))
+            item.setForeground(1, readable(TONES.get(ms.state, "#616161")))
             if ms.mine:
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsSelectable)
             self.tree.addTopLevelItem(item)

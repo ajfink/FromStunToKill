@@ -49,14 +49,15 @@ from fstk.config.output import (
     validate_group,
 )
 from fstk.core.errors import FstkError
+from fstk.ui.colours import quiet_css, readable
 
 DROPOUT_TIP = ("Orc's Dropout Correction fills the specks and streaks where the disc's signal dropped out (ld-decode marks "
                "them) from the nearest clean lines of the same field.\n\n"
                "It always runs on an episode made from one capture and on discs that are not Star Trek, where nothing "
                "else fills them. A stack fills them from the other captures; this setting also runs it after the stack, "
-               "for the few pixels no capture had clean.\n\n"
-               "It takes effect when an episode's delivery is next planned. An episode whose master was rendered the "
-               "other way renders it again (about 20-40 minutes) and keeps the old master beside it.")
+               "for the few pixels no capture had clean. On unless you untick it.\n\n"
+               "It applies to episodes whose captures have not been combined yet. A stacked episode that is already "
+               "combined keeps its picture as it is.")
 
 DEVELOPER_TIP = ("For people contributing to FromStunToKill, not for making videos. Shows: the Save icon beside "
                  "the DVD probe step (writes a DVD opening pack for the app's packaged packs), Run › Run a plan "
@@ -72,7 +73,7 @@ PRIORITY_TEXT = {"normal": "Normal", "below_normal": "Below normal (recommended)
 def _note(text: str) -> QLabel:
     lab = QLabel(text)
     lab.setWordWrap(True)
-    lab.setStyleSheet("color: palette(mid);")
+    lab.setStyleSheet(f"color: {quiet_css()};")
     return lab
 
 
@@ -525,7 +526,7 @@ class SettingsDialog(QDialog):
 
         self.dropouts_all = QCheckBox("Correct dropouts on stacked episodes too")
         self.dropouts_all.setObjectName("dropout_correction")
-        self.dropouts_all.setChecked(prefs.get("dropout_correction") == "all")
+        self.dropouts_all.setChecked(self.services.dropouts_every_episode())
         self.dropouts_all.setToolTip(DROPOUT_TIP)
 
         from fstk.install import localcopy
@@ -604,7 +605,7 @@ class SettingsDialog(QDialog):
         volumes = list_volumes()
         advice = advise(self.services.profile, volumes) + desktop_mount_advice(self.services.profile)
         colour = {"block": "#c62828", "warn": "#ef6c00", "info": "#1565c0", "ok": "#2e7d32"}
-        self.advice_label.setText("<br>".join(f"<span style='color:{colour[a.level]}'>●</span> {a.text}" for a in advice))
+        self.advice_label.setText("<br>".join(f"<span style='color:{readable(colour[a.level]).name()}'>●</span> {a.text}" for a in advice))
         work = next((a for a in advice if a.what == "Working folder"), None)
         self._suggested = work.suggestion if work and work.level in ("block", "warn") else ""
         self.use_suggested.setVisible(bool(self._suggested))
@@ -805,7 +806,7 @@ class SettingsDialog(QDialog):
                                               "restart_when_idle": self.restart_idle.isChecked(),
                                               "lossless_intermediate": self.lossless.isChecked(),
                                               "copies_default": int(self.copies.currentData()),
-                                              "dropout_correction": "all" if self.dropouts_all.isChecked() else "auto",
+                                              "dropout_correction": "all" if self.dropouts_all.isChecked() else "single",
                                               "developer_mode": self.developer.isChecked(),
                                               "log_level": self.log_level.currentData(),
                                               "priority": self.priority.currentData()})

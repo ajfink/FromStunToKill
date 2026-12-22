@@ -107,6 +107,10 @@ class KeepAwake:
             if self.system == "windows":
                 self.held = self._windows_state(_ES_CONTINUOUS | _ES_SYSTEM_REQUIRED)
             elif (cmd := holder_command(self.system)) is not None:
+                if self._failures and cmd[0] == "systemd-inhibit":
+                    # a desktop may ask for a password first (Linux Mint, owner 2026-12-22): once, not at every retry.
+                    # Before systemd 257 there is no such option: the retry then just fails, asking nothing.
+                    cmd = [cmd[0], "--no-ask-password", *cmd[1:]]
                 if self._errors is not None:
                     self._errors.close()
                 self._errors = tempfile.TemporaryFile()      # noqa: SIM115 (kept open while the helper runs)

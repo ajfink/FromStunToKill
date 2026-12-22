@@ -61,6 +61,25 @@ def test_a_refusal_says_why_and_is_tried_again_while_the_work_goes_on(monkeypatc
     k.release()
 
 
+def test_only_the_first_try_may_ask_for_a_password(monkeypatch):
+    now, ran = [1000.0], []
+    monkeypatch.setattr(keepawake.time, "monotonic", lambda: now[0])
+
+    def refused(cmd, **kw):
+        ran.append(cmd)
+        return subprocess.Popen_(cmd and [sys.executable, "-c", "raise SystemExit(1)"], **kw)
+
+    monkeypatch.setattr(subprocess, "Popen_", subprocess.Popen, raising=False)
+    monkeypatch.setattr(keepawake.subprocess, "Popen", refused)
+    k = keepawake.KeepAwake("linux")
+    for _ in range(3):
+        k.update(True)
+        k._child.wait(20)
+        k.update(True)
+        now[0] += keepawake.RETRY_S + 1
+    assert ["--no-ask-password" in c for c in ran] == [False, True, True] and ran[1][-1] == "cat"
+
+
 def test_windows_asks_for_the_system_only_and_lets_go():
     flags = []
     k = keepawake.KeepAwake("windows", windows_state=lambda f: flags.append(f) or True)

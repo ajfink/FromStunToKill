@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP288 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP289 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP282 (CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -5524,3 +5524,8 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - Only an overall shift is seen; the "between-track sync" and "retime output gaps" gates look at the edits.
 - Measured on the DVDs: S01E19 0.55 s (file 0.55), S01E20 0.50 (file 0.55), S03E16 0.50 (file 0.50).
 - Full suite on Linux: 1456 passed, 3 skipped; ruff passed.
+
+## CP289 — a keep-awake retry never asks for a password (2026-12-22)
+
+- **Owner (in another session):** Mint asks for a password before it allows the hold. CP287's retry every 5 minutes could have brought that prompt up every 5 minutes. Retries now pass `--no-ask-password` (systemd 257 or later); the first try of a stretch of work may still ask.
+- Full suite on Linux: 1457 passed, 3 skipped; ruff passed.

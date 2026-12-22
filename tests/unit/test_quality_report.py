@@ -113,3 +113,17 @@ def test_the_chroma_cleanup_row_gives_its_effect_before_and_after():
     assert report._chroma_row({"mode": "off", "measured_chroma_std": 1.8, "applied": None})["detail"].startswith("off")
     old = report._chroma_row({"measured_chroma_std": 1.2, "trigger": 2.5, "applied": None})   # before CP223
     assert old["check"] == "chroma noise" and "trigger 2.5" in old["detail"]
+
+
+def test_the_subtitle_row_says_how_the_file_and_the_dvd_compare():
+    from fstk.quality.audio import judge_subtitles
+    from fstk.quality.report import _audio_rows
+
+    def row(sub):
+        return next(r for r in _audio_rows({"ld": {}, "subtitles": sub}) if r["area"] == "Subtitles")
+
+    early = {"best_shift_s": 0.55, "status": "FLAG"}
+    r = row(judge_subtitles(early, 0.5))
+    assert r["status"] == "PASS" and "0.55 s before the speech, on the DVD 0.50 s before the speech" in r["detail"]
+    assert row(judge_subtitles(early, -0.2))["status"] == "FLAG"
+    assert row(early)["status"] == "NOTE"                                    # a report from before the comparison

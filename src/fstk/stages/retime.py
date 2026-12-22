@@ -34,6 +34,8 @@ from fstk.media import dvd_audio as da
 from fstk.media.retime_chart import headline, render_chart
 from fstk.media.retime_map import build_map, retime_srt
 from fstk.media.retime_render import RATE, render_51
+from fstk.qc.gates import parse_srt
+from fstk.quality import audio as qa
 from fstk.tools import process
 
 from .base import ArtifactExists, Custom, Stage, StepOutput, StepPlan, ValueIs, ValueSet, register
@@ -91,7 +93,7 @@ class DvdRetime(Stage):
     requires = (ValueIs("mode.dvd_reference_available", True), Custom("dvd-ld-audio", _clock_report),
                 ValueSet("video.delta_s"), ValueSet("video.frames"), ArtifactExists("dvd"),
                 ArtifactExists("ld_native"), ArtifactExists("ld_synced"))
-    writes = ("retime.srt_cues", "deliverable.mux_tracks", "deliverable.tracks")
+    writes = ("retime.srt_cues", "retime.srt_source_shift_s", "deliverable.mux_tracks", "deliverable.tracks")
     writes_artifacts = ("retimed_51", "retimed_srt", "retime_map")
     resource = "compute"
     review = "retime-audio"
@@ -215,6 +217,10 @@ class DvdRetime(Stage):
             out.artifacts["retimed_srt"] = {"root": "subs", "name": Path(d["srt"]).name}
             out.measure("retime.srt_cues", cues, note=f"from {srt_origin}; {len(dropped)} cue(s) on DVD-only material")
             tracks.append("srt")
+            # how the DVD itself times them, for the audio-quality check to compare with (DS9's come up ~0.5 s early)
+            own = qa.subtitle_offset(list(zip(*parse_srt(srt_text)[1:3], strict=True)), qa.speech_envelope(dvd_pcm, da.SR))
+            if own["status"] != "SKIP":
+                out.measure("retime.srt_source_shift_s", own["best_shift_s"], note=f"{srt_origin} against the DVD's sound")
         out.measure("deliverable.mux_tracks", tracks, note="owner: LD stereo default + DVD 5.1 + DVD subtitles")
         out.measure("deliverable.tracks", tracks, note="owner: LD stereo default + DVD 5.1 + DVD subtitles")
         out.data.update({"render": render, "dropped_cues": dropped, "fiveone_sha256": sha256_file(Path(d["fiveone"]))})

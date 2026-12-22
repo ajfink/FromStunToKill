@@ -283,6 +283,8 @@ FIELDS: tuple[FieldDef, ...] = (
     _F("retime.end_black_ld", "measurement", "list", "Final fade-to-black [start, end] in master time", "s",
        "retime.end_black_ld"),
     _F("retime.srt_cues", "measurement", "int", "SRT cue count", "count", "retime.srt_cues", 0),
+    _F("retime.srt_source_shift_s", "measurement", "number",
+       "Subtitles as they are on the DVD: their shift against the DVD's own sound", "s"),
     _F("retime.max_gap_vs_black_s", "measurement", "number", "Largest retime gap vs black (negative: gap inside black)",
        "s", "retime.max_gap_vs_black_s"),   # S01E18 (v38): −0.719
     _F("retime.head_sil_end", "measurement", "number", "End of head silence", "s", "retime.head_sil_end"),

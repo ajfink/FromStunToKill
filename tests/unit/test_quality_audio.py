@@ -69,6 +69,18 @@ def test_subtitle_offset_finds_a_late_track():
     assert abs(r["best_shift_s"] - 0.4) < 0.06 and r["status"] == "FLAG" and r["score_db_best"] > r["score_db_zero"]
 
 
+def test_subtitles_are_judged_against_the_dvds_own_timing():
+    """Minty and the Legion 2026-12-22: DS9's DVDs show subtitles about 0.5 s early; the file that keeps that is right."""
+    early = {"best_shift_s": 0.55, "status": "FLAG"}
+    same = qa.judge_subtitles(early, 0.5)
+    assert same["status"] == "PASS" and same["difference_s"] == 0.05
+    assert qa.judge_subtitles(early, 0.0)["status"] == "FLAG"                    # ours differs from the DVD
+    assert qa.judge_subtitles({"best_shift_s": 0.0, "status": "PASS"}, 0.5)["status"] == "FLAG"
+    assert qa.judge_subtitles(early, None)["status"] == "NOTE"                   # not measured: no verdict
+    assert qa.subtitle_offset([(500.0, 501.0)], np.zeros(100))["status"] == "SKIP"        # no cue within the sound
+    assert qa.judge_subtitles({"status": "SKIP"}, 0.5) == {"status": "SKIP"}
+
+
 def test_programme_transient_is_not_mistaken_for_a_click():
     x = tone(2.0)
     y = x.copy()

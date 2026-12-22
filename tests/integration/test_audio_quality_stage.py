@@ -100,3 +100,34 @@ def test_a_dvd_free_track_keeps_the_discs_44_1_khz(tmp_path):
     import json
     rep = json.loads((prof.root("reports", EP) / m.artifact("audio_quality_report")["name"]).read_text())
     assert rep["ld"]["sample_rate"] == 44100
+
+
+@pytest.mark.parametrize(("dvd_shift", "status"), [(0.5, "PASS"), (0.0, "FLAG"), (None, "NOTE")])
+def test_subtitle_timing_is_compared_with_the_dvds_own(env, dvd_shift, status):
+    import json
+
+    prof, ws, x = env
+    rng = np.random.default_rng(3)
+    speech = 0.001 * rng.normal(size=len(x))
+    cues = [(2.0 + 3 * k, 3.5 + 3 * k) for k in range(5)]
+    for a, b in cues:                                                     # the cues come up 0.5 s early
+        i, j = int((a + 0.5) * RATE), int((b + 0.5) * RATE)
+        speech[i:j] = 0.3 * np.sin(2 * np.pi * 900 * np.arange(j - i) / RATE)
+    make_flac(prof.root("audio", EP) / "ld_synced.flac", np.stack([speech, speech], 1))
+    srt = prof.root("subs", EP) / "s.srt"
+    srt.parent.mkdir(parents=True, exist_ok=True)
+    srt.write_text("".join(f"{k}\n00:00:{a:06.3f} --> 00:00:{b:06.3f}\nLine\n\n".replace(".", ",")
+                           for k, (a, b) in enumerate(cues, 1)))
+    with ws.store.transaction(by="t", reason="subtitles") as m:
+        m.set("deliverable.mux_tracks", ["ld", "srt"], by="t")
+        m.set_artifact("retimed_srt", root="subs", name=srt.name)
+        if dvd_shift is not None:
+            m.set("retime.srt_source_shift_s", dvd_shift, by="t")
+    plan = {"schema": PLAN_SCHEMA, "episode": str(EP), "job": "a3",
+            "steps": [{"id": "a", "stage": "audio-quality", "after": [], "params": {}}]}
+    st = Engine(prof, plan, actor="op", tool_overrides={"ffmpeg": FFmpeg("ffmpeg", "ffprobe")}).run()["steps"]["a"]
+    assert st["status"] == "passed", st.get("issues")
+    m = ws.store.load()
+    rep = json.loads((prof.root("reports", EP) / m.artifact("audio_quality_report")["name"]).read_text())
+    assert rep["subtitles"]["best_shift_s"] == pytest.approx(0.5, abs=0.06)
+    assert rep["subtitles"]["status"] == status

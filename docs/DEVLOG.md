@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP287 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP288 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP282 (CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP288 (Claude): the subtitle timing check compares with the DVD's own timing and flags only a difference.
 - CP287 (Claude): the levels check reads the DVD in its own codes (every DVD episode was flagged as brighter than its DVD); a refused keep-awake hold says why and is tried again every 5 minutes.
 - CP286 (owner's `remux-aac-fix.patch`, applied by Claude): AAC and AC-3 tracks are whole and in time with FFmpeg before 8.1. The color message names the step the work restarts at (Encode video).
 - CP285 (Claude): turning the color conversion on or off says to click “Make the finished file”, with that button in the message.
@@ -5514,3 +5515,12 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Keep-awake:** `systemd-inhibit` ended with exit code 1 on 6 of 11 tries, each within 30 s, among them 00:31, after which nothing held sleep off until 06:59. The reason was thrown away, so the cause is **undetermined**. Now logged, and tried again every 5 minutes while work runs. The renders' logs show the computer did not sleep.
 - **Subtitles "best shift 0.5 s" (all three episodes):** not a retiming error. S01E20's own DVD subtitles against the DVD's own sound measure 0.50 s; the delivered file 0.55 s. The check should compare with the DVD's own lead; not changed yet.
 - Full suite on Linux: 1451 passed, 3 skipped (one new test corrected after the run and run alone); ruff passed.
+
+## CP288 — subtitle timing is judged against the DVD's own (2026-12-22)
+
+- **Owner:** "Go ahead and add the DVD subtitle timing check." DS9's DVDs show subtitles about half a second before the speech, so the old check (limit 0.25 s against the speech) flagged files that keep the DVD's timing.
+- `dvd-retime` measures the source subtitles against the DVD's own sound, both of which it already decodes (`retime.srt_source_shift_s`). `audio-quality` compares: PASS within 0.25 s of the DVD's figure, FLAG beyond it. The report row says both figures.
+- An episode retimed before this has no DVD figure: the row is a NOTE, never a flag. "Restart from here" on the retime step measures it.
+- Only an overall shift is seen; the "between-track sync" and "retime output gaps" gates look at the edits.
+- Measured on the DVDs: S01E19 0.55 s (file 0.55), S01E20 0.50 (file 0.55), S03E16 0.50 (file 0.50).
+- Full suite on Linux: 1456 passed, 3 skipped; ruff passed.

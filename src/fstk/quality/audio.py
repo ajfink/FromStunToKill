@@ -230,6 +230,9 @@ def speech_envelope(mono: np.ndarray, rate: int, hop_s: float = 0.05) -> np.ndar
     return 10 * np.log10(np.maximum((band[:m].reshape(-1, hop) ** 2).mean(axis=1), 1e-12))
 
 
+SUBTITLE_TOLERANCE_S = 0.25
+
+
 def subtitle_offset(cues: list[tuple[float, float]], env: np.ndarray, hop_s: float = 0.05,
                     search_s: float = 2.0, step_s: float = 0.05) -> dict:
     """Best global shift of the cues against the speech envelope (inside-cue level minus outside-cue level)."""
@@ -248,6 +251,24 @@ def subtitle_offset(cues: list[tuple[float, float]], env: np.ndarray, hop_s: flo
                 outside.append(env[o0:o1].mean())
         scores.append(np.mean(inside) - np.mean(outside) if inside and outside else -1e9)
     k = int(np.argmax(scores))
+    if scores[k] <= -1e8:
+        return {"status": "SKIP", "reason": "no cue could be compared with the sound", "cues_used": 0}
     best, zero = float(shifts[k]), scores[int(np.argmin(np.abs(shifts)))]
     return {"best_shift_s": round(best, 3), "score_db_best": round(float(scores[k]), 2), "score_db_zero": round(float(zero), 2),
-            "cues_used": len(cues), "status": "PASS" if abs(best) <= 0.25 else "FLAG"}
+            "cues_used": len(cues), "status": "PASS" if abs(best) <= SUBTITLE_TOLERANCE_S else "FLAG"}
+
+
+def judge_subtitles(found: dict, source_shift: float | None) -> dict:
+    """The delivered cues against the DVD's own timing (owner 2026-12-22). A DVD may show its subtitles early or late
+    by design; only a difference from it is fstk's doing. Without the DVD's figure a shift is a note, not a flag."""
+    if "best_shift_s" not in found:
+        return found
+    out = dict(found)
+    if source_shift is None:
+        if out["status"] == "FLAG":
+            out["status"] = "NOTE"
+        return out
+    diff = round(found["best_shift_s"] - float(source_shift), 3)
+    out.update({"source_shift_s": round(float(source_shift), 3), "difference_s": diff, "limit_s": SUBTITLE_TOLERANCE_S,
+                "status": "PASS" if abs(diff) <= SUBTITLE_TOLERANCE_S else "FLAG"})
+    return out

@@ -5,7 +5,8 @@
   24-bit FLAC, bit-identical everywhere else); anything longer or ambiguous is reported and left as captured;
 * channel/phase/layout, loudness (EBU R128, true peak) and the DVD 5.1 codec path are measured and
   reported; loudness is never normalized and dynamic range is never reduced;
-* retimed subtitles are checked against the speech envelope of the delivered LD audio.
+* retimed subtitles are checked against the speech envelope of the delivered LD audio, and the result is compared
+  with the DVD's own subtitles against the DVD's own sound (``dvd-retime`` measures that).
 """
 from __future__ import annotations
 
@@ -184,6 +185,7 @@ class AudioQuality(Stage):
             cues = list(zip(*parse_srt(Path(d["srt"]).read_text(encoding="utf-8", errors="replace"))[1:3], strict=True))
             mono = ff.pcm(ld_for_measure, "0:a:0", 8000)
             sub = qa.subtitle_offset(cues, qa.speech_envelope(mono, 8000)) if cues else {"status": "SKIP"}
+            sub = qa.judge_subtitles(sub, ctx.manifest.get("retime.srt_source_shift_s"))
             report["subtitles"] = sub
             if "best_shift_s" in sub:
                 out.measure("quality.subtitle_offset_s", float(sub["best_shift_s"]))

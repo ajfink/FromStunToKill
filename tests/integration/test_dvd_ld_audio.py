@@ -113,6 +113,7 @@ def test_retime_places_dvd_51_and_subtitles_on_the_ld_timeline(env):
     assert st["status"] == "passed", st.get("issues")
     m = ws.store.load()
     assert m.get("deliverable.mux_tracks") == ["ld", "51", "srt"] and m.get("retime.srt_cues") == 2
+    assert isinstance(m.get("retime.srt_source_shift_s"), float)           # the DVD's own subtitle timing
     rmap = json.loads((prof.root("reports", EP) / m.artifact("retime_map")["name"]).read_text())
     # the synthetic LD has 15 frames (0.5 s) the DVD lacks: one switch, filled from the LD
     (sw,) = rmap["switches"]

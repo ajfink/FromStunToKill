@@ -123,7 +123,7 @@ Audio-precise DVD→LD map (edits located automatically), exact-ratio 5.1 render
 - resource: compute
 - human review: retime-audio (only when the retimed 5.1 does not line up with the LD audio (the chart shows where))
 - requires: value:mode.dvd_reference_available==True, dvd-ld-audio, value:video.delta_s, value:video.frames, artifact:dvd, artifact:ld_native, artifact:ld_synced
-- writes: retime.srt_cues, deliverable.mux_tracks, deliverable.tracks
+- writes: retime.srt_cues, retime.srt_source_shift_s, deliverable.mux_tracks, deliverable.tracks
 - artifacts: retimed_51, retimed_srt, retime_map
 
 ## `efm-decode` — Decode EFM audio (Orc EFMSink)

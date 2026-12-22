@@ -11,6 +11,26 @@ SCHEMA = "fstk-episode-quality-v1"
 MAX_MOMENTS = 24
 
 
+def _subtitle_status(sub: dict) -> str:
+    if sub.get("status") == "FLAG" and "source_shift_s" in sub:
+        return "FLAG"
+    return "PASS" if sub.get("status") == "PASS" else "NOTE"    # nothing to compare with says nothing against the file
+
+
+def _subtitle_words(sub: dict, off: float | None) -> str:
+    """``best_shift_s`` is how much later the cues would have to be: positive means they come up before the speech."""
+    if off is None:
+        return str(sub.get("reason") or "not measured")
+
+    def when(s: float) -> str:
+        return "with the speech" if abs(s) < 0.025 else f"{abs(s):.2f} s {'before' if s > 0 else 'after'} the speech"
+
+    if "source_shift_s" not in sub:
+        return f"subtitles come up {when(off)}; the DVD's own timing was not measured, so nothing to compare with"
+    return (f"subtitles come up {when(off)}, on the DVD {when(sub['source_shift_s'])} "
+            f"(difference {abs(sub['difference_s']):.2f} s, limit {sub.get('limit_s')} s)")
+
+
 def _row(area: str, check: str, status: str, detail: str) -> dict[str, str]:
     return {"area": area, "check": check, "status": status, "detail": detail}
 
@@ -125,8 +145,7 @@ def _audio_rows(a: dict) -> list[dict]:
     sub = a.get("subtitles", {})
     if sub:
         off = sub.get("best_shift_s")
-        rows.append(_row("Subtitles", "timing vs speech", "FLAG" if sub.get("status") == "FLAG" else "PASS",
-                         f"best shift {off} s" if off is not None else str(sub.get("status", ""))))
+        rows.append(_row("Subtitles", "timing vs the DVD's own", _subtitle_status(sub), _subtitle_words(sub, off)))
     return rows
 
 

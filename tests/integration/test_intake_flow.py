@@ -196,6 +196,31 @@ def test_only_the_best_copies_are_downloaded_and_a_raised_count_adds_to_them(pro
         server.close()
 
 
+def test_a_new_project_on_a_finished_download_fetches_nothing_more(profile, tmp_path):
+    """Minty 2026-12-21: 6 of 12 captures finished by another machine on a shared drive; the new project asked for
+    room for the other 6. Run through the real download step."""
+    from fstk.ui.services import Services
+    from fstk.workspace.removal import remove_episode
+
+    index = CatalogIndex.load()
+    store = create_from_catalog(profile, index.find("DS9", 2, 18), actor="op", catalog_summary=index.summary())
+    with store.transaction(by="op", reason="test") as m:
+        m.set("mode.copies", 2, by="op")
+    server = Server(files=_copies_item())
+    try:
+        assert _run_intake(profile, server, "intake-first")["steps"]["download"]["status"] == "passed"
+        remove_episode(profile, EP, {"project"}, actor="op")                    # the other machine's project is gone
+        store = create_from_catalog(profile, index.find("DS9", 2, 18), actor="op", catalog_summary=index.summary())
+        assert Services(profile).record_copies_choice(EP) == 2
+        n = len(server.requests)
+        state = _run_intake(profile, server, "intake-second")
+        assert state["steps"]["download"]["status"] == "passed", state
+        assert not [p for p, _ in server.requests[n:] if p.startswith("/download/")]       # not one byte fetched
+        assert store.load().capture_labels == ["L1", "P1"]
+    finally:
+        server.close()
+
+
 def test_a_local_folder_with_more_copies_than_the_count_uses_the_best(profile, tmp_path):
     from tests.unit.test_copies import sidecar
 

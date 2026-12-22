@@ -536,6 +536,14 @@ class Services:
         LOG_SETTINGS.info("local copy of the app: %s (source %s)", "on" if on else "off", localcopy.watched_root())
 
     # ---------------------------------------------------------------- copies (ADR 0021)
+    def download_parent(self, episode: str | EpisodeId) -> str:
+        """The folder an episode in the list keeps its capture folder in ("" when it has none)."""
+        try:
+            m = self.workspace(episode).store.load()
+            return str(self.profile.episode_downloads(m.episode, m.doc.get("sources") or {}).parent)
+        except (FstkError, OSError, ValueError):
+            return ""
+
     def _copies_on_disk(self, m) -> list[str]:
         """Capture labels whose TBC is in the episode's download folder, whole or in part."""
         from fstk.stages.intake import copy_label
@@ -567,20 +575,73 @@ class Services:
         files = [(f["name"], int(f.get("size") or 0)) for f in (getattr(entry, "selected_files", None) or [])]
         return min(catalog_bytes, bound_bytes(files, count)) if files else catalog_bytes
 
+    def _count_for_captures_here(self, m, here: list[str]) -> int:
+        """The count for a project that finds captures already in its folder and has none recorded: those captures.
+        More only when they are an unfinished Archive download: then the app's default. (Minty 2026-12-21: S01E19's
+        6 of 12 captures were finished by another machine; with no count the app asked for the other 6 too.)"""
+        from fstk.workspace import copies
+
+        sources = m.doc.get("sources") or {}
+        folder = self.profile.episode_downloads(m.episode, sources)
+        if sources.get("downloads_override") or (folder / "download-manifest.csv").is_file():
+            return len(here)
+        in_item = len((sources.get("catalog") or {}).get("capture_labels") or []) or copies.MAX_COPIES
+        return max(len(here), min(copies.profile_default(self.app_prefs()), in_item))
+
+    def set_downloads_base(self, episode: str | EpisodeId, base: str | Path, *, actor: str = "operator") -> bool:
+        """Point an episode already in the list at another download folder (the picker's "Change folder…"). Refused
+        while it runs, and when its captures are in the present folder but not in the new one: they would be
+        downloaded again. True when the folder changed."""
+        from fstk.workspace import copies
+        from fstk.workspace.removal import running_jobs
+
+        ws = self.workspace(episode)
+        m = ws.store.load()
+        sources = dict(m.doc.get("sources") or {})
+        if not sources.get("archive_item"):
+            raise FstkError(f"{episode} uses your own captures, not a download from the Internet Archive")
+        now = self.profile.episode_downloads(m.episode, sources)
+        sources.pop("downloads_override", None)
+        sources["downloads_base"] = str(base)
+        new = self.profile.episode_downloads(m.episode, sources)
+        if new == now:
+            return False
+        if running_jobs(self.profile, m.episode):
+            raise FstkError(f"{episode} is running; stop it before changing its download folder")
+        here = self._copies_on_disk(m)
+        after = m.copy()
+        after.doc["sources"] = sources
+        gone = sorted(set(here) - set(self._copies_on_disk(after)))
+        if gone or (copies.in_use(m) and not here and not new.is_dir()):
+            raise FstkError(f"{episode}'s captures ({', '.join(gone) or 'in use'}) are in {now}, not in {new}. "
+                            "Move that folder there first, or they would be downloaded again.")
+        with ws.store.transaction(by=actor, reason=f"download folder changed to {new}", stage="intake") as mm:
+            mm.set_sources(sources)
+        return True
+
     def record_copies_choice(self, episode: str | EpisodeId, *, actor: str = "app") -> int | None:
-        """A new intake starts: an episode without a copy count takes the app's default (ADR 0021). An episode that
-        already has copies (downloaded before the count existed) keeps every copy, so it is left unset."""
+        """A new intake starts: an episode without a copy count takes the app's default (ADR 0021), or the captures
+        already in its folder. One whose captures are inventoried (from before the count existed) is left unset: it
+        keeps every copy."""
         from fstk.workspace import copies
 
         ws = self.workspace(episode)
         m = ws.store.load()
         if copies.episode_count(m) is not None:
             return copies.episode_count(m)
-        if copies.in_use(m) or self._copies_on_disk(m):
+        if copies.in_use(m):
             return None
-        n = copies.profile_default(self.app_prefs())
-        with ws.store.transaction(by=actor, reason=f"intake started: {n} captures (the app's default now)") as mm:
-            mm.set("mode.copies", n, by=actor, note="taken from the app's captures setting when intake started")
+        here = self._copies_on_disk(m)
+        if here:
+            n, why = self._count_for_captures_here(m, here), f"{len(here)} already in the capture folder"
+            if n > copies.MAX_COPIES:
+                return None
+        else:
+            n, why = copies.profile_default(self.app_prefs()), "the app's default now"
+        with ws.store.transaction(by=actor, reason=f"intake started: {n} captures ({why})") as mm:
+            mm.set("mode.copies", n, by=actor,
+                   note=f"{len(here)} captures were already in the folder when intake started" if here else
+                   "taken from the app's captures setting when intake started")
         return n
 
     def copies_status(self, episode: str | EpisodeId) -> dict[str, Any]:
@@ -598,8 +659,9 @@ class Services:
         if report:
             in_item = len(report.get("copies") or []) or in_item
         started = bool(used or here)
-        current = count if count is not None else (max(used, len(here)) if started else None)
-        floor = max(used, len(here), current or 0) if started else 1
+        current = (count if count is not None else max(used, len(here)) if used else
+                   self._count_for_captures_here(m, here) if here else None)
+        floor = max(used, len(here), count or 0) if started else 1
         return {"count": count, "current": current, "default": copies.profile_default(self.app_prefs()),
                 "in_use": used, "on_disk": here, "in_item": in_item, "minimum": max(1, floor),
                 "started": started, "curve": (report or {}).get("curve") or [],

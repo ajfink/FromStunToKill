@@ -446,6 +446,8 @@ class EpisodePicker(QDialog):
         e, st = data
         try:
             if st.state == "workspace":
+                if self.begin and self.dl_base:              # "Change folder…" for an episode already in the list
+                    self.services.set_downloads_base(e.episode_id, self.dl_base, actor=self.actor)
                 self.chosen = e.episode_id
             elif e.selectable:
                 existing = "error"
@@ -459,7 +461,7 @@ class EpisodePicker(QDialog):
             else:
                 return
         except FstkError as exc:
-            QMessageBox.warning(self, "Cannot create workspace", str(exc))
+            QMessageBox.warning(self, "Cannot start this episode", str(exc))
             return
         self.accept()
 
@@ -482,6 +484,8 @@ class EpisodePicker(QDialog):
         for e, st in chosen:
             try:
                 if st.state == "workspace":
+                    if self.dl_base:
+                        self.services.set_downloads_base(e.episode_id, self.dl_base, actor=self.actor)
                     started.append(e.episode_id)
                     continue
                 existing = "error"
@@ -519,11 +523,13 @@ class EpisodePicker(QDialog):
         downloaded starts at its count, and only higher numbers can be picked. Returns the detail line."""
         n_item = len(e.capture_labels) or None
         status = None
+        self._captures_here = 0
         if st.state == "workspace":
             try:
                 status = self.services.copies_status(e.episode_id)
             except (FstkError, OSError, ValueError, AttributeError):
                 status = None
+        self._captures_here = len(status["on_disk"]) if status else 0
         floor = status["minimum"] if status and status["started"] else 1
         current = (status["current"] if status and status["current"] else
                    (status["count"] if status and status["count"] else self.copies_default))
@@ -559,7 +565,11 @@ class EpisodePicker(QDialog):
     def update_download_label(self) -> None:
         import shutil
 
-        where = self.dl_base or self.dl_default_path
+        where, own = self.dl_base or self.dl_default_path, ""
+        data = None if self.extended.isChecked() or len(self.startable_selection()) > 1 else self.selected()
+        if data and data[1].state == "workspace" and not self.dl_base:
+            own = self.services.download_parent(data[0].episode_id)     # in the list already: the folder it uses
+            where = own or where
         if not where:
             self.dl_label.setText("Download folder: not set. Choose one, or set the app's folder in Settings → Folders.")
             return
@@ -582,7 +592,11 @@ class EpisodePicker(QDialog):
                         f"{sum((e.selected_bytes or 0) for e, _ in many) / 1024 ** 3:.1f} GiB")
             else:
                 need = f", this episode needs {(data[0].selected_bytes or 0) / 1024 ** 3:.1f} GiB" if data else ""
-        kind = "this episode only" if self.dl_base else "the app's folder"
+                if own and getattr(self, "_captures_here", 0):
+                    n = self._captures_here
+                    need = f", {n} {'capture is' if n == 1 else 'captures are'} already there"
+        kind = ("this episode only" if self.dl_base else "this episode's folder"
+                if own and own != self.dl_default_path else "the app's folder")
         self.dl_label.setText(f"Download to: {where} ({kind}; {free}{need})")
 
     def create_pair(self) -> None:

@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP280 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP281 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP279 (CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -5450,3 +5450,12 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Cause (CP273):** the picture panel had a fixed minimum of 17 text lines and the pane around it a fixed 50 px, so when the steps took height Qt cut off the panel's bottom, where the buttons are.
 - **Fix:** neither has a fixed minimum now; the layout's own counts, so the picture shrinks (never under 100 px) and the buttons stay. With the steps folded the picture gets the same room as before.
 - Test at 1480x820 and 1280x768 with the steps open and folded; it fails on the old code. Full suite on Linux: 1423 passed, 3 skipped; ruff passed.
+
+
+## CP281 — captures already in the folder are the ones the episode uses; Change folder works for a listed episode (2026-12-21)
+
+- **Owner (Minty, S01E19):** "SPACE FAIL ... planned=459.1 GiB" on `/mnt/DriveD`, though the captures were already there. The Flex had downloaded and verified 6 of the item's 12 captures to its D: (493 GB of 986 GB); the project made on Minty found them but had no capture count.
+- **Cause:** `record_copies_choice` left the count unset whenever captures were on disk, and unset means every copy (ADR 0021, for episodes older than the count). So the step asked for the other 6.
+- **Fix:** captures found in the folder become the count: a finished download or the person's own folder, exactly those; an unfinished download, the app's default or what is there if more. Only an episode with inventoried captures stays unset.
+- **Also:** in the Add an episode window, "Change folder..." did nothing for an episode already in the list. It now changes that episode's download folder (`Services.set_downloads_base`), and refuses, saying where they are, when its captures would be left behind and downloaded again. "Download to" shows the folder the episode really uses and how many captures are there (it showed the app's folder).
+- Tests: a new project on a finished download goes through the real download step and fetches nothing. Full suite on Linux: 1429 passed, 3 skipped; ruff passed. **Owed:** S01E19 on Minty.

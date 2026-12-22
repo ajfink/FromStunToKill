@@ -52,14 +52,93 @@ def test_a_new_episode_takes_the_default_when_its_intake_starts(svc):
     assert svc.workspace(ep).store.load().get("mode.copies") == 4
 
 
-def test_an_episode_already_downloaded_keeps_every_copy(svc):
+def _captures(folder, *labels):
+    for lab in labels:
+        (folder / f"DS9-S02E18-Profit and Loss-{lab}.tbc").write_bytes(b"x" * 10)
+
+
+def test_captures_another_machine_finished_are_all_the_episode_asks_for(svc):
+    """Minty 2026-12-21: S01E19's 6 of 12 captures were on the Flex's shared drive; a project made on Minty had no
+    count, which read as "every capture", and asked for 459 GiB: the 6 captures nobody had chosen."""
     ep = _new_episode(svc)
     folder = _folder(svc, ep)
-    for lab in ("L1", "P1", "P2"):
-        (folder / f"DS9-S02E18-Profit and Loss-{lab}.tbc").write_bytes(b"x" * 10)
-    assert svc.record_copies_choice(ep) is None               # left unset: every copy
+    _captures(folder, "L1", "P1", "P2")
+    (folder / "download-manifest.csv").write_text("Name,Bytes,MD5,ArchiveId,Status\n")
     st = svc.copies_status(ep)
     assert st["started"] and st["current"] == 3 and st["minimum"] == 3 and st["on_disk"] == ["L1", "P1", "P2"]
+    assert svc.record_copies_choice(ep) == 3
+    assert svc.set_copies(ep, 4)                              # more can still be asked for
+
+
+def test_an_unfinished_download_found_in_the_folder_goes_on_to_the_default(svc):
+    ep = _new_episode(svc)
+    svc.save_app_prefs({"copies_default": 4})
+    _captures(_folder(svc, ep), "L1", "P1")                   # no download-manifest.csv: the download never finished
+    assert svc.copies_status(ep)["current"] == 4 and svc.copies_status(ep)["minimum"] == 2
+    assert svc.record_copies_choice(ep) == 4
+
+
+def test_a_folder_of_my_own_captures_never_asks_the_archive_for_more(svc, tmp_path):
+    ep = _new_episode(svc)
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    _captures(mine, "L1", "P1")
+    with svc.workspace(ep).store.transaction(by="op", reason="t") as m:
+        m.set_sources({**m.doc["sources"], "downloads_override": str(mine)})
+    assert svc.record_copies_choice(ep) == 2
+
+
+def test_an_older_episode_with_inventoried_captures_keeps_every_copy(svc):
+    ep = _new_episode(svc)
+    with svc.workspace(ep).store.transaction(by="op", reason="t") as m:
+        m.set_sources({**m.doc["sources"], "captures": [{"label": "L1"}, {"label": "P1"}]})
+    assert svc.record_copies_choice(ep) is None
+
+
+def test_the_download_folder_of_an_episode_in_the_list_can_change(svc, tmp_path):
+    ep = _new_episode(svc)
+    d, e = tmp_path / "DriveD", tmp_path / "DriveE"
+    d.mkdir()
+    e.mkdir()
+    assert svc.set_downloads_base(ep, d) and not svc.set_downloads_base(ep, d)
+    assert svc.download_parent(ep) == str(d)
+    _captures(_folder(svc, ep), "L1", "P1")
+    with pytest.raises(FstkError, match="Move that folder there first"):
+        svc.set_downloads_base(ep, e)                         # its captures would be downloaded again
+    assert svc.download_parent(ep) == str(d)
+    (e / _folder(svc, ep).name).mkdir()
+    _captures(e / _folder(svc, ep).name, "L1", "P1")          # moved there by hand: now it can
+    assert svc.set_downloads_base(ep, e) and svc.download_parent(ep) == str(e)
+
+
+@pytest.mark.gui
+def test_the_picker_shows_and_changes_the_folder_of_an_episode_in_the_list(svc, qtbot, tmp_path):
+    from fstk.ui.picker import EpisodePicker
+
+    d, e = tmp_path / "DriveD", tmp_path / "DriveE"
+    d.mkdir()
+    e.mkdir()
+    ep = _new_episode(svc)
+    svc.set_downloads_base(ep, d)
+    dlg = EpisodePicker(svc, actor="op")
+    qtbot.addWidget(dlg)
+    row = next(x for x in svc.catalog().entries if str(x.episode_id) == ep)
+    from types import SimpleNamespace
+
+    state = SimpleNamespace(state="workspace")
+    dlg.selected = lambda: (row, state)
+    dlg.startable_selection = lambda: [(row, state)]
+    dlg.update_download_label()
+    assert str(d) in dlg.dl_label.text() and "this episode's folder" in dlg.dl_label.text()
+    _captures(_folder(svc, ep), "L1", "P1")
+    dlg.show_copies(row, state)
+    dlg.update_download_label()
+    assert "2 captures are already there" in dlg.dl_label.text()
+    for p in _folder(svc, ep).iterdir():
+        p.unlink()
+    dlg.set_download_base(str(e))
+    dlg.begin_download()
+    assert str(dlg.chosen) == ep and svc.download_parent(ep) == str(e)
 
 
 def test_before_download_any_count_after_it_only_higher(svc):

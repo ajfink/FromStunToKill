@@ -48,8 +48,11 @@ The measurement is in the claude.ai project, `FINDING-CAPTURE-COUNT.md`:
      it downloads. Then the intake runs again, and the stack and every step after it with it.
    - `download-manifest.csv` may grow by new rows; every earlier row must stay unchanged. Anything else is still
      refused.
-4. **Older episodes keep every copy.** An episode that already has captures or TBCs when its intake starts keeps
+4. **Older episodes keep every copy.** An episode whose captures are already inventoried when its intake starts keeps
    `mode.copies` unset, which means every copy, unless its number is raised.
+   - A new project that finds captures in its folder records those as its count (CP281): another machine finished
+     them, or they are the person's own. Unset, it asked the Archive for every copy nobody had chosen. An unfinished
+     download (no `download-manifest.csv`) goes on to the app's default.
 5. **Local folders.** `capture-inventory` ranks the pairs of a folder holding more copies than the episode's count,
    and records only the best. Nothing in the folder is touched.
 6. **Audio.** The EFM decode is built on each copy's TBC, so the digital audio is chosen from the copies in use.

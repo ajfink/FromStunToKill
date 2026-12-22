@@ -322,3 +322,37 @@ def test_an_interrupted_lossless_writer_keeps_every_frame_it_was_given(env, tmp_
         w("frame", b"FRAME\n" + bytes(W * H * 2))
     w.abort()
     assert ff.count_frames(tmp_path / "seg-0.mkv") == 45
+
+
+def test_a_finished_lossless_intermediate_is_kept_when_the_proof_after_it_fails(env, monkeypatch):
+    """Legion 2026-12-21 (S01E20): the scan and its FFV1 file were complete when the proof's single-frame read failed.
+    The next run gave the file up, and the encode ran the slow chain beside 27.6 GB of finished frames."""
+    import json
+
+    import fstk.stages.quality as q
+
+    prof, ws, ff = _lossless_env(env)
+    monkeypatch.setattr(q, "CHECKPOINT_EVERY", 20)
+    plan = lambda job: {"schema": PLAN_SCHEMA, "episode": str(EP), "job": job, "steps": [   # noqa: E731
+        {"id": "q", "stage": "video-quality", "after": [], "params": {}}]}
+    tools = {"vapoursynth": TeeVS(), "ffmpeg": ff}
+    prove = q.VideoQuality._prove
+
+    def fails(*a, **k):
+        raise RuntimeError("vspipe exit 4294967295 with no message")
+
+    monkeypatch.setattr(q.VideoQuality, "_prove", fails)
+    monkeypatch.setattr(q, "utc_stamp", lambda: "20261222T014346Z")
+    assert Engine(prof, plan("p1"), actor="op", tool_overrides=tools).run()["steps"]["q"]["status"] == "failed"
+    first = list(prof.root("work", EP).glob("chain-lossless-*.mkv"))
+    assert len(first) == 1
+    data = first[0].read_bytes()
+    monkeypatch.setattr(q.VideoQuality, "_prove", prove)
+    monkeypatch.setattr(q, "utc_stamp", lambda: "20261222T051611Z")
+    st = Engine(prof, plan("p2"), actor="op", tool_overrides=tools).run()["steps"]["q"]
+    assert st["status"] == "passed", st.get("issues")
+    kept = list(prof.root("work", EP).glob("chain-lossless-*.mkv"))
+    assert [p.name for p in kept] == [ws.store.load().artifact("lossless_intermediate")["name"]]   # one file, in use
+    assert kept[0].read_bytes() == data and "051611" in kept[0].name
+    report = json.loads(next(prof.root("reports", EP).glob("quality-video-*.json")).read_text())
+    assert report["lossless_intermediate"]["used"] is True

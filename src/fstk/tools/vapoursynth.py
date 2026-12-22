@@ -9,14 +9,17 @@ Carried over from v38 ``vspipe_util.py`` / ``generate_cadence_evidence.py``:
 """
 from __future__ import annotations
 
+import logging
 import os
 import platform
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from fstk.core.errors import ToolError
+from fstk.core.timeutil import utc_now_iso
 from fstk.tools import process
 
 
@@ -30,6 +33,26 @@ class FullDecode:
     @property
     def clean(self) -> bool:
         return self.vspipe_rc == 0 and self.ffmpeg_rc == 0 and self.frames is not None
+
+
+LOG = logging.getLogger("fstk.vapoursynth")
+SILENT_START_TRIES = 3
+SILENT_START_PAUSE_S = 2.0
+
+
+class SilentStart(ToolError):
+    """vspipe ended before it wrote anything, and said nothing."""
+
+
+def _free_memory() -> str:
+    """" (free memory ...)" for a failure's log line: whether memory ran out is the first question."""
+    try:
+        import psutil
+
+        vm, sw = psutil.virtual_memory(), psutil.swap_memory()
+        return f" (free memory {vm.available / 2**30:.1f} of {vm.total / 2**30:.0f} GiB, swap {sw.percent:.0f}% used)"
+    except Exception:
+        return ""
 
 
 class VapourSynth:
@@ -109,6 +132,22 @@ class VapourSynth:
 
     def iter_planes(self, script: Path, first: int | None = None, last: int | None = None, *, cancel=None,
                     tee=None):
+        """``_read_planes``, started again when vspipe ends before its first byte without a word. That was seen on
+        two Windows machines (exit 0xFFFFFFFF, 2026-12-01 and 2026-12-21), each time on a script that read fine
+        before and after; no frame or header has been handed on yet, so a new start changes nothing. A vspipe that
+        says why it stopped is not started again."""
+        for left in range(SILENT_START_TRIES - 1, -1, -1):
+            try:
+                yield from self._read_planes(script, first, last, cancel=cancel, tee=tee)
+                return
+            except SilentStart as exc:
+                if not left or (cancel is not None and cancel.is_set()):
+                    raise
+                LOG.warning("vspipe ended before its first frame without a message; starting it again (%d left): %s",
+                            left, exc)
+                time.sleep(SILENT_START_PAUSE_S)
+
+    def _read_planes(self, script: Path, first: int | None, last: int | None, *, cancel, tee):
         """Yield every frame of ``script`` (inclusive range) as ``fstk.quality.frames.Planes``, in the chain's
         own pixel format (no scaling, no conversion). Streams from vspipe's y4m output one frame at a time,
         so a whole episode is read without holding it in memory.
@@ -129,13 +168,16 @@ class VapourSynth:
             proc = subprocess.Popen(self.serve(script, first, last), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                     stderr=err, env={**os.environ, **self.env()}, **process._popen_kwargs())
 
+            said = ""
+
             def why() -> str:
+                nonlocal said
                 try:
                     code = proc.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     code = None
                 err.seek(0)
-                tail = err.read()[-1500:].decode("utf-8", "replace").strip()
+                said = tail = err.read()[-1500:].decode("utf-8", "replace").strip()
                 hexcode = f" (0x{code & 0xFFFFFFFF:08X})" if isinstance(code, int) and (code < 0 or code > 255) else ""
                 text = f"vspipe exit {code}{hexcode}" + (f": {tail}" if tail else " with no message")
                 # the failure was silent in the app log (a second machine 2026-12-01: exit 4294967295, no message): keep the
@@ -145,7 +187,8 @@ class VapourSynth:
                     try:
                         log.parent.mkdir(parents=True, exist_ok=True)
                         with open(log, "a", encoding="utf-8") as fh:
-                            fh.write(f"range {first}..{last}: {text}\ncommand: {self.serve(script, first, last)}\n")
+                            fh.write(f"{utc_now_iso()} range {first}..{last}: {text}{_free_memory()}\n"
+                                     f"command: {self.serve(script, first, last)}\n")
                     except OSError:
                         pass
                 return text
@@ -154,7 +197,9 @@ class VapourSynth:
                 head = (proc.stdout.readline() or b"").decode("ascii", "replace")
                 tags = {t[0]: t[1:] for t in head.split()[1:] if t}
                 if not head.startswith("YUV4MPEG2") or "W" not in tags or "H" not in tags or tags.get("C") not in formats:
-                    raise ToolError(f"unsupported or missing y4m header from {script}: {head.strip()!r} ({why()})")
+                    reason = why()
+                    kind = SilentStart if not head and not said else ToolError
+                    raise kind(f"unsupported or missing y4m header from {script}: {head.strip()!r} ({reason})")
                 width, height, pix = int(tags["W"]), int(tags["H"]), formats[tags["C"]]
                 per = frame_bytes(width, height, pix)
                 if tee is not None:

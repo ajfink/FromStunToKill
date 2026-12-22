@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP281 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP282 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP279 (CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -5459,3 +5459,12 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Fix:** captures found in the folder become the count: a finished download or the person's own folder, exactly those; an unfinished download, the app's default or what is there if more. Only an episode with inventoried captures stays unset.
 - **Also:** in the Add an episode window, "Change folder..." did nothing for an episode already in the list. It now changes that episode's download folder (`Services.set_downloads_base`), and refuses, saying where they are, when its captures would be left behind and downloaded again. "Download to" shows the folder the episode really uses and how many captures are there (it showed the app's folder).
 - Tests: a new project on a finished download goes through the real download step and fetches nothing. Full suite on Linux: 1429 passed, 3 skipped; ruff passed. **Owed:** S01E19 on Minty.
+
+
+## CP282 — a vspipe that ends without a word is started again; a finished lossless intermediate is reused (2026-12-21)
+
+- **Legion, S01E20 (bundle CP279, 21:21):** video-quality failed at 18:13 with "missing y4m header ... vspipe exit 4294967295 (0xFFFFFFFF) with no message". The 27-minute scan and the lossless intermediate were complete; what failed was one read of one frame (22) in the proof after them. The owner's "Restart from here" at 21:16 passed in 3 minutes, and the same script read fine before and after, so the script and the episode are sound.
+- **Cause of the exit: still undetermined** (seen before: CP122, 2026-12-01, and a stretch-preview on 2026-11-24). No crash code, nothing on stderr, and free memory was not recorded.
+- **Fix 1:** `VapourSynth.iter_planes` starts vspipe again, up to 3 starts in all, when it ends before its first byte with no message. Nothing has been handed on by then, so no frame can be doubled or lost. One that gives a reason is not started again. `iter-planes.log` now also has the time and the free memory.
+- **Fix 2:** the failed run had joined its segments into the finished intermediate, so the next run found no segments, called it unproven and let the encode run the slow chain. The finished file is now recorded with the scan's progress and reused when the chain is the same and the file unchanged; its frames are counted again first.
+- Full suite on Linux: 1433 passed, 3 skipped; ruff passed.

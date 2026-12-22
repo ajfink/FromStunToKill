@@ -19,7 +19,7 @@ from statistics import median
 
 import numpy as np
 
-from fstk.core.errors import ArtifactError, GateError
+from fstk.core.errors import ArtifactError, GateError, ToolError
 from fstk.core.fsio import atomic_write_bytes, atomic_write_json, read_json
 from fstk.core.timeutil import utc_now_iso, utc_stamp
 from fstk.media.finish import CHROMA_CLEANUP, finish_script
@@ -245,6 +245,11 @@ class VideoQuality(Stage):
         from fstk.tools import lossless as ll
 
         folder = Path(lossless["folder"])
+        done = self._finished_lossless(lossless)
+        if done is not None:                          # an earlier run finished it and failed after that
+            shutil.rmtree(folder, ignore_errors=True)
+            lossless.update(ok=True, note="", finished=str(done))
+            return None
         if resume_at and not ll.prepare_resume(lossless["ff"], folder, resume_at):
             shutil.rmtree(folder, ignore_errors=True)
             lossless.update(ok=False, note="the frames the interrupted run wrote could not be proven complete; "
@@ -258,6 +263,20 @@ class VideoQuality(Stage):
             log.parent.mkdir(parents=True, exist_ok=True)
         return ll.SegmentWriter(lossless["ffmpeg"], folder / f"seg-{resume_at}.mkv", first_index=first,
                                 write_from=resume_at, log=log)
+
+    @staticmethod
+    def _finished_lossless(lossless: dict) -> Path | None:
+        """The whole intermediate an earlier run of this step wrote from the same chain, if it is still there
+        unchanged. (Legion 2026-12-21, S01E20: the run failed in the proof after it; the next one found no segments,
+        gave the intermediate up and the encode ran the slow chain with 27.6 GB of finished frames beside it.)"""
+        try:
+            rec = read_json(lossless["done"])
+            path = Path(rec["file"])
+            st = path.stat()
+            same = (rec["key"], rec["bytes"], rec["mtime_ns"]) == (lossless["key"], st.st_size, st.st_mtime_ns)
+            return path if same else None
+        except Exception:                              # no record, or no file: nothing to reuse
+            return None
 
     def _scan_frames(self, ctx, planes, first, resume_at, frames, want, samples_y, metrics, found, flagged_frames,
                      fixes, residual, win, pending, grain_default, d, checkpoint):
@@ -324,7 +343,8 @@ class VideoQuality(Stage):
         if info["frames"] != d["frames"]:
             raise ArtifactError(f"script reports {info['frames']} frames but video.frames={d['frames']}")
         checkpoint = ScanCheckpoint(ctx.root("work") / "video-quality-scan", base, d)
-        lossless = ({"folder": checkpoint.folder / "lossless", "ffmpeg": getattr(ff, "ffmpeg", "ffmpeg"), "ff": ff}
+        lossless = ({"folder": checkpoint.folder / "lossless", "ffmpeg": getattr(ff, "ffmpeg", "ffmpeg"), "ff": ff,
+                     "done": checkpoint.folder / "lossless-done.json", "key": checkpoint.key}
                     if d.get("lossless_on") else None)
         samples_y, metrics, found, fixes, residual, flagged = self._scan(ctx, vs, base, d, info, checkpoint,
                                                                          lossless)
@@ -456,9 +476,18 @@ class VideoQuality(Stage):
             return chain_text, {"used": False, "note": lossless.get("note") or "not written"}
         ctx.report(0.81, "joining the lossless intermediate and counting its frames")
         try:
-            out = ll.join(lossless["ff"], Path(lossless["folder"]), Path(d["lossless"]), int(d["frames"]))
-        except ArtifactError as exc:
+            if lossless.get("finished"):
+                out = Path(d["lossless"])
+                if ll.frame_count(lossless["ff"], Path(lossless["finished"]), expected=int(d["frames"])) != d["frames"]:
+                    raise ArtifactError("the lossless intermediate of the earlier run does not have every frame")
+                Path(lossless["finished"]).replace(out)
+            else:
+                out = ll.join(lossless["ff"], Path(lossless["folder"]), Path(d["lossless"]), int(d["frames"]))
+        except (ArtifactError, ToolError, OSError) as exc:
             return chain_text, {"used": False, "note": str(exc)}
+        st = out.stat()                                # kept with the scan's progress until the step has passed
+        atomic_write_json(lossless["done"], {"key": lossless["key"], "file": str(out), "bytes": st.st_size,
+                                             "mtime_ns": st.st_mtime_ns})
         text = ll.source_script(out, base_sha(chain_text))
         atomic_write_bytes(Path(d["lossless_script"]), text.encode("utf-8"))
         return text, {"used": True, "file": out.name, "bytes": out.stat().st_size, "frames": int(d["frames"]),

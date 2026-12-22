@@ -285,3 +285,38 @@ def test_the_episode_menu_turns_the_conversion_on_later(services, qtbot, tmp_pat
     assert w.convert_action.isVisible() and not w.convert_action.isChecked()
     w.convert_action.trigger()
     assert services.convert_470m("VOY:S01E01")
+    assert "after Download and prepare" in w.banner.text()
+
+
+def test_the_color_message_says_what_to_click(services, qtbot, tmp_path, monkeypatch):
+    """Owner 2026-12-22: ticking the setting on a finished episode changes nothing until the file is made again."""
+    from fstk.ui.app import MainWindow
+    from fstk.ui.picker import EpisodePicker
+
+    ep = "VOY:S01E01"
+    dlg = EpisodePicker(services, actor="op")
+    qtbot.addWidget(dlg)
+    dlg.create_local(str(_local_folder(tmp_path)))
+    w = MainWindow(services, actor="op")
+    qtbot.addWidget(w)
+    w.select_episode(ep)
+    monkeypatch.setattr(services, "intake_done", lambda e: True)
+    assert services.convert_470m_needs(ep) == "make"
+    ws = services.workspace(ep)
+    reports = services.profile.root("reports", ws.episode)
+    reports.mkdir(parents=True, exist_ok=True)
+    (reports / "encode-final.json").write_text(json.dumps({"status": "PASS"}))      # encoded before the option
+    with ws.store.transaction(by="t", reason="encoded") as m:
+        m.set_artifact("padfixed_video", root="out", name="v.mkv")
+    ran = []
+    monkeypatch.setattr(w, "run_delivery", lambda: ran.append(1))
+    w.convert_action.trigger()
+    text = w.banner.text()
+    assert "has not changed yet" in text and "Click “Make the finished file”" in text and "Encode video" in text
+    w.banner.buttons.itemAt(0).widget().click()
+    assert ran == [1]
+    w.convert_action.trigger()                                                      # back as it was made
+    assert "nothing to redo" in w.banner.text()
+    monkeypatch.setattr(services, "run_blocker", lambda e: "in the queue")
+    w.convert_action.trigger()
+    assert "when the run ends" in w.banner.text()

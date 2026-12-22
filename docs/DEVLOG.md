@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP284 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP285 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP282 (CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP285 (Claude): turning the color conversion on or off says to click “Make the finished file”, with that button in the message.
 - CP284 (Claude): optional BT.470M → BT.709 color conversion for DS9 and Voyager, off by default (ADR 0026).
 - CP261 (OpenCode): DVD-alignment emissions use slices instead of repeated advanced-index copies; S01E12 real-output equality verified.
 - CP260 (OpenCode): review panes are independently resizable; the screenshot's cramped spot viewer can give height to the picture.
@@ -5490,3 +5491,9 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Checked with real FFmpeg:** tags and pixels of a 4:2:2 and a 4:2:0 encode; off → on → off through the engine. **Not checked:** a full episode, the tooltip and checkbox on a real screen, the Mac's FFmpeg (without zscale the encode step refuses and says so).
 - Full suite on Linux: 1443 passed, 3 skipped; ruff passed.
 
+## CP285 — the color setting says what to click for it to take effect (2026-12-22)
+
+- **Owner (S01E20):** "be clearer when the colorspace change is enabled that the user needs to click the \"Make the finished file\" button to rerun the encode/etc."
+- The message now depends on the episode: already encoded the other way (says the file has not changed yet, names the steps that run again, and carries a Make the finished file button), not encoded yet, running or queued, not prepared yet, or nothing to redo. Also shown after changing it for a listed episode in Add an episode. The tooltip says the file does not change until the button is clicked.
+- **`remux-aac-fix.patch` (Minty, S03E16) reviewed, not applied:** correct on FFmpeg 6.1, 7.0 and 9.0; needs one conflict with CP284 resolved. See the project doc FINDING-REMUX-AAC-PATCH.
+- Full suite on Linux: 1444 passed, 3 skipped; ruff passed.

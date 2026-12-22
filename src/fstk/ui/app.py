@@ -2303,8 +2303,35 @@ class MainWindow(QMainWindow):
         except (FstkError, OSError) as exc:
             QMessageBox.warning(self, "Colorspace", str(exc))
             return
-        self.set_banner(f"{episode.split(':')[-1]}: color conversion {'on' if on else 'off'}. It applies when the "
-                        "finished file is made (Make the finished file).", "info")
+        self.say_convert_470m(episode)
+
+    def say_convert_470m(self, episode: str) -> None:
+        """After the color choice changed: what the person has to do for the finished file to have it. Ticking the
+        setting changes no file by itself (owner 2026-12-22)."""
+        name = episode.split(":")[-1]
+        try:
+            on, needs = self.services.convert_470m(episode), self.services.convert_470m_needs(episode)
+        except (FstkError, OSError, ValueError):
+            return
+        now = f"{name}: BT.470M → BT.709 conversion turned {'on' if on else 'off'}"
+        button = [("Make the finished file", self.run_delivery)]
+        if needs == "remake":
+            self.set_banner(f"{now}, but the finished file has not changed yet. Click “Make the finished file” to "
+                            f"apply it: {step_name('encode-final')}, {step_name('remux')} and "
+                            f"{step_name('qc-report')} run again.", "warn", button)
+        elif needs == "make":
+            self.set_banner(f"{now}. Click “Make the finished file” when you are ready: the change is applied at the "
+                            f"{step_name('encode-final')} step.", "info", button)
+        elif needs == "running":
+            self.set_banner(f"{now}. This episode is running or waiting in the queue. If its "
+                            f"{step_name('encode-final')} step has already started, click “Make the finished file” "
+                            "again when the run ends, to encode it with the change.", "warn")
+        elif needs == "prepare":
+            self.set_banner(f"{now}. Nothing to redo: the change is applied when you click “Make the finished file”, "
+                            "after Download and prepare.", "info")
+        else:
+            self.set_banner(f"{now}. The encoded picture was already made this way, so there is nothing to redo.",
+                            "info")
 
     def open_splits(self):
         """Episode › Episodes on this side…: where each episode starts (ADR 0018)."""
@@ -2840,6 +2867,8 @@ class MainWindow(QMainWindow):
                                     "started. Add it again from Choose episode…; if this repeats, send a debug "
                                     "bundle.")
                 return
+            if dlg.convert_choice is not None and not dlg.begin and self.services.convert_470m_offered(self.episode):
+                self.say_convert_470m(self.episode)
             if getattr(dlg, "adopted_report", None) is not None:     # taken over: queue its remaining work
                 self._after_takeover(dlg.chosen.canonical, dlg.adopted_report)
             elif getattr(dlg, "bring_after", False):

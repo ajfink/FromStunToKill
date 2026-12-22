@@ -18,8 +18,8 @@ TOOLTIP = ("Changes the picture's color. Some viewers believe Deep Space Nine an
            "NTSC colors (BT.470M). Ticked, the finished file is converted from those to the HD standard (BT.709): "
            "warmer skin and richer uniforms, sometimes too warm. Nobody has proven which version matches the "
            "broadcast.\n\nNot sure? Leave it off: you can convert it later. Tick Episode › Disc setup › "
-           "BT.470M → BT.709 Colorspace, then Make the finished file again. Only the last steps run again, with no "
-           "new download, as long as the episode's working files are still on this computer.")
+           "BT.470M → BT.709 Colorspace, then click “Make the finished file”: the file does not change until you "
+           "do. Encoding and the steps after it run again, with no new download, as long as the episode's working files are still on this computer.")
 
 
 def offered(episode) -> bool:

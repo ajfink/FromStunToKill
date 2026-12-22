@@ -1002,6 +1002,27 @@ class Services:
             changed = self._set_convert_470m_one(partner, on, actor=actor) or changed
         return changed
 
+    def convert_470m_needs(self, episode: str | EpisodeId) -> str:
+        """What the color choice still needs from the person: "prepare" (the captures are not prepared yet),
+        "running" (work on this episode runs or waits now), "make" (nothing encoded yet), "remake" (the encoded
+        picture was made with the other choice) or "" (the encoded picture already matches)."""
+        from fstk.core.fsio import read_json
+
+        ws = self.workspace(episode)
+        chosen = self.convert_470m(episode)
+        made = None
+        with contextlib.suppress(OSError, ValueError):
+            made = bool(read_json(self.profile.root("reports", ws.episode) / "encode-final.json").get("convert_470m"))
+        if made is not None and ws.store.load().artifact("padfixed_video") is None:
+            made = None                                      # a report of an encode that did not finish
+        if not self.intake_done(episode):
+            return "prepare"
+        if self.run_blocker(episode):
+            return "running"
+        if made is None:
+            return "make"
+        return "" if made == chosen else "remake"
+
     def _set_convert_470m_one(self, episode: str | EpisodeId, on: bool, *, actor: str) -> bool:
         from fstk.core.fsio import atomic_write_json
         from fstk.core.timeutil import utc_now_iso

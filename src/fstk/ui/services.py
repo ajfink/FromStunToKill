@@ -14,6 +14,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, ClassVar
 
 from fstk.config.profile import Profile
@@ -449,8 +450,16 @@ class Services:
     def create_from_catalog(self, entry, *, actor: str, existing: str = "error", downloads_base: str = "") -> EpisodeId:
         from fstk.workspace.episodes import create_from_catalog
 
-        return create_from_catalog(self.profile, entry, actor=actor, catalog_summary=self.catalog().summary(),
-                                   existing=existing, downloads_base=downloads_base or None).load().episode
+        ep = create_from_catalog(self.profile, entry, actor=actor, catalog_summary=self.catalog().summary(),
+                                 existing=existing, downloads_base=downloads_base or None).load().episode
+        self._replaced(ep, existing)
+        return ep
+
+    def _replaced(self, ep: EpisodeId, existing: str) -> None:
+        """A replaced project's jobs are gone, so its queue items are too (Minty 2026-12-21: S01E19's blocked item
+        stayed in the queue beside the new project's intake)."""
+        if existing == "replace":
+            self.queue_store().drop_episode(ep.canonical)
 
     def create_pair(self, first, second, *, actor: str, existing: dict | None = None,
                     downloads_base: str = "") -> tuple[EpisodeId, EpisodeId]:
@@ -487,7 +496,9 @@ class Services:
     def create_from_local(self, folder: str | Path, *, actor: str, existing: str = "error", name=None) -> EpisodeId:
         from fstk.workspace.episodes import create_from_local
 
-        return create_from_local(self.profile, folder, actor=actor, existing=existing, name=name).load().episode
+        ep = create_from_local(self.profile, folder, actor=actor, existing=existing, name=name).load().episode
+        self._replaced(ep, existing)
+        return ep
 
     def write_intake_plan(self, episode: str | EpisodeId, *, include_stack_reference: bool = True) -> Path:
         from fstk.core.fsio import atomic_write_json
@@ -501,11 +512,13 @@ class Services:
         plan = intake_plan(m.episode, download=bool(m.doc["sources"].get("archive_item")),
                            include_stack_reference=include_stack_reference, include_efm=expects_efm(m),
                            rf_decode=is_rf_project(m) and not decoded(m))
+        # before a job is resumed too: S01E19's blocked download was resumed, so the count was never recorded and it
+        # asked for the same 459 GiB again (Minty 2026-12-21, CP282)
+        self.record_copies_choice(episode)
         resume = self.resumable_job(episode, plan)
         if resume is not None:
             return resume
         self.record_lossless_choice(episode)
-        self.record_copies_choice(episode)
         path = ws.state_dir / "plans" / f"{plan['job']}.plan.json"
         atomic_write_json(path, plan)
         return path
@@ -536,6 +549,35 @@ class Services:
         LOG_SETTINGS.info("local copy of the app: %s (source %s)", "on" if on else "off", localcopy.watched_root())
 
     # ---------------------------------------------------------------- copies (ADR 0021)
+    def download_need(self, entry, base: str, count: int) -> dict[str, Any] | None:
+        """What downloading ``count`` captures of a catalog entry into ``base`` ("": the folder it uses now) still has
+        to fetch: ``{"here": [labels], "finished": bool, "bytes": int}``; None when the catalog lists no files."""
+        from fstk.stages.intake import copy_groups
+
+        files = [SimpleNamespace(name=f["name"], size=int(f.get("size") or 0))
+                 for f in (getattr(entry, "selected_files", None) or [])]
+        if not files:
+            return None
+        ep, sources = entry.episode_id, {}
+        ws = self.workspace(ep)
+        if not base and ws.store.exists():
+            sources = ws.store.load().doc.get("sources") or {}
+        folder = self.profile.episode_downloads(ep, {**sources, "downloads_base": base} if base else sources)
+        try:
+            have = {p.name: p.stat().st_size for p in folder.iterdir() if p.is_file()} if folder.is_dir() else {}
+        except OSError:
+            have = {}
+        groups = copy_groups(files)
+        here = sorted(lab for lab, fs in groups.items()
+                      if any(f.name.casefold().endswith(".tbc") and have.get(f.name) for f in fs))
+        others = sorted((lab for lab in groups if lab not in here), key=lambda lab: -sum(f.size for f in groups[lab]))
+        want = {*here, *others[: max(0, count - len(here))]}
+        kept = {f.name for lab in want for f in groups[lab]}
+        grouped = {f.name for fs in groups.values() for f in fs}
+        need = [f for f in files if f.name in kept or f.name not in grouped or f.name.casefold().endswith(".tbc.json")]
+        return {"here": here, "finished": "download-manifest.csv" in have,
+                "bytes": sum(max(0, f.size - have.get(f.name, 0)) for f in need)}
+
     def download_parent(self, episode: str | EpisodeId) -> str:
         """The folder an episode in the list keeps its capture folder in ("" when it has none)."""
         try:
@@ -2449,6 +2491,9 @@ class Services:
         Uses the running engine when one is passed (it launches an unblocked step at once); otherwise edits the
         saved job state under the job lock."""
         self.localize_adopted(episode)
+        if self._copies_on_disk(self.workspace(episode).store.load()):
+            with contextlib.suppress(FstkError):
+                self.record_copies_choice(episode)          # captures that came into the folder since
         if engine is not None:
             return engine.recheck_space()
         plan = self.job_plan(episode, job)

@@ -168,8 +168,9 @@ class EpisodePicker(QDialog):
         self.copies_default = copies_mod.profile_default(services.app_prefs()) if hasattr(services, "app_prefs") \
             else copies_mod.DEFAULT_COPIES
         self.copies.setCurrentIndex(self.copies.findData(self.copies_default))
+        self._has_count = False                               # the selected episode has a number of its own
         self.copies_touched = False                           # True once the person picks a number here
-        self.copies.activated.connect(lambda *_: setattr(self, "copies_touched", True))
+        self.copies.activated.connect(self._copies_picked)
         dlrow.addWidget(self.copies)
         self.no_dvd = QCheckBox("No DVD (LaserDisc only)")
         self.no_dvd.setObjectName("no_dvd")
@@ -392,7 +393,8 @@ class EpisodePicker(QDialog):
         sound = ("" if e.raw_efm_count is None else
                  f" · {e.raw_efm_count} with digital sound")
         lines += [f"Captures: {n_caps or '—'}" + (f" ({', '.join(e.capture_labels)})" if n_caps else "") + sound,
-                  f"Download: {(e.selected_bytes or 0) / 1024 ** 3:.1f} GiB{self.download_time(e)}",
+                  f"Download: {(e.selected_bytes or 0) / 1024 ** 3:.1f} GiB"
+                  + (f" for all {n_caps} captures" if n_caps > 1 else "") + self.download_time(e),
                   f"Captures to use: {copies_line}"]
         if dvd:
             lines.append(dvd)
@@ -523,13 +525,13 @@ class EpisodePicker(QDialog):
         downloaded starts at its count, and only higher numbers can be picked. Returns the detail line."""
         n_item = len(e.capture_labels) or None
         status = None
-        self._captures_here = 0
+        self._has_count = False
         if st.state == "workspace":
             try:
                 status = self.services.copies_status(e.episode_id)
             except (FstkError, OSError, ValueError, AttributeError):
                 status = None
-        self._captures_here = len(status["on_disk"]) if status else 0
+        self._has_count = bool(status and (status["count"] is not None or status["in_use"]))
         floor = status["minimum"] if status and status["started"] else 1
         current = (status["current"] if status and status["current"] else
                    (status["count"] if status and status["count"] else self.copies_default))
@@ -562,6 +564,33 @@ class EpisodePicker(QDialog):
         self.dl_default.setEnabled(bool(folder))
         self.update_download_label()
 
+    def _copies_picked(self, *_) -> None:
+        self.copies_touched = True
+        self.update_download_label()
+
+    def _need_text(self, e) -> str:
+        """", 6 captures are already there; nothing to download": what this download still fetches, for the folder and
+        the number of captures shown. The box follows captures found in the folder (Minty 2026-12-21: it said the
+        episode needed 918.6 GiB with 6 captures chosen and all 6 in the folder)."""
+        whole = f", this episode needs {(e.selected_bytes or 0) / 1024 ** 3:.1f} GiB"
+        try:
+            n = int(self.copies.currentData())
+            got = self.services.download_need(e, self.dl_base, n)
+            if got is None:
+                return whole
+            here = len(got["here"])
+            if here and self.copies.findData(here) >= 0 and (here > n or (
+                    got["finished"] and here != n and not self.copies_touched and not self._has_count)):
+                self.copies.setCurrentIndex(self.copies.findData(here))
+                n, got = here, self.services.download_need(e, self.dl_base, here)
+        except (FstkError, OSError, ValueError, TypeError, AttributeError):
+            return whole
+        gib = got["bytes"] / 1024 ** 3
+        if not here:
+            return f", {n} {'capture needs' if n == 1 else 'captures need'} {gib:.1f} GiB"
+        there = f", {here} {'capture is' if here == 1 else 'captures are'} already there"
+        return there + (f"; {gib:.1f} GiB to download" if gib >= 0.05 else "; nothing to download")
+
     def update_download_label(self) -> None:
         import shutil
 
@@ -591,10 +620,7 @@ class EpisodePicker(QDialog):
                 need = (f", the {len(many)} selected episodes need "
                         f"{sum((e.selected_bytes or 0) for e, _ in many) / 1024 ** 3:.1f} GiB")
             else:
-                need = f", this episode needs {(data[0].selected_bytes or 0) / 1024 ** 3:.1f} GiB" if data else ""
-                if own and getattr(self, "_captures_here", 0):
-                    n = self._captures_here
-                    need = f", {n} {'capture is' if n == 1 else 'captures are'} already there"
+                need = self._need_text(data[0]) if data else ""
         kind = ("this episode only" if self.dl_base else "this episode's folder"
                 if own and own != self.dl_default_path else "the app's folder")
         self.dl_label.setText(f"Download to: {where} ({kind}; {free}{need})")

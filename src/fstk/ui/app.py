@@ -2842,8 +2842,12 @@ class MainWindow(QMainWindow):
         for ep in episodes:
             try:
                 st = self.services.copies_status(ep)
-                if st["started"] and not (touched and n > (st["current"] or 0)):
-                    continue
+                if st["started"]:
+                    # captures found in the folder and no number yet: any number the person picks that keeps them
+                    # (unpicked, the intake records the captures there); else only a raised one
+                    free = st["count"] is None and not st["in_use"]
+                    if not touched or n < st["minimum"] or not (free or n > (st["current"] or 0)):
+                        continue
                 if self.services.set_copies(ep, n, actor=self.actor):
                     self.append_log(f"{ep}: {n} {'capture' if n == 1 else 'captures'} to download and stack"
                                     + (" (raised: the next best are added, then the stack is made again)"

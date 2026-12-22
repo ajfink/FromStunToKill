@@ -122,7 +122,8 @@ def test_picker_downloads_one_episode_to_its_own_folder(services, qtbot, tmp_pat
     dlg.tree.setCurrentItem(_find(dlg.tree, "S01E20"))
     dlg.set_download_base(str(big))
     text = dlg.dl_label.text()
-    assert str(big) in text and "this episode only" in text and "918.5 GiB" in text and "free" in text
+    assert str(big) in text and "this episode only" in text and "free" in text
+    assert "5 captures need 383.1 GiB" in text                       # what the number chosen needs, not all twelve
     dlg.accept_selection()
     sources = services.profile  # the app's folder is untouched
     assert str(big) not in str(sources.sources.get("downloads_root"))

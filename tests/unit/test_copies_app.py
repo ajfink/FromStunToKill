@@ -70,6 +70,85 @@ def test_captures_another_machine_finished_are_all_the_episode_asks_for(svc):
     assert svc.set_copies(ep, 4)                              # more can still be asked for
 
 
+def test_a_blocked_download_that_is_resumed_takes_the_captures_in_its_folder(svc):
+    """Minty 2026-12-21 (CP282): Download and prepare resumed the blocked job, the count was only recorded for a new one,
+    and S01E19 asked for the same 459 GiB again."""
+    from fstk.core.fsio import atomic_write_json
+
+    ep = _new_episode(svc)
+    first = svc.write_intake_plan(ep)
+    plan = json.loads(first.read_text())
+    ws = svc.workspace(ep)
+    atomic_write_json(ws.job_dir(plan["job"]) / "plan.json", plan)
+    atomic_write_json(ws.job_dir(plan["job"]) / "state.json", {
+        "schema": "fstk-workflow-state-v1", "job": plan["job"], "episode": ep, "plan_digest": "x",
+        "steps": {st["id"]: {"status": "blocked", "stage": st["stage"], "issues": ["SPACE FAIL"]}
+                  for st in plan["steps"]}})
+    doc = json.loads((ws.store.path).read_text())
+    doc["values"].pop("mode.copies")                          # as CP279 left it
+    atomic_write_json(ws.store.path, doc)
+    folder = _folder(svc, ep)
+    _captures(folder, "L1", "P1", "P2")
+    (folder / "download-manifest.csv").write_text("Name,Bytes,MD5,ArchiveId,Status\n")
+    assert svc.write_intake_plan(ep).parent.name == plan["job"]                      # resumed
+    assert svc.copies_status(ep)["count"] == 3
+
+
+def _full_captures(svc, entry, folder, *labels):
+    """Every sidecar and the named captures of ``entry``, at their real sizes (sparse files)."""
+    from fstk.stages.intake import copy_label
+
+    folder.mkdir(parents=True, exist_ok=True)
+    for f in entry.selected_files:
+        if f["name"].endswith(".tbc.json") or copy_label(f["name"]) in labels:
+            with open(folder / f["name"], "wb") as fh:
+                fh.truncate(int(f["size"]))
+
+
+def test_what_a_download_still_needs_counts_what_is_there(svc, tmp_path):
+    entry = svc.catalog().find("DS9", 1, 19)
+    drive = tmp_path / "DriveD"
+    folder = svc.profile.downloads_dir(entry.episode_id, drive)
+    none = svc.download_need(entry, str(drive), 6)
+    assert none["here"] == [] and 0 < none["bytes"] < entry.selected_bytes
+    six = ("P1", "P2", "P3", "P4", "P5", "P7")
+    _full_captures(svc, entry, folder, *six)
+    got = svc.download_need(entry, str(drive), 6)
+    assert got["here"] == list(six) and got["bytes"] == 0
+    assert svc.download_need(entry, str(drive), 7)["bytes"] > 50 * 2**30
+
+
+@pytest.mark.gui
+def test_the_picker_sees_captures_already_in_the_folder_and_starts_with_them(svc, qtbot, tmp_path):
+    """Owner 2026-12-21: "this should see the downloaded captures and start if the capture count lines up"."""
+    from types import SimpleNamespace
+
+    from fstk.ui.app import MainWindow
+    from fstk.ui.picker import EpisodePicker
+
+    entry = svc.catalog().find("DS9", 1, 19)
+    drive = tmp_path / "DriveD"
+    folder = svc.profile.downloads_dir(entry.episode_id, drive)
+    _full_captures(svc, entry, folder, "P1", "P2", "P3", "P4", "P5", "P7")
+    (folder / "download-manifest.csv").write_text("Name,Bytes,MD5,ArchiveId,Status\n")
+    dlg = EpisodePicker(svc, actor="op")
+    qtbot.addWidget(dlg)
+    state = SimpleNamespace(state="new")
+    dlg.selected = lambda: (entry, state)
+    dlg.startable_selection = lambda: [(entry, state)]
+    dlg.show_copies(entry, state)
+    assert dlg.copies.currentData() == 5                       # the app's default
+    dlg.set_download_base(str(drive))
+    assert dlg.copies.currentData() == 6
+    assert "6 captures are already there; nothing to download" in dlg.dl_label.text()
+    dlg.begin_download()
+    w = MainWindow(svc, actor="op")
+    qtbot.addWidget(w)
+    w.apply_copies([str(dlg.chosen)], int(dlg.copies.currentData()), touched=False)
+    svc.write_intake_plan(dlg.chosen)
+    assert svc.copies_status(dlg.chosen)["count"] == 6
+
+
 def test_an_unfinished_download_found_in_the_folder_goes_on_to_the_default(svc):
     ep = _new_episode(svc)
     svc.save_app_prefs({"copies_default": 4})
@@ -134,6 +213,7 @@ def test_the_picker_shows_and_changes_the_folder_of_an_episode_in_the_list(svc, 
     dlg.show_copies(row, state)
     dlg.update_download_label()
     assert "2 captures are already there" in dlg.dl_label.text()
+    assert "GiB to download" in dlg.dl_label.text()          # the default, 5: three more
     for p in _folder(svc, ep).iterdir():
         p.unlink()
     dlg.set_download_base(str(e))
@@ -554,3 +634,14 @@ def test_settings_speak_plainly_and_group_processing_choices(svc, qtbot):
     dlg.developer.setChecked(True)
     assert dlg.video.form.isRowVisible(dlg.video.tune) and dlg.video.form.isRowVisible(dlg.video.extra)
     assert "General" in PAGES
+
+
+def test_replacing_a_project_clears_its_queue_items(svc):
+    from fstk.workflow.queue import FAILED
+
+    ep = _new_episode(svc)
+    item, _ = svc.enqueue_plan(svc.write_intake_plan(ep))
+    item.status = FAILED
+    svc.queue_store().save()
+    svc.create_from_catalog(svc.catalog().find("DS9", 2, 18), actor="op", existing="replace")
+    assert not [i for i in svc.queue_store().items if i.episode == ep]

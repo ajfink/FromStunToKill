@@ -706,3 +706,32 @@ def test_an_item_that_stops_after_the_closing_window_gave_up_waiting_resumes_nex
     assert wait_for(lambda: not any(t.is_alive() for t, _ in runner.active.values()))
     store.sync()
     assert store.get(it.id).status == QUEUED and "resumes" in store.get(it.id).detail
+
+
+def test_a_blocked_item_gives_way_to_newer_work_of_its_kind(tmp_path):
+    """Minty 2026-12-21: S01E19's intake blocked for space; the captures were then added from their folder and the new
+    intake ran, but the queue went on showing the blocked one."""
+    from fstk.workflow.queue import BLOCKED, FAILED, QueueStore
+
+    store = QueueStore(tmp_path / "queue.json")
+    old, _ = store.add_plan("DS9:S01E19", tmp_path / "a.json", "intake-ds9-s01e19-20261222t051222")
+    other, _ = store.add_plan("DS9:S01E20", tmp_path / "b.json", "intake-ds9-s01e20-20261222t051222")
+    old.status = other.status = BLOCKED
+    old.added_utc = "2026-12-22T05:55:00+00:00"
+    store.save()
+    before = (tmp_path / "queue.json").read_text()
+    new, made = store.add_plan("DS9:S01E19", tmp_path / "c.json", "intake-ds9-s01e19-20261222t060745")
+    assert made and [i.id for i in store.items] == [other.id, new.id]
+    # a queue saved with both (before CP283) is put right when it is read
+    import json
+
+    doc = json.loads(before)
+    doc["items"].append({**new.to_dict(), "added_utc": "2026-12-22T06:07:00+00:00"})
+    (tmp_path / "queue2.json").write_text(json.dumps(doc))
+    again = QueueStore(tmp_path / "queue2.json")
+    assert [i.id for i in again.items] == [other.id, new.id]
+    again.save()
+    assert len(json.loads((tmp_path / "queue2.json").read_text())["items"]) == 2
+    new.status = FAILED                                              # a failed one stays: it can be restarted
+    store.add_plan("DS9:S01E19", tmp_path / "d.json", "intake-ds9-s01e19-20261222t070000")
+    assert new in store.items

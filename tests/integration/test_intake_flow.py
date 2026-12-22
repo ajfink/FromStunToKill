@@ -211,9 +211,9 @@ def test_a_new_project_on_a_finished_download_fetches_nothing_more(profile, tmp_
         assert _run_intake(profile, server, "intake-first")["steps"]["download"]["status"] == "passed"
         remove_episode(profile, EP, {"project"}, actor="op")                    # the other machine's project is gone
         store = create_from_catalog(profile, index.find("DS9", 2, 18), actor="op", catalog_summary=index.summary())
-        assert Services(profile).record_copies_choice(EP) == 2
         n = len(server.requests)
-        state = _run_intake(profile, server, "intake-second")
+        state = _run_intake(profile, server, "intake-second")                   # no count recorded, on any route
+        assert Services(profile).copies_status(EP)["count"] is None
         assert state["steps"]["download"]["status"] == "passed", state
         assert not [p for p, _ in server.requests[n:] if p.startswith("/download/")]       # not one byte fetched
         assert store.load().capture_labels == ["L1", "P1"]

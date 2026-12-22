@@ -167,6 +167,12 @@ class ArchiveDownload(Stage):
 
         count = episode_count(m)
         groups = copy_groups(sel.files)
+        if count is None and not m.doc["sources"].get("captures"):
+            # no number was recorded, on whatever route this was started: a finished download, or the person's own
+            # folder, is used as it is and never grown to every copy of the item (Minty 2026-12-21, S01E19)
+            here = _on_disk(dest, groups)
+            if here and (m.doc["sources"].get("downloads_override") or (dest / "download-manifest.csv").is_file()):
+                count = len(here)
         limited = count is not None and count < len(groups)
         files, chosen, note = list(sel.files), None, ""
         if limited:

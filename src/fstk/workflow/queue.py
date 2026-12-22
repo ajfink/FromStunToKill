@@ -168,6 +168,10 @@ class QueueStore:
         self.running = bool(data.get("running"))
         self.sleep_when_done = bool(data.get("sleep_when_done"))
         self._synced = {it.id: it.to_dict() for it in self.items}
+        # a blocked item with newer work of its kind beside it (saved before CP283) is out of date
+        self.items = [i for i in self.items if not (i.status == BLOCKED and i.kind != "run" and any(
+            j.episode == i.episode and j.kind == i.kind and (j.added_utc or "") > (i.added_utc or "")
+            for j in self.items))]
         self._flags = (self.running, self.sleep_when_done)
         if self.other_runner() is None:
             for it in self.items:
@@ -288,11 +292,13 @@ class QueueStore:
             # A new job of this work takes the place of the ones waiting for the person's review (it carries their
             # finished steps on): Legion 2026-12-15, S04E03's program start chosen in Reviews started a new
             # delivery, and the old one stayed "needs review" at that step, so the Progress tab showed it while
-            # Reviews showed the new one's A/V check. Their jobs stay on disk. Failed or stopped ones stay, so
+            # Reviews showed the new one's A/V check. One that was blocked goes too: it could not start, and this is
+            # the same work started another way (Minty 2026-12-21: S01E19 stayed "Blocked" for space beside its
+            # running intake). Their jobs stay on disk. Failed or stopped ones stay, so
             # "Restart from here" on them still carries the same item on.
             if kind != "run":
                 self.items = [i for i in self.items if not (i.episode == episode and i.kind == kind
-                                                            and i.status == REVIEW)]
+                                                            and i.status in (REVIEW, BLOCKED))]
             self.items.append(it)
             self.save()
             return it, True

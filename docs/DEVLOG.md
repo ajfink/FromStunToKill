@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP282 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP279 (CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
+**HEAD:** CP283 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP282 (CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
 **Updated:** 2026-12-21 by Claude (CP265: borderline LaserDisc sound timing is now a review, not a dead end; earlier: 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).)
@@ -5468,3 +5468,14 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Fix 1:** `VapourSynth.iter_planes` starts vspipe again, up to 3 starts in all, when it ends before its first byte with no message. Nothing has been handed on by then, so no frame can be doubled or lost. One that gives a reason is not started again. `iter-planes.log` now also has the time and the free memory.
 - **Fix 2:** the failed run had joined its segments into the finished intermediate, so the next run found no segments, called it unproven and let the encode run the slow chain. The finished file is now recorded with the scan's progress and reused when the chain is the same and the file unchanged; its frames are counted again first.
 - Full suite on Linux: 1433 passed, 3 skipped; ruff passed.
+
+
+## CP283 — captures in the folder are used on every way of starting, and the Add an episode window sees them (2026-12-21)
+
+- **Owner (Minty, CP282, S01E19):** still "planned=459.1 GiB" with 6 of 12 captures in the folder and 6 chosen.
+- **Cause: CP281 was incomplete.** It recorded the count only when a *new* intake was written. S01E19's blocked job was resumed (`resumable_job`), and `write_intake_plan` returned it before that line. CP281's test made a new job, so it passed.
+- **Fix:** the count is recorded before a job is resumed and when space is re-checked (the Refresh icon). As a backstop the download step itself, with no count recorded, uses a finished download or the person's own folder as it is.
+- **The Add an episode window** now looks in the chosen folder: "6 captures are already there; nothing to download" (it said "this episode needs 918.6 GiB", the whole item), or how much the chosen number still needs. The box moves up to the captures found there. A number picked by hand is kept as long as it covers them.
+- **Queue (owner, same evening):** S01E19's blocked intake stayed in the queue beside the new intake made with "Add captures from a folder". A new job of the same work now takes a blocked item's place (as it did one waiting for review), replacing a project clears its queue items, and a queue saved with such a leftover is put right when the app starts. It held nothing up.
+- Tests: a blocked job from CP279 is resumed and takes the captures there; the download step with no count at all fetches nothing; the window with 6 of S01E19's 12 captures. **Owed:** S01E19 on Minty.
+- Full suite on Linux: 1438 passed, 3 skipped; ruff passed.

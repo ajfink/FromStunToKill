@@ -31,6 +31,16 @@ def test_the_headline_names_the_step_that_failed_not_one_merely_out_of_date():
     assert "retime failed" in describe_job_state(STATE)
 
 
+def test_a_run_that_starts_by_redoing_a_step_says_where_it_restarts():
+    """Owner 2026-12-22 (S01E20): "Stopped at Encode video: it is out of date" while the run was starting there."""
+    t = ProgressTracker(PLAN)
+    t.load_state({"steps": {"ld-audio": {"status": "passed"}, "retime": {"status": "passed"},
+                            "encode": {"status": "passed"}}})
+    t.on_event({"kind": "verifying", "detail": "checking the files of finished steps before carrying on"})
+    t.on_event({"kind": "step-stale", "step": "encode", "reason": "the color conversion was turned on"})
+    assert t.snapshot().headline() == "Restarting at encode: the color conversion was turned on"
+
+
 def test_a_choice_review_is_not_reported_as_a_downstream_block():
     """A Programme Start choice is a waiting review; dependent video/audio steps are not the real blocker."""
     plan = {"job": "choice", "episode": "DS9:S04E04", "steps": [

@@ -4,6 +4,7 @@ import json
 import shutil
 import subprocess
 
+import numpy as np
 import pytest
 
 from fstk.config.profile import SCHEMA, Profile
@@ -85,6 +86,40 @@ def test_overlong_track_is_caught_by_packet_identity(env):
     st = run(env, "m2")["steps"]["mux"]
     assert st["status"] == "failed" and any("LD audio packet hash changed" in i for i in st["issues"])
     assert not (prof.root("out", EP) / "Deep Space 9 - S01E20 - In the Hands of the Prophets - LD.mkv").exists()
+
+
+def _pcm(path, stream):
+    """One stream as it plays (its timestamps respected), mono 44.1 kHz."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-map", f"0:a:{stream}", "-af",
+                          "aresample=async=1:first_pts=0", "-ac", "1", "-ar", "44100", "-f", "f32le", "-"],
+                         check=True, capture_output=True).stdout
+    return np.frombuffer(raw, "<f4")
+
+
+@pytest.mark.parametrize("past_packet", [1, 30, 572])
+def test_lossy_tracks_of_a_full_length_programme_are_whole_and_in_time(env, past_packet):
+    """minty 2026-12-22 (DS9 S03E16): sound as long as the picture lost its last AAC packet to -t, and the AAC track
+    played 23 ms late. ``past_packet``: samples between the last AAC packet boundary and the end."""
+    prof, ws, _ = env
+    samples = 86 * 1024 + past_packet
+    ff("-y", "-f", "lavfi", "-i", f"anoisesrc=r=44100:a=0.2:seed=3:c=pink,atrim=end_sample={samples}", "-ac", "2",
+       "-c:a", "flac", str(prof.root("audio", EP) / "S01E20-LD20-synced.flac"))
+    with ws.store.transaction(by="op", reason="settings") as m:
+        m.set("video.duration_s", samples / 44100, by="t")
+        m.set("deliverable.mux_tracks", ["ld"], by="op")
+        m.set("settings.output", {"audio": {"compat": True}}, by="op")
+    video = prof.root("out", EP) / "S01E20-23.976-padfixed-video.mkv"
+    ff("-y", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=24000/1001", "-frames:v", "47", "-c:v", "libx264",
+       str(video))
+    st = run(env, "m-full")["steps"]["mux"]
+    assert st["status"] == "passed", st.get("issues")
+    out = prof.root("out", EP) / "Deep Space 9 - S01E20 - In the Hands of the Prophets - LD.mkv"
+    ld, aac = _pcm(out, 0), _pcm(out, 1)
+    n = min(len(ld), len(aac))
+    corr = np.fft.irfft(np.fft.rfft(aac[:n], 2 * n) * np.conj(np.fft.rfft(ld[:n], 2 * n)))
+    lag = int(corr.argmax())
+    lag = lag if lag < n else lag - 2 * n
+    assert abs(lag) / 44100 < 0.002, f"the AAC track plays {lag / 44.1:.1f} ms off the LD track"
 
 
 def test_remux_follows_the_episode_audio_settings(env):

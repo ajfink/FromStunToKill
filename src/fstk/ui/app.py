@@ -1189,6 +1189,12 @@ class MainWindow(QMainWindow):
     def show_episode(self, episode: str) -> None:
         if not episode:
             return
+        about, text = getattr(self, "_convert_note", ("", ""))
+        if about and about != episode:
+            # its button works on the episode shown: never leave it up over another one (owner 2026-12-22)
+            self._convert_note = ("", "")
+            if self.banner.text() == text:
+                self.banner.setVisible(False)
         film = _is_film(episode)
         # a film shows its title, not a code (UI plan #24); the code is in the tooltip
         title = (self.services.title(episode) or episode) if film else f"{episode} — {self.services.title(episode)}"
@@ -2314,24 +2320,26 @@ class MainWindow(QMainWindow):
         except (FstkError, OSError, ValueError):
             return
         now = f"{name}: BT.470M → BT.709 conversion turned {'on' if on else 'off'}"
+        encode = step_name("encode-final")
         button = [("Make the finished file", self.run_delivery)]
         if needs == "remake":
             self.set_banner(f"{now}, but the finished file has not changed yet. Click “Make the finished file” to "
-                            f"apply it: {step_name('encode-final')}, {step_name('remux')} and "
-                            f"{step_name('qc-report')} run again.", "warn", button)
+                            f"apply it. The work restarts at the “{encode}” step; “{step_name('remux')}” and "
+                            f"“{step_name('qc-report')}” follow. Earlier steps are kept.", "warn", button)
         elif needs == "make":
-            self.set_banner(f"{now}. Click “Make the finished file” when you are ready: the change is applied at the "
-                            f"{step_name('encode-final')} step.", "info", button)
+            self.set_banner(f"{now}. It is applied at the “{encode}” step, which has not run yet. Click “Make the "
+                            "finished file” when you are ready.", "info", button)
         elif needs == "running":
-            self.set_banner(f"{now}. This episode is running or waiting in the queue. If its "
-                            f"{step_name('encode-final')} step has already started, click “Make the finished file” "
-                            "again when the run ends, to encode it with the change.", "warn")
+            self.set_banner(f"{now}. It is applied at the “{encode}” step. This episode is running or waiting in the "
+                            "queue: if that step has already started, click “Make the finished file” again when the "
+                            f"run ends, and the work restarts at “{encode}”.", "warn")
         elif needs == "prepare":
-            self.set_banner(f"{now}. Nothing to redo: the change is applied when you click “Make the finished file”, "
-                            "after Download and prepare.", "info")
+            self.set_banner(f"{now}. Nothing to redo: it is applied at the “{encode}” step, after you click “Make "
+                            "the finished file”.", "info")
         else:
             self.set_banner(f"{now}. The encoded picture was already made this way, so there is nothing to redo.",
                             "info")
+        self._convert_note = (episode, self.banner.text())
 
     def open_splits(self):
         """Episode › Episodes on this side…: where each episode starts (ADR 0018)."""

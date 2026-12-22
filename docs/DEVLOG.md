@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP285 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP286 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP282 (CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP286 (owner's `remux-aac-fix.patch`, applied by Claude): AAC and AC-3 tracks are whole and in time with FFmpeg before 8.1. The color message names the step the work restarts at (Encode video).
 - CP285 (Claude): turning the color conversion on or off says to click “Make the finished file”, with that button in the message.
 - CP284 (Claude): optional BT.470M → BT.709 color conversion for DS9 and Voyager, off by default (ADR 0026).
 - CP261 (OpenCode): DVD-alignment emissions use slices instead of repeated advanced-index copies; S01E12 real-output equality verified.
@@ -5497,3 +5498,10 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - The message now depends on the episode: already encoded the other way (says the file has not changed yet, names the steps that run again, and carries a Make the finished file button), not encoded yet, running or queued, not prepared yet, or nothing to redo. Also shown after changing it for a listed episode in Add an episode. The tooltip says the file does not change until the button is clicked.
 - **`remux-aac-fix.patch` (Minty, S03E16) reviewed, not applied:** correct on FFmpeg 6.1, 7.0 and 9.0; needs one conflict with CP284 resolved. See the project doc FINDING-REMUX-AAC-PATCH.
 - Full suite on Linux: 1444 passed, 3 skipped; ruff passed.
+
+## CP286 — AAC/AC-3 timing fix applied; the color message names the restart step (2026-12-22)
+
+- **`remux-aac-fix.patch` (Minty, S03E16):** `-copyts` and 2 ms more on `-t` in the final mux. Conflict with CP284 resolved by keeping `converted`. Measurements: project doc FINDING-REMUX-AAC-PATCH.
+- **Owner:** "Specify which step the workflow re-starts at to inherit the colorspace rework." The message and tooltip now say the work restarts at “Encode video”, with Build the file and Check the file after it and earlier steps kept.
+- **From the same screenshot (S01E20):** a run that starts by redoing an out-of-date step now reads "Restarting at …" instead of "Stopped at …: it is out of date"; the color message leaves when another episode is selected (its button works on the episode shown).
+- Full suite on Linux: 1448 passed, 3 skipped; ruff passed.

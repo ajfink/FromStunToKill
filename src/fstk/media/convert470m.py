@@ -19,7 +19,7 @@ TOOLTIP = ("Changes the picture's color. Some viewers believe Deep Space Nine an
            "warmer skin and richer uniforms, sometimes too warm. Nobody has proven which version matches the "
            "broadcast.\n\nNot sure? Leave it off: you can convert it later. Tick Episode › Disc setup › "
            "BT.470M → BT.709 Colorspace, then click “Make the finished file”: the file does not change until you "
-           "do. Encoding and the steps after it run again, with no new download, as long as the episode's working files are still on this computer.")
+           "do. The work restarts at the “Encode video” step, with no new download, as long as the episode's working files are still on this computer.")
 
 
 def offered(episode) -> bool:

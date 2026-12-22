@@ -22,6 +22,15 @@ from typing import Any
 from fstk.core.errors import ArtifactError
 from fstk.media import convert470m
 
+#: Added to the programme length for the mux's ``-t``. Matroska rounds times to 1 ms, so a lossy track's last packet that
+#: starts just before the end could round up to the end and be dropped. Within QC's duration tolerance.
+CUT_SLACK_S = 0.002
+
+#: Keep each input's own times. A lossy track starts before zero (encoder priming: AAC 1024 samples, AC-3 256).
+#: Without this, FFmpeg before 8.1 moves such an input to start at zero: the track plays 23 ms (AAC) or 5 ms (AC-3) late
+#: and ``-t`` cuts its last packet, so the packet identity check fails (minty, DS9 S03E16, FFmpeg 8.0.1).
+KEEP_TIMES = ("-copyts",)
+
 
 def video_title(capture: str, rates=None) -> str:
     """The video stream's title (ADR 0016: the picture's treatment and rate; NTSC film unchanged)."""
@@ -72,11 +81,11 @@ def remux_args(*, video: Path, ld_audio: Path, fiveone: Path | None, srt: Path |
         maps += ["-map", f"{index}:s:0"]
         meta += ["-metadata:s:s:0", "title=English SDH (retimed)", "-metadata:s:s:0", "language=eng",
                  "-disposition:s:0", "0"]
-    args = ["-y", "-loglevel", "warning", *inputs, *maps,
+    args = ["-y", "-loglevel", "warning", *KEEP_TIMES, *inputs, *maps,
             "-c", "copy", "-map_metadata", "1",
             "-metadata:s:v:0", video_title(capture, rates),
             "-disposition:v:0", "default", *meta, *_colour(rates),
-            "-color_range", "tv", "-max_interleave_delta", "0", "-t", str(duration_s), str(out)]
+            "-color_range", "tv", "-max_interleave_delta", "0", "-t", str(duration_s + CUT_SLACK_S), str(out)]
     return args, pairs
 
 
@@ -113,11 +122,11 @@ def remux_tracks_args(*, video: Path, audio: list[tuple[Path, object]], srt: Pat
     if chapters is not None:
         chap = ["-map_chapters", str(len(inputs) // 2)]
         inputs += ["-i", str(chapters)]
-    args = ["-y", "-loglevel", "warning", *inputs, *maps, *chap,
+    args = ["-y", "-loglevel", "warning", *KEEP_TIMES, *inputs, *maps, *chap,
             "-c", "copy", "-map_metadata", "1",
             "-metadata:s:v:0", video_title(capture, rates),
             "-disposition:v:0", "default", *meta, *_colour(rates, converted),
-            "-color_range", "tv", "-max_interleave_delta", "0", "-t", str(duration_s), str(out)]
+            "-color_range", "tv", "-max_interleave_delta", "0", "-t", str(duration_s + CUT_SLACK_S), str(out)]
     return args, pairs
 
 

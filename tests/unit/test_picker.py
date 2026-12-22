@@ -285,7 +285,7 @@ def test_the_episode_menu_turns_the_conversion_on_later(services, qtbot, tmp_pat
     assert w.convert_action.isVisible() and not w.convert_action.isChecked()
     w.convert_action.trigger()
     assert services.convert_470m("VOY:S01E01")
-    assert "after Download and prepare" in w.banner.text()
+    assert "applied at the “Encode video” step" in w.banner.text()
 
 
 def test_the_color_message_says_what_to_click(services, qtbot, tmp_path, monkeypatch):
@@ -312,7 +312,7 @@ def test_the_color_message_says_what_to_click(services, qtbot, tmp_path, monkeyp
     monkeypatch.setattr(w, "run_delivery", lambda: ran.append(1))
     w.convert_action.trigger()
     text = w.banner.text()
-    assert "has not changed yet" in text and "Click “Make the finished file”" in text and "Encode video" in text
+    assert "has not changed yet" in text and "Click “Make the finished file”" in text and "restarts at the “Encode video” step" in text
     w.banner.buttons.itemAt(0).widget().click()
     assert ran == [1]
     w.convert_action.trigger()                                                      # back as it was made
@@ -320,3 +320,11 @@ def test_the_color_message_says_what_to_click(services, qtbot, tmp_path, monkeyp
     monkeypatch.setattr(services, "run_blocker", lambda e: "in the queue")
     w.convert_action.trigger()
     assert "when the run ends" in w.banner.text()
+    other = EpisodePicker(services, actor="op")
+    qtbot.addWidget(other)
+    other.search.setText("DS9 S01E20")
+    other.tree.setCurrentItem(_find(other.tree, "S01E20"))
+    other.accept_selection()
+    w.select_episode("DS9:S01E20")
+    assert w.episode == "DS9:S01E20"                     # the message (and its button) was about the other episode
+    assert w.banner.isHidden() or "BT.470M" not in w.banner.text()

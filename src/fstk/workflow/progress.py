@@ -331,6 +331,7 @@ class Snapshot:
     elapsed: float
     state: str                                   # idle | running | waiting | failed | finished
     paused: bool = False
+    checking: bool = False                       # a run is starting: it is checking its finished steps
 
     def headline(self, name: Callable[[StepProgress], str] | None = None) -> str:
         name = name or (lambda s: s.id)
@@ -340,6 +341,8 @@ class Snapshot:
             return f"All {self.total} steps done"
         if self.state == "failed" and self.failed:
             worst = self.failed[0]                       # already most serious first
+            if self.checking and worst.status == "stale":      # the run is about to do it again, nothing stopped
+                return f"Restarting at {name(worst)}" + (f": {worst.detail}" if worst.detail else "")
             why = {"interrupted": "the run was interrupted; run again to continue",
                    "failed": "it failed", "blocked": "it cannot start", "stale": "it is out of date"}[worst.status]
             return f"Stopped at {name(worst)}: {why}"
@@ -665,7 +668,7 @@ class ProgressTracker:
         else:
             state = "idle"
         return Snapshot(steps, done, len(steps), overall, self._overall_eta(steps, now), current, waiting, failed,
-                        now - self.started, state, self.paused_at is not None)
+                        now - self.started, state, self.paused_at is not None, bool(self.note))
 
     def without_timing(self) -> list[str]:
         """The unfinished steps with no basis for a time estimate: no rate of their own, no usual transfer speed and

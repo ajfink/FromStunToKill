@@ -20,13 +20,21 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      # Windows only: on Ubuntu its download failed now and then, and the video tests were then skipped in a green run
       - uses: FedericoCarboni/setup-ffmpeg@v3
-        if: runner.os != 'macOS'
-        continue-on-error: true
-      # setup-ffmpeg has no Apple Silicon build; without FFmpeg the cadence tests fail instead of skipping
+        if: runner.os == 'Windows'
+      - name: FFmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      # setup-ffmpeg has no Apple Silicon build
       - name: FFmpeg (macOS)
         if: runner.os == 'macOS'
         run: brew install ffmpeg
+      # without FFmpeg most video tests skip instead of failing, so stop here if it is missing
+      - name: FFmpeg is there
+        run: |
+          ffmpeg -version
+          ffprobe -version
       - name: Qt runtime libraries (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3

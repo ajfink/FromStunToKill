@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP278 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP277 (CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
+**HEAD:** CP279 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP279 (CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
 **Updated:** 2026-12-21 by Claude (CP265: borderline LaserDisc sound timing is now a review, not a dead end; earlier: 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).)
@@ -5436,3 +5436,9 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **GitHub run 50926587852 (CP277, pushed on the owner's word):** Ubuntu and macOS passed; Windows 6 failed, 1411 passed. All six were tests: a leftover copy to `/tmp`; the executable bit; a zero-second search limit against Windows' coarse clock (`find_dvd` now stops at the limit, not just past it); fake programs that are `.cmd` files on Windows; two Linux mount-point checks (skipped there).
 - **`ubuntu-ci-fix.patch` (owner, written against CP267; does not apply to CP277):** its thread fix is replaced by CP277's daemon threads, so `finish_background` and its test were not taken. Taken: no test crawls archive.org (`tests/conftest.py`), and the restart-mid-download test reads which files are finished from `download-verified.csv` (a whole file not yet verified is re-read).
 - Full suite on Linux: 1421 passed, 3 skipped; ruff passed. **Owed:** the Windows fixes have not run on Windows; confirm on the next GitHub run.
+
+
+## CP279 — CI: Ubuntu gets FFmpeg from its own packages; a run without FFmpeg fails (2026-12-21)
+
+- **CP278 on GitHub (run 50932937435):** all three systems green, so the Windows fixes are confirmed there (1416 passed, 8 skipped; macOS 1421 passed, 3 skipped). Ubuntu passed 1319 but skipped 105: `setup-ffmpeg` could not download FFmpeg ("fetch failed"; also in the CP267 run) and `continue-on-error` let the run go on, so the video tests were skipped in a green run.
+- Now Ubuntu installs `ffmpeg` with apt; `setup-ffmpeg` is used on Windows only, without `continue-on-error`; a new step on every system runs `ffmpeg` and `ffprobe` and stops the job when either is missing. Workflow only; no app or test change.

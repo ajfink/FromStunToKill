@@ -12,7 +12,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP282 (CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
-**Updated:** 2026-12-21 by Claude (CP265: borderline LaserDisc sound timing is now a review, not a dead end; earlier: 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).)
+**Updated:** 2026-12-22 by Claude (CP284: optional BT.470M → BT.709 conversion; earlier: 2026-12-21 by Claude (CP265: borderline LaserDisc sound timing is now a review, not a dead end; earlier: 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).))
 
 ## In progress / open
 
@@ -27,6 +27,7 @@ Push only when the owner says so.
 | O7 | Check other S04-era sidecars: two S04 L1 captures read about 2 dB below earlier L captures | unassigned | idea | Score the S04 items' sidecars (`fstk.workspace.copies.score_sidecar`) when they are downloaded. |
 | O8 | Speeding up video-quality option 2 (merge nearby repair spots) | unassigned | open since 2026-11-24 | See project doc OPEN-DECISIONS. |
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
+| O36 | BT.470M color option (ADR 0026, CP284) | owner | **built**; not yet run on a full episode | Tick it on one episode (Episode › Disc setup), Make the finished file, and compare. |
 | O12 | Optional "Upscale with Topaz": a second `… - LD Upscale.mkv` from Topaz Video AI's CLI (project doc `claude/TOPAZ-UPSCALE-SPEC.md`) | owner | **parked** (owner 2026-12-16: "save this for later"); spec drafted; Legion has the perpetual Video AI 7.1.5 (CLI allowed) | When picked up: owner's stills test of candidates A/B (spec §6.1), then decisions T2–T7, then build. |
 | O14 | UI for a first-time user: the walkthrough's 25 changes in batches A–H (plan and progress: `docs/UI-PLAN.md`) | Claude (batches A–H, 2026-12-17) | **done** (CP237–CP243) | Owner: update each machine and try the window as a first-time user would (welcome panel with an empty list, the picker, the stage strip, a review). Follow-ups not in the walkthrough are listed at the end of `docs/UI-PLAN.md`. |
 | O15 | Verify the S01E08 delivery resumes after the Windows lock-release fix (CP246) | owner (Flex) | code fixed; real-machine check pending | Update the Flex, then Retry the failed S01E08 delivery. Confirm audio-quality, remux and QC run without a lock-release error; send a new bundle if it recurs. |
@@ -35,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP284 (Claude): optional BT.470M → BT.709 color conversion for DS9 and Voyager, off by default (ADR 0026).
 - CP261 (OpenCode): DVD-alignment emissions use slices instead of repeated advanced-index copies; S01E12 real-output equality verified.
 - CP260 (OpenCode): review panes are independently resizable; the screenshot's cramped spot viewer can give height to the picture.
 - CP259 (OpenCode): Windows FFmpeg 7.0.2 two-pass encoding and failed-encode reuse tests stabilized.

@@ -142,7 +142,7 @@ def test_the_install_runs_the_manager_that_was_actually_found():
     assert prov.install_command("sevenzip", "brew", "/opt/homebrew/bin/brew") == \
         ["/opt/homebrew/bin/brew", "install", "sevenzip"]
     assert prov.install_command("ffmpeg", "apt", "/usr/bin/apt-get")[:2] == ["sudo", "/usr/bin/apt-get"]
-    assert prov.install_command("ffmpeg", "brew") == ["brew", "install", "ffmpeg-full"]
+    assert prov.install_command("ffmpeg", "brew") == ["brew", "install", "ffmpeg"]
     assert prov.install_command("orc", "brew", "/opt/homebrew/bin/brew") is None
 
 

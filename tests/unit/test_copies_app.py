@@ -94,8 +94,23 @@ def test_a_blocked_download_that_is_resumed_takes_the_captures_in_its_folder(svc
     assert svc.copies_status(ep)["count"] == 3
 
 
+def _small_entry(svc, season, episode):
+    """The catalog's entry with every file a millionth of its size. An empty file of the real size takes no room on
+    Linux and the Mac, but Windows sets it aside: 480 GB filled the CI machine's disk (2026-12-23)."""
+    from dataclasses import replace
+
+    index = svc.catalog()
+    entry = index.find("DS9", season, episode)
+    files = tuple({**f, "size": max(1, int(f["size"]) // 2**20)} for f in entry.selected_files)
+    small = replace(entry, selected_files=files, selected_bytes=sum(f["size"] for f in files))
+    index.entries[index.entries.index(entry)] = small
+    svc.catalog = lambda *a, **k: index
+    assert index.find("DS9", season, episode) is small
+    return small
+
+
 def _full_captures(svc, entry, folder, *labels):
-    """Every sidecar and the named captures of ``entry``, at their real sizes (sparse files)."""
+    """Every sidecar and the named captures of ``entry`` (``_small_entry``), whole."""
     from fstk.stages.intake import copy_label
 
     folder.mkdir(parents=True, exist_ok=True)
@@ -106,7 +121,7 @@ def _full_captures(svc, entry, folder, *labels):
 
 
 def test_what_a_download_still_needs_counts_what_is_there(svc, tmp_path):
-    entry = svc.catalog().find("DS9", 1, 19)
+    entry = _small_entry(svc, 1, 19)
     drive = tmp_path / "DriveD"
     folder = svc.profile.downloads_dir(entry.episode_id, drive)
     none = svc.download_need(entry, str(drive), 6)
@@ -115,7 +130,7 @@ def test_what_a_download_still_needs_counts_what_is_there(svc, tmp_path):
     _full_captures(svc, entry, folder, *six)
     got = svc.download_need(entry, str(drive), 6)
     assert got["here"] == list(six) and got["bytes"] == 0
-    assert svc.download_need(entry, str(drive), 7)["bytes"] > 50 * 2**30
+    assert svc.download_need(entry, str(drive), 7)["bytes"] > 50 * 2**10
 
 
 @pytest.mark.gui
@@ -126,7 +141,7 @@ def test_the_picker_sees_captures_already_in_the_folder_and_starts_with_them(svc
     from fstk.ui.app import MainWindow
     from fstk.ui.picker import EpisodePicker
 
-    entry = svc.catalog().find("DS9", 1, 19)
+    entry = _small_entry(svc, 1, 19)
     drive = tmp_path / "DriveD"
     folder = svc.profile.downloads_dir(entry.episode_id, drive)
     _full_captures(svc, entry, folder, "P1", "P2", "P3", "P4", "P5", "P7")

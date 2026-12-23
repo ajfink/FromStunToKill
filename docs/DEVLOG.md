@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP293 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP282 (CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
+**HEAD:** CP294 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP293 (CP283–293 pushed 2026-12-23 at the owner's request; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
 **Updated:** 2026-12-22 by Claude (CP284: optional BT.470M → BT.709 conversion; earlier: 2026-12-21 by Claude (CP265: borderline LaserDisc sound timing is now a review, not a dead end; earlier: 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).))
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP294 (Claude): the color conversion works with any FFmpeg; the Mac needs no other one.
 - CP293 (Claude): a shared folder that does not answer no longer stops the window; a stuck window logs where it is stuck; parts loaded later always match the version that started.
 - CP292 (Claude): one pressing per episode, English or another named language (ADR 0027); S02E02's mixed captures repair themselves.
 - CP291 (Claude): every text color is readable on every light and dark theme (Settings' help text was invisible on Linux Mint); dropout correction runs on stacked episodes by default.
@@ -5563,3 +5564,12 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **`ui/hangwatch.py`:** a window that has not answered for 10 s writes its stack into the log, and how long it lasted when it answers again. The next bundle will say where it was.
 - **`core/frozen.py`:** Remove episode's ImportError (Legion 2026-12-22 12:50) came from new files loaded into an older running window. The app's code is kept in memory soon after the start and parts loaded later come from there.
 - Full suite on Linux: 1496 passed, 3 skipped; ruff passed.
+
+## CP294 — the color conversion needs no special FFmpeg (2026-12-23)
+
+- **Owner:** "The mac doesn't have Brew so the earlier terminal command to update ffmpeg didn't work; recommend a different route." The Mac's profile names `/opt/homebrew/bin/ffmpeg` (9.1); its build has probably no zscale, which was never checked there.
+- zscale only changed each color's gamma from 2.2 to 2.4. `filter_chain` does it with `scale`, `lutyuv` and `lutrgb`, on every machine. `colorspace` alone does not (dark grays come out much darker). Compared with the recipe on FFmpeg 6.1 and 9.0.2; about 67 frames/s against 104 for the filters alone, far above the encoder's speed.
+- **Same kind of gap:** the retimed 5.1 asked FFmpeg for the soxr resampler without checking that the build has it. It is asked for only when it is there; the LaserDisc sound is not resampled at that point.
+- `brew install ffmpeg-full` (CP290) is `ffmpeg` again.
+- **Windows CI (CP293 run 51451915227, twice):** "not enough space on the disk". A CP283 test made six empty 80 GB captures; Windows sets that space aside. The files are a millionth of the size now.
+- Full suite on Linux: 1497 passed, 3 skipped; ruff passed.

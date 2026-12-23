@@ -155,8 +155,8 @@ class DvdRetime(Stage):
         ctx.report(0.2, "rendering the retimed 5.1")
         try:
             render = render_51(rmap.pieces, total_s=total, dvd=dvd, dvd_selector=six, layout=layout,
-                               ld_synced=synced, out=Path(d["fiveone"]), ffmpeg=str(ff.ffmpeg), cancel=ctx.cancel,
-                               progress=lambda f: ctx.report(0.2 + 0.6 * f, "rendering the retimed 5.1"))
+                               ld_synced=synced, out=Path(d["fiveone"]), ffmpeg=str(ff.ffmpeg), use_soxr=ff.supports_soxr(),
+                               cancel=ctx.cancel, progress=lambda f: ctx.report(0.2 + 0.6 * f, "rendering the retimed 5.1"))
         except (OSError, RuntimeError) as exc:
             raise ArtifactError(f"5.1 render failed: {exc}") from exc
         # subtitles

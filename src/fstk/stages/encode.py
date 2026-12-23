@@ -135,7 +135,7 @@ class EncodeFinal(Stage):
             missing = ctx.tool("ffmpeg").missing_filters(convert470m.FILTERS)
             if missing:
                 raise GateError(f"This computer's FFmpeg has no {' or '.join(missing)} filter, which the BT.470M → "
-                                f"BT.709 conversion needs. {convert470m.full_build()} Or untick Episode › Disc setup › "
+                                f"BT.709 conversion needs. Install a full FFmpeg build, then start this step again. Or untick Episode › Disc setup › "
                                 f"{convert470m.LABEL}.")
         head = f"{describe_video(settings)}{', converted to BT.709' if convert else ''} → {out.name}"
         reuse = None

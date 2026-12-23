@@ -277,8 +277,35 @@ class ConvertingVs(CountingVs):
         return {**super().info(script), "width": 160, "height": 120}
 
 
-@pytest.mark.skipif(bool(FFmpeg("ffmpeg", "ffprobe").missing_filters(("zscale", "colorspace")))
-                    if shutil.which("ffmpeg") else True, reason="ffmpeg without zscale")
+@pytest.mark.skipif(bool(FFmpeg("ffmpeg", "ffprobe").missing_filters(("zscale",)))
+                    if shutil.which("ffmpeg") else True, reason="ffmpeg without zscale: nothing to compare with")
+def test_the_conversion_gives_the_published_recipes_picture():
+    """CP294: the zscale step is done with filters every FFmpeg has (the Mac's has no zscale)."""
+    import numpy as np
+
+    from fstk.media import convert470m
+
+    recipe = ("format=yuv444p10le,zscale=min=fcc:m=fcc:tin=bt470m:t=bt709:pin=bt470m:p=bt470m:rin=tv:r=tv,"
+              + convert470m.filter_chain().split("format=yuv444p10le,")[1])
+    w, h = 320, 240
+    rng = np.random.default_rng(1)
+    # muted colors as in a picture, some a little below black and above white
+    r, g, b = np.clip(rng.random(w * h) * 1.12 - .03 + rng.normal(0, .12, (3, w * h)), -.03, 1.09)
+    y = .3 * r + .59 * g + .11 * b
+    frame = np.round(np.stack([64 + 876 * y, 512 + 896 * (b - y) / 1.78, 512 + 896 * (r - y) / 1.4])).astype("<u2")
+
+    def through(vf):
+        out = subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "yuv444p10le", "-s", f"{w}x{h}",
+                              "-i", "-", "-vf", vf.replace(":dither=fsb", ""), "-pix_fmt", "yuv444p10le", "-f",
+                              "rawvideo", "-"], input=frame.tobytes(), capture_output=True, check=True).stdout
+        return np.frombuffer(out, "<u2").reshape(3, -1).astype(int)
+
+    ours, theirs = through(convert470m.filter_chain()), through(recipe)
+    assert abs(theirs[0] - frame[0].astype(int)).mean() > 8                        # it does change the picture
+    off = abs(ours - theirs)
+    assert np.percentile(off, 99) <= 3 and off.max() <= 12, (np.percentile(off, 99), off.max())
+
+
 def test_the_color_conversion_can_be_turned_on_after_an_episode_was_encoded(env):
     from fstk.ui.services import Services
 

@@ -76,8 +76,9 @@ def _fade(x: np.ndarray, n: int) -> np.ndarray:
 
 
 def render_51(pieces, *, total_s: float, dvd: Path, dvd_selector: str, layout: str, ld_synced: Path, out: Path,
-              ffmpeg: str = "ffmpeg", cancel=None, progress=None) -> dict:
-    """Write the retimed 5.1 FLAC; returns sample counts, per-piece spans and the PCM hash."""
+              ffmpeg: str = "ffmpeg", use_soxr: bool = True, cancel=None, progress=None) -> dict:
+    """Write the retimed 5.1 FLAC; returns sample counts, per-piece spans and the PCM hash. ``use_soxr``: this FFmpeg
+    has libsoxr (a Mac build may not: asking for it anyway is an error, even when nothing is resampled)."""
     import soxr
 
     if out.exists() or out.with_name(out.stem + ".tmp.flac").exists():
@@ -87,7 +88,7 @@ def render_51(pieces, *, total_s: float, dvd: Path, dvd_selector: str, layout: s
     dvd_in = _PCMReader([ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-i", str(dvd), "-map", dvd_selector,
                          "-ac", "6", "-ar", str(RATE), "-f", "f32le", "-"], 6)
     ld_in = _PCMReader([ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-i", str(ld_synced), "-map", "0:a:0",
-                        "-af", f"aresample={RATE}:resampler=soxr:precision=28", "-ac", "2", "-f", "f32le", "-"], 2)
+                        "-af", f"aresample={RATE}" + (":resampler=soxr:precision=28" if use_soxr else ""), "-ac", "2", "-f", "f32le", "-"], 2)
     enc = subprocess.Popen([ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-f", "s32le", "-ar", str(RATE),
                             "-ac", "6", "-channel_layout", layout, "-i", "-", "-c:a", "flac", "-compression_level", "8",
                             "-sample_fmt", "s32", "-bits_per_raw_sample", str(BITS), "-f", "flac", str(tmp)],

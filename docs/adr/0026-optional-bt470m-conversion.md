@@ -3,6 +3,11 @@
 Status: accepted (2026-12-22, CP284; owner asked for the checkbox). Amended the same day (CP290): on by default.
 Amends ADR 0020 for these two series.
 
+Amended 2026-12-23 (CP294): no zscale filter is needed. That step only changes each color's gamma from 2.2 to 2.4;
+`scale`, `lutyuv` and `lutrgb`, which every FFmpeg has, do the same on every machine. Compared on 2.4 million test
+colors with FFmpeg 6.1: 99% within 2 steps of 1023 in brightness and 3 in color, 9 at most. Where this record names
+zscale as a requirement, that no longer holds.
+
 ## Context
 A published analysis (Jon Poeschek, x.com, 2025-06) proposes that Deep Space Nine and Voyager were finished in the
 1953 NTSC colors (BT.470M), and that treating the video as SMPTE 170M shows duller reds and cooler skin than

@@ -35,6 +35,7 @@ from fstk.catalog.index import PAIR_NOTE
 from fstk.core.errors import FstkError
 from fstk.media import convert470m
 from fstk.ui.colours import readable
+from fstk.workspace import pressing
 
 STATE_COLOURS = {"workspace": "#1565c0", "removed": "#6d4c41", "downloaded": "#2e7d32", "partial": "#ef6c00",
                  "remote": "#616161", "lookup-only": "#9e9e9e"}
@@ -437,6 +438,11 @@ class EpisodePicker(QDialog):
                   f"Download: {(e.selected_bytes or 0) / 1024 ** 3:.1f} GiB"
                   + (f" for all {n_caps} captures" if n_caps > 1 else "") + self.download_time(e),
                   f"Captures to use: {copies_line}"]
+        pressings = pressing.groups(f["name"] for f in e.selected_files if f["name"].casefold().endswith(".tbc"))
+        if len(pressings) > 1:                            # discs for several countries in one item (ADR 0027)
+            use = pressing.name_of(next(iter(pressings)))
+            lines.append("Pressings: " + ", ".join(f"{pressing.name_of(c)} ({len(v)})" for c, v in pressings.items())
+                         + f". Only one can be used: {use}, unless you pick another in Episode › Disc setup › Pressing…")
         if dvd:
             lines.append(dvd)
         lines.append(f"On this computer: {state_words(e, st)}")

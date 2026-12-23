@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP291 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP293 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP282 (CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,8 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP293 (Claude): a shared folder that does not answer no longer stops the window; a stuck window logs where it is stuck; parts loaded later always match the version that started.
+- CP292 (Claude): one pressing per episode, English or another named language (ADR 0027); S02E02's mixed captures repair themselves.
 - CP291 (Claude): every text color is readable on every light and dark theme (Settings' help text was invisible on Linux Mint); dropout correction runs on stacked episodes by default.
 - CP290 (Claude): the BT.470M → BT.709 conversion is on by default for DS9 and Voyager; untick it to keep the disc's own colors.
 - CP288 (Claude): the subtitle timing check compares with the DVD's own timing and flags only a difference.
@@ -5545,3 +5547,19 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - `tests/unit/test_readable_colors.py`: the main windows on six simulated themes (Windows, Mac, Mint; light and dark), and a check that no new label takes a fixed or theme-role color directly. The real Windows 11 and macOS styles cannot run here: **the highlighted menu item on Windows 11 is not yet seen on a real screen.**
 - **Owner:** 'Enable "Correct dropouts on stacked episodes too" by default.' Every computer had saved the old default ("auto"), so "auto" now reads as on and unticking saves "single". A stack that is already rendered keeps what it was made with: otherwise the next Make the finished file would render it again, from captures that may be deleted.
 - Full suite on Linux: 1475 passed, 3 skipped; ruff passed.
+
+## CP292 — English and other pressings (2026-12-23)
+
+- **Found (Legion bundle, S02E02, twice):** `stack-reference` failed after 31 and 37 minutes with "Orc source-alignment report lacks sourceCount/suggestedReference". One of the six captures was `JP-P1`, a Japanese disc cut to another length. Orc leaves the suggestion out, with status "success", when the sources share no stretch at the same position (`capture_comparison.cpp`); the saved project's alignment map was empty.
+- **Owner:** "Add functionality to specify English vs. Non-English pressings (and clarify which languages the non-English ones are)." ADR 0027: `workspace/pressing.py`, `ui/pressingdialog.py`, `mode.pressing`, `mode.pressing_marks`.
+- Fixed with it: `JP-P1` and `P1` were taken for one capture; `L3-BAD` was always downloaded, whatever the number of captures; a reference recorded for other captures no longer refuses a new stack.
+- An episode whose capture list mixes pressings and was never combined lists its captures again when it continues.
+- Not covered: the language of the delivered sound track (always `eng`).
+
+## CP293 — the window does not wait for the shared folder (2026-12-23)
+
+- **Found (Minty bundle, CP291):** "app.py is not responding", force-quit after about four minutes. The window stopped at 10:18:17 while Orc kept working. Of all the window's timers only one reads a network folder on the window's own thread: the look for new app files (every 2 minutes, 190 files on `/mnt/SwapFolder`), and it was due in that second. **Most likely, not proven:** nothing recorded where the window was.
+- That look runs in the background now, one at a time. Showing an episode waits at most 1.5 s for the shared folder, then shows what was last known. Still on the window's thread, only when an episode is shown: one lookup each of the DVD file and the capture folder.
+- **`ui/hangwatch.py`:** a window that has not answered for 10 s writes its stack into the log, and how long it lasted when it answers again. The next bundle will say where it was.
+- **`core/frozen.py`:** Remove episode's ImportError (Legion 2026-12-22 12:50) came from new files loaded into an older running window. The app's code is kept in memory soon after the start and parts loaded later come from there.
+- Full suite on Linux: 1496 passed, 3 skipped; ruff passed.

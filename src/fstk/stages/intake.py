@@ -82,12 +82,17 @@ COPY_SUFFIXES = (".tbc.json", ".tbc", ".efm.7z", ".efm")
 
 
 def copy_label(name: str) -> str | None:
-    """``DS9-S02E23-Crossover-P2.efm.7z`` → ``P2`` (the label the inventory gives the capture); None otherwise."""
+    """``DS9-S02E23-Crossover-P2.efm.7z`` → ``P2``; None otherwise. Another pressing's capture and one its uploader
+    marked BAD keep that in the label (``JP-P2``, ``L3-BAD``): S02E02's P1 and JP-P1 were taken for one capture."""
+    from fstk.workspace import pressing
     from fstk.workspace.local_source import CAPTURE_RE
 
     base = PurePosixPath(str(name)).name
     for suffix in COPY_SUFFIXES:
         if base.casefold().endswith(suffix):
+            full = pressing.label_of(base)
+            if full:
+                return full
             stem = base[: -len(suffix)]
             label = stem.rsplit("-", 1)[-1] if "-" in stem else ""
             return label if CAPTURE_RE.fullmatch(label) else None
@@ -102,6 +107,30 @@ def copy_groups(files) -> dict[str, list]:
         if label is not None:
             out.setdefault(label, []).append(f)
     return out
+
+
+def one_pressing(files, manifest) -> tuple[list, str, dict[str, list[str]]]:
+    """Only the files of the pressing this episode uses (ADR 0027): (files, its language, {other language: its TBC
+    names}). Files that belong to no capture stay."""
+    from fstk.workspace import pressing
+
+    chosen, marks = pressing.choice(manifest)
+    names = [f.name for f in files if f.name.casefold().endswith(".tbc")]
+    use = pressing.in_use(names, chosen, marks)
+    left = {code: rows for code, rows in pressing.groups(names, marks).items() if code != use}
+    gone = {pressing.stem(n).casefold() for rows in left.values() for n in rows}
+    return [f for f in files if pressing.stem(f.name).casefold() not in gone], use, left
+
+
+def left_out_text(use: str, left: dict[str, list[str]]) -> str:
+    """"uses the English pressing; not used: Japanese (JP-L1, JP-P1), a different disc"; "" when there is only one."""
+    from fstk.workspace import pressing
+
+    if not left:
+        return ""
+    return (f"uses the {pressing.name_of(use)} pressing; not used: "
+            + "; ".join(f"{pressing.name_of(code)} ({', '.join(pressing.label_of(n) or pressing.stem(n) for n in rows)})"
+                        for code, rows in left.items()) + ", a different disc")
 
 
 def _sidecars(files) -> list:
@@ -162,6 +191,13 @@ class ArchiveDownload(Stage):
         ident = m.doc["sources"]["archive_item"]
         client = ctx.tool("archive")
         sel = archive_mixups(ctx, ident, client.selection(ident))
+        every_capture = sorted(f.name for f in sel.files if f.is_tbc)
+        mine, language, left = one_pressing(sel.files, m)
+        if left:
+            from dataclasses import replace
+
+            sel = replace(sel, files=tuple(mine))
+            ctx.report(None, left_out_text(language, left))
         dest = downloads_folder(ctx, m)
         from fstk.workspace.copies import episode_count
 
@@ -209,12 +245,13 @@ class ArchiveDownload(Stage):
         total = sum(f.size for f in files)
         return StepPlan(self.id, params, outputs=[manifest_path], space=space,
                         summary=f"{len(files)} files, {total / GIB:.1f} GiB "
-                                f"({missing / GIB:.1f} GiB to fetch) → {dest}" + (f"; {note}" if note else ""),
+                                f"({missing / GIB:.1f} GiB to fetch) → {dest}" + (f"; {note}" if note else "")
+                                + (f"; {left_out_text(language, left)}" if left else ""),
                         data={"identifier": ident, "dest": str(dest), "manifest": str(manifest_path),
                               "selection": [{"name": f.name, "size": f.size, "md5": f.md5} for f in files],
                               "item": [{"name": f.name, "size": f.size, "md5": f.md5} for f in sel.files],
                               "copies": count if limited else None, "copies_in_item": len(groups),
-                              "title": sel.title, "total": total})
+                              "title": sel.title, "total": total, "every_capture": every_capture})
 
     def run(self, ctx, plan):
         from fstk.tools.archive_http import RemoteFile, Selection
@@ -222,6 +259,11 @@ class ArchiveDownload(Stage):
         d = plan.data
         client = ctx.tool("archive")
         dest = Path(d["dest"])
+        if d.get("every_capture"):                # the pressing window shows also what was not downloaded
+            from fstk.workspace.pressing import ITEM_FILE
+
+            atomic_write_json(ctx.root("reports") / ITEM_FILE, {
+                "schema": "fstk-archive-captures-v1", "identifier": d["identifier"], "files": d["every_capture"]})
         ranking = None
         if d.get("copies"):                       # ADR 0021: every sidecar first, then the best copies
             item = [RemoteFile(**f) for f in d["item"]]
@@ -411,6 +453,18 @@ def capture_system(folder: Path, scan: dict) -> str | None:
     return next(iter(kinds), None)
 
 
+def _one_pressing_of(ctx, scan: dict) -> tuple[dict, str]:
+    """The scan with only the captures of the pressing this episode uses (ADR 0027), and what was left out."""
+    from types import SimpleNamespace
+
+    files = [SimpleNamespace(name=c["tbc_file"]) for c in scan["captures"]]
+    kept, language, left = one_pressing(files, ctx.manifest)
+    if not left:
+        return scan, ""
+    want = {f.name for f in kept}
+    return {**scan, "captures": [c for c in scan["captures"] if c["tbc_file"] in want]}, left_out_text(language, left)
+
+
 def _copies_in_use(ctx, folder: Path, scan: dict) -> tuple[dict, str]:
     """The captures the episode uses (ADR 0021): all of them when the episode has no copy count (downloaded before
     the count existed) or holds no more than its count; otherwise its count of the best, ranked from their sidecars,
@@ -444,6 +498,14 @@ class CaptureInventory(Stage):
     writes_sources = ("captures", "source_provenance")
     resource = "prep"
 
+    def still_current(self, step_state: dict) -> str | None:
+        """The person picked another pressing, or the captures listed are of several (ADR 0027)."""
+        from fstk.workspace.pressing import outdated
+
+        report = next((Path(fp["path"]) for fp in step_state.get("outputs", [])
+                       if Path(fp.get("path", "")).name == "capture-inventory.json"), None)
+        return outdated(report) if report is not None else None
+
     def plan(self, ctx, params):
         m = ctx.manifest
         folder = downloads_folder(ctx, m)
@@ -454,7 +516,9 @@ class CaptureInventory(Stage):
         mismatch = folder_disagrees(scan, ctx.episode)
         if mismatch:
             raise GateError(mismatch)
+        scan, pressing_note = _one_pressing_of(ctx, scan)
         scan, copies_note = _copies_in_use(ctx, folder, scan)
+        copies_note = "; ".join(t for t in (copies_note, pressing_note) if t)
         files = [folder / c[f"{k}_file"] for c in scan["captures"] for k in ("tbc", "json", "efm", "analogue")
                  if c.get(f"{k}_file")]
         report = ctx.root("reports") / "capture-inventory.json"

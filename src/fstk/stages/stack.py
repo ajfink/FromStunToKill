@@ -274,7 +274,9 @@ class StackReference(Stage):
         if final_project_text is None or decision is None:
             raise ArtifactError(f"Orc's recommendation did not stabilize within {MAX_REFERENCE_PASSES} "
                                 f"refreshes: {[p['decision']['suggested_label'] for p in passes]}")
-        if recorded and recorded != decision["suggested_label"] and not plan.params.get("reselect"):
+        # a reference that is not among the captures was recorded for other ones (the other pressing, ADR 0027)
+        same_captures = recorded is None or recorded in labels
+        if recorded in labels and recorded != decision["suggested_label"] and not plan.params.get("reselect"):
             raise ArtifactError(f"recorded reference {recorded!r} disagrees with Orc's stable "
                                 f"recommendation {decision['suggested_label']!r}; rerun with reselect=true")
         coverage = [decision.get("frames_with_1_source"), decision.get("frames_with_2_sources"),
@@ -287,7 +289,7 @@ class StackReference(Stage):
         stripped = strip_timecode_pads(final_project_text)
         frames = sum(coverage) - stripped.count
         recorded_frames = plan.data.get("recorded_frames")
-        if (recorded_frames is not None and recorded_frames not in (frames, sum(coverage))
+        if (recorded_frames is not None and same_captures and recorded_frames not in (frames, sum(coverage))
                 and not plan.params.get("reselect")):
             raise ArtifactError(f"recorded stack.frames={recorded_frames} conflicts with Orc's {frames}; "
                                 "rerun with reselect=true to re-measure")
@@ -344,7 +346,8 @@ class StackReference(Stage):
         frames = map_frame_count(frame_map_ranges(stripped.text)[label])
         if frames <= 0:
             raise ArtifactError("the measured frame map gives no frames")
-        if (recorded_frames is not None and recorded_frames != frames and not plan.params.get("reselect")):
+        if (recorded_frames is not None and recorded_frames != frames and not plan.params.get("reselect")
+                and plan.data.get("recorded_reference") in (None, label)):
             raise ArtifactError(f"recorded stack.frames={recorded_frames} conflicts with Orc's {frames}; "
                                 "rerun with reselect=true to re-measure")
         atomic_write_bytes(plan.data["project"], stripped.text.encode("utf-8"))

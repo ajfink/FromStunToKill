@@ -9,6 +9,7 @@ Each sidecar is scored from what ld-decode measured on every field:
   has no wSNR). It is set mostly by the player: on the DS9 items the P captures measure 2.5-3 dB more than L and M.
 * ``dropout_px``: the total length of the dropouts ld-decode marked. A copy with more than three times the item's
   median is ranked after the ordinary ones (S02E01 M1: 1.4 M pixels against 60-140 k for the others).
+* A copy its uploader named BAD (``…-L3-BAD``) is ranked after every other complete one.
 
 Complete, ordinary copies are ranked by ``wsnr_db`` (higher first), then fewer dropout pixels. The best ``n`` are
 downloaded. Copies already on disk are always kept, so raising ``n`` later only adds copies.
@@ -29,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from fstk.core.fsio import atomic_write_json, read_json
+from fstk.workspace.pressing import marked_bad
 
 DEFAULT_COPIES = 5          # the stock default for a new profile (owner, 2026-12-11)
 MAX_COPIES = 12             # the most any Archive item holds
@@ -70,6 +72,7 @@ class CopyScore:
     rank: int = 0
     incomplete: bool = False
     many_dropouts: bool = False
+    marked_bad: bool = False               # the uploader wrote BAD in its file name
     reason: str = ""
     source: dict | None = None             # the sidecar's name, size and time when it was read
 
@@ -115,7 +118,7 @@ def rank(scores: Iterable[CopyScore]) -> list[CopyScore]:
         s.many_dropouts = drops > 0 and s.dropout_px > DROPOUT_OUTLIER * drops
 
     def key(s: CopyScore):
-        return (s.incomplete, s.many_dropouts, -(s.wsnr_db if s.wsnr_db is not None else typical), s.dropout_px,
+        return (s.incomplete, s.marked_bad, s.many_dropouts, -(s.wsnr_db if s.wsnr_db is not None else typical), s.dropout_px,
                 s.label)
 
     out = sorted(items, key=key)
@@ -127,6 +130,8 @@ def rank(scores: Iterable[CopyScore]) -> list[CopyScore]:
             bits.append(f"incomplete: {most - s.fields:,} fields fewer than the most complete copy")
         if s.many_dropouts:
             bits.append(f"many dropouts: {s.dropout_px / drops:.1f}x the item's median")
+        if s.marked_bad:
+            bits.append("its uploader marked it BAD")
         s.reason = "; ".join(bits)
     return out
 
@@ -195,10 +200,10 @@ def scores_from(paths: Mapping[str, Path], cache_path: Path | None = None) -> li
         old = cached.get(label.casefold())
         if old and old.get("source") == stamp:
             out.append(CopyScore(label, int(old["fields"]), old.get("wsnr_db"), int(old["dropouts"]),
-                                 int(old["dropout_px"]), source=stamp))
+                                 int(old["dropout_px"]), marked_bad=marked_bad(Path(path).name), source=stamp))
             continue
         score = score_sidecar(path, label)
-        score.source = stamp
+        score.source, score.marked_bad = stamp, marked_bad(Path(path).name)
         out.append(score)
     return out
 
@@ -231,7 +236,7 @@ def ranked_from_report(doc: Mapping[str, Any]) -> list[CopyScore]:
     for c in doc.get("copies") or []:
         s = CopyScore(c["label"], int(c["fields"]), c.get("wsnr_db"), int(c["dropouts"]), int(c["dropout_px"]),
                       int(c.get("rank") or 0), bool(c.get("incomplete")), bool(c.get("many_dropouts")),
-                      str(c.get("reason") or ""), c.get("source"))
+                      bool(c.get("marked_bad")), str(c.get("reason") or ""), c.get("source"))
         out.append(s)
     return sorted(out, key=lambda s: s.rank)
 

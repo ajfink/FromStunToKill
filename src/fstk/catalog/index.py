@@ -27,6 +27,7 @@ from typing import Any
 
 from fstk.core.errors import ConfigError
 from fstk.core.identity import EpisodeId
+from fstk.workspace.pressing import strip_marker
 
 from .archive import CATALOG_SCHEMA, load_catalog, parse_episode_request, resolve_episode
 
@@ -40,7 +41,7 @@ PAIR_ONLY_REASON = ("Emissary is one story in two parts (a two-part episode) and
 PAIR_NOTE = ("Two-part episode: {title} is one story in two parts (S01E01 + S01E02), and the DVD has it as one "
              "feature. Tick “Two-part episode” and select both parts; they are added as a linked pair: one DVD choice "
              "for both, run one after the other, Part II lined up on the DVD where Part I ends, joined into one file.")
-_CAPTURE_SUFFIX = re.compile(r"-(?:L|M|P)\d+$", re.IGNORECASE)
+_CAPTURE_SUFFIX = re.compile(r"-(?:L|M|P)\d+(?:-BAD)?$", re.IGNORECASE)
 
 LOCAL_STATES = ("workspace", "removed", "downloaded", "partial", "remote", "lookup-only")
 
@@ -125,7 +126,7 @@ def _title_from_files(item: dict, series: str) -> str:
             continue
         m = prefix.match(name[:-4])
         if m:
-            title = _CAPTURE_SUFFIX.sub("", m.group(1)).strip(" -_")
+            title = strip_marker(_CAPTURE_SUFFIX.sub("", m.group(1))).strip(" -_")
             if title:
                 return title
     return ""

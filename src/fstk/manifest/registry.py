@@ -136,6 +136,12 @@ FIELDS: tuple[FieldDef, ...] = (
        "ranking (ADR 0021). Taken from the app's default when the episode's download starts; it can be raised later, "
        "never lowered. Unset on an episode downloaded before ADR 0021: every capture is used",
        choices=tuple(range(1, 13))),
+    _F("mode.pressing", "choice", "str",
+       "Which pressing of the disc is used, by language (ADR 0027). Unset: English, or the one with the most captures "
+       "when there is no English one",
+       choices=("en", "ja", "de", "fr", "it", "es", "nl", "sv", "ko", "zh", "pt", "other")),
+    _F("mode.pressing_marks", "choice", "dict",
+       "Captures whose file name does not say their pressing's language, or says it wrong: {file name: language}"),
     _F("mode.picture", "choice", "str",
        "How the picture is delivered (ADR 0016; unset = film): film = 3:2 pulldown removed (NTSC, 23.976p) or "
        "fields matched (PAL, 25p); video = every field a frame (59.94p / 50p); interlaced = as on the disc "

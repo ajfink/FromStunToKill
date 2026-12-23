@@ -299,6 +299,14 @@ def source_alignment_decision(report: dict, ordered_labels: list[str]) -> dict:
             f"Orc source alignment status is {node.get('status')!r}, not success"
         )
     stats = node.get("statistics") or {}
+    if "sourceCount" in stats and "suggestedReference" not in stats and len(ordered_labels) > 1:
+        # Orc leaves it out, and still says success, when no stretch of the program has real frames of every source
+        # at the same positions (Legion 2026-12-23, S02E02: a Japanese disc among the US ones)
+        raise PipelineError(
+            f"Orc could not line up these captures ({', '.join(ordered_labels)}): they have no stretch of the program "
+            "in common at the same position. This happens when they are not all of the same disc. Open Episode › "
+            "Disc setup › Pressing…, mark the captures made from a disc for another country, and start again"
+        )
     try:
         source_count = int(stats["sourceCount"])
         suggested_index = int(stats["suggestedReference"])

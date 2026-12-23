@@ -608,7 +608,8 @@ class MainWindow(QMainWindow):
         self._code_at_start = code_stamp(watched_root() / "src" / "fstk")
         self.code_watch = QTimer(self)                    # the app's own files replaced while it runs (a sync)
         self.code_watch.setInterval(120_000)
-        self.code_watch.timeout.connect(self.check_code_updated)
+        self.code_watch.timeout.connect(self._look_for_new_code)
+        self._code_looking = False
         self.code_watch.start()
         from fstk.workspace.machines import EVERY_S
 
@@ -737,6 +738,10 @@ class MainWindow(QMainWindow):
         self.convert_action = A(convert470m.LABEL, self.toggle_convert_470m, convert470m.TOOLTIP)
         self.convert_action.setObjectName("convert-470m")
         self.convert_action.setCheckable(True)
+        self.pressing_action = A("Pressing…", self.choose_pressing,
+                                 "Which pressing of the disc to use: English, or one made for another country "
+                                 "(Japanese, …). Different pressings cannot be combined.")
+        self.pressing_action.setObjectName("pressing")
         self.sound_action = A("Sound…", self.choose_sound,
                               "This disc has digital and analogue sound: deliver one of them, or both as separate "
                               "tracks.")
@@ -968,7 +973,7 @@ class MainWindow(QMainWindow):
     #: (show_episode shows the ones that apply)
     def _disc_specific_actions(self) -> tuple:
         return (self.start_action, self.end_action, self.splits_action, self.rf_system_action, self.rf_ac3_action,
-                self.rf_delete_action, self.letterbox_action, self.convert_action, self.sound_action,
+                self.rf_delete_action, self.letterbox_action, self.convert_action, self.pressing_action, self.sound_action,
                 self.picture_action,
                 self.join_action)
 
@@ -1162,7 +1167,7 @@ class MainWindow(QMainWindow):
         m.addAction(self.add_folder_action)
         m.addSeparator()
         groups = [
-            ("Disc setup", (self.dvd_button, self.start_action, self.end_action, self.splits_action,
+            ("Disc setup", (self.dvd_button, self.pressing_action, self.start_action, self.end_action, self.splits_action,
                             self.rf_system_action, self.rf_ac3_action, self.letterbox_action, self.convert_action,
                             self.sound_action, self.picture_action)),
             ("Reviews", (self.efm_button, self.delivery_button)),
@@ -1200,7 +1205,7 @@ class MainWindow(QMainWindow):
         title = (self.services.title(episode) or episode) if film else f"{episode} — {self.services.title(episode)}"
         self.remove_button.setText("Remove this title…" if film else "Remove episode…")
         frozen = self.services.frozen_reason(episode)
-        others = [p for p in self.services.presence(episode) if not p.mine]
+        others = [p for p in self.services.presence_soon(episode) if not p.mine]
         # an episode handed over to this machine names where it came from; one shared and active elsewhere says so
         came_from = [p for p in others if p.state in ("released", "handed-off")]
         active = [p for p in others if p not in came_from and p.state != "removed"]
@@ -1287,6 +1292,7 @@ class MainWindow(QMainWindow):
         self.convert_action.setVisible(convert_offered)
         self.convert_action.setEnabled(convert_offered and not frozen)
         self.convert_action.setChecked(convert_on)
+        self.pressing_action.setEnabled(not frozen)
         both = False
         with contextlib.suppress(FstkError, OSError, ValueError):
             view = self.services.sound_choice_view(episode)
@@ -1776,6 +1782,8 @@ class MainWindow(QMainWindow):
         """The window is going: stop what runs beside it."""
         self._closed = True
         self.awake_watch.stop()
+        if getattr(self, "hang_watch", None) is not None:
+            self.hang_watch.stop()
         self.keep_awake.release()
         if self.catalog_worker is not None:
             self.catalog_worker.cancel.set()
@@ -1785,17 +1793,42 @@ class MainWindow(QMainWindow):
         Archive does not count: the restart stops it and it resumes after the relaunch."""
         return self.busy_here(ignore_downloads=True) or bool(self.transfers_here())
 
-    def check_code_updated(self) -> bool:
-        """The app's files changed since it started (a sync): parts loaded later would mix old and new code.
-        Offer a restart now (nothing running) or once the queue is idle (the queue carries on after a restart)."""
-        from fstk.build import RUNNING, read_build
+    def _look_for_new_code(self) -> None:
+        """Every two minutes, off the window's thread: the app's folder is often a network share, and one slow answer
+        out of its 190 files stopped the whole window (Minty 2026-12-23). One look at a time: while the share does not
+        answer, no further looks pile up."""
+        from fstk.ui.machines_view import load_async
+
+        if self._code_looking:
+            return
+        self._code_looking = True
+        load_async(self._code_facts, self._code_seen, self)
+
+    def _code_seen(self, facts: object) -> None:
+        self._code_looking = False
+        if not self._closed and isinstance(facts, tuple):
+            self.check_code_updated(facts)
+
+    @staticmethod
+    def _code_facts() -> tuple | None:
+        """(build, stamp) of the app's folder now; None when it is out of reach."""
+        from fstk.build import read_build
         from fstk.install.localcopy import readable, source_root, watched_root
 
         root = watched_root()
         if source_root() is not None and not readable(root):
-            return False                                  # the share is out of reach: nothing to compare with
-        now = read_build(root)
-        stamp = code_stamp(root / "src" / "fstk")
+            return None                                   # the share is out of reach: nothing to compare with
+        return read_build(root), code_stamp(root / "src" / "fstk")
+
+    def check_code_updated(self, facts: tuple | None = None) -> bool:
+        """The app's files changed since it started (a sync): offer a restart now (nothing running) or once the queue
+        is idle (the queue carries on after a restart). ``facts``: what ``_code_facts`` read (None: read it here)."""
+        from fstk.build import RUNNING
+
+        facts = facts or self._code_facts()
+        if facts is None:
+            return False
+        now, stamp = facts
         if stamp == self._code_at_start and now.key == RUNNING.key:
             return False
         # a sync may still be writing: act only once two checks in a row (two minutes apart) see the same files
@@ -2396,6 +2429,39 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Program start not recorded", str(exc))
             return
         self.run_from_window(str(path), "Including everything from the first frame")
+
+    def choose_pressing(self):
+        """Episode › Disc setup › Pressing…: the captures of one pressing, by language (ADR 0027)."""
+        from fstk.ui.pressingdialog import PressingDialog
+
+        episode = self.episode
+        if not episode:
+            return None
+        empty = {"captures": [], "language": "en", "chosen": None, "marks": {}, "counts": {}, "archive": False,
+                 "read": True, "redo": False, "used": False}
+        dlg = PressingDialog(episode, empty, self)
+        dlg.load(self.services, episode)
+        dlg.accepted.connect(lambda: self.use_pressing(episode, dlg.chosen(), dlg.marks(), redo=dlg.redo()))
+        dlg.open()
+        return dlg
+
+    def use_pressing(self, episode: str, language: str, marks: dict[str, str], *, redo: bool) -> None:
+        from fstk.workspace.pressing import name_of
+
+        LOG.info("action pressing episode=%s language=%s marks=%d redo=%s", episode, language, len(marks), redo)
+        try:
+            self.services.set_pressing(episode, language, marks, actor=self.actor)
+            path = self.services.restart_for_pressing(episode, actor=self.actor) if redo else None
+        except (FstkError, OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Pressing", str(exc))
+            return
+        code = episode.split(":")[-1]
+        if path is None:
+            self.set_banner(f"{code} uses the {name_of(language)} pressing.", "info")
+            self.show_episode(episode)
+            return
+        self.append_log(f"{episode}: {name_of(language)} pressing; preparing it again from those captures")
+        self.start_plan(str(path))
 
     def choose_sound(self) -> None:
         """Episode › Sound…: digital, analogue, or both as separate tracks."""
@@ -4826,6 +4892,15 @@ def main(argv: list[str] | None = None) -> int:
             _report_ui_error(exc_type, exc, tb)
 
         sys.excepthook = hook
+        import threading
+
+        from fstk.core.frozen import freeze
+        from fstk.ui.hangwatch import HangWatch
+
+        window.hang_watch = HangWatch(window)               # a window that stops answering says where it is stuck
+        window.hang_watch.start()
+        threading.Thread(target=freeze, args=(Path(__file__).resolve().parents[1], _report_ui_error.stamp, code_stamp),
+                         name="keep-code", daemon=True).start()
     window.show()
     code = app.exec()
     if real_run:

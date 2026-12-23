@@ -138,6 +138,33 @@ class Services:
         tree = self.shared_tree()
         return tree.all_presence() if tree else {}
 
+    def presence_soon(self, episode: str | EpisodeId, wait: float = 1.5) -> list:
+        """``presence`` for the window's own thread: read on another one and waited for ``wait`` seconds at most. When
+        the shared folder does not answer in time, what was last known ([] before that); no second reading of the
+        same episode starts while one is still waiting."""
+        import threading
+
+        key = str(episode)
+        known = self.__dict__.setdefault("_presence_known", {})
+        waiting = self.__dict__.setdefault("_presence_waiting", set())
+        if key in waiting:
+            return known.get(key, [])
+        waiting.add(key)
+        done = threading.Event()
+
+        def read() -> None:
+            try:
+                known[key] = self.presence(episode)
+            except Exception:
+                LOG_SETTINGS.debug("presence of %s", key, exc_info=True)
+            finally:
+                waiting.discard(key)
+                done.set()
+
+        threading.Thread(target=read, name="presence-read", daemon=True).start()
+        done.wait(wait)
+        return known.get(key, [])
+
     def presence(self, episode: str | EpisodeId) -> list:
         tree = self.shared_tree()
         return tree.presence(EpisodeId.parse(str(episode))) if tree else []
@@ -561,6 +588,7 @@ class Services:
             return None
         ep, sources = entry.episode_id, {}
         ws = self.workspace(ep)
+        files = self._of_one_pressing(files, ws.store.load() if ws.store.exists() else None)
         if not base and ws.store.exists():
             sources = ws.store.load().doc.get("sources") or {}
         folder = self.profile.episode_downloads(ep, {**sources, "downloads_base": base} if base else sources)
@@ -587,8 +615,15 @@ class Services:
         except (FstkError, OSError, ValueError):
             return ""
 
+    @staticmethod
+    def _of_one_pressing(files: list, m) -> list:
+        """``files`` (with a ``name``) without the captures of the pressings this episode does not use (ADR 0027)."""
+        from fstk.stages.intake import one_pressing
+
+        return one_pressing(files, m if m is not None else SimpleNamespace(get=lambda key: None))[0]
+
     def _copies_on_disk(self, m) -> list[str]:
-        """Capture labels whose TBC is in the episode's download folder, whole or in part."""
+        """Capture labels whose TBC is in the episode's download folder, whole or in part (the pressing it uses)."""
         from fstk.stages.intake import copy_label
 
         try:
@@ -597,9 +632,9 @@ class Services:
             return []
         if not folder.is_dir():
             return []
-        return sorted({copy_label(p.name) for p in folder.iterdir()
-                       if p.is_file() and p.name.casefold().endswith(".tbc") and p.stat().st_size > 0
-                       and copy_label(p.name)})
+        here = [p for p in folder.iterdir()
+                if p.is_file() and p.name.casefold().endswith(".tbc") and p.stat().st_size > 0]
+        return sorted({copy_label(p.name) for p in self._of_one_pressing(here, m) if copy_label(p.name)})
 
     def _copies_bound(self, m, catalog_bytes: int) -> int:
         """The catalog download size cut to the episode's copy count (every sidecar + its count of the largest
@@ -615,7 +650,9 @@ class Services:
             entry = self.catalog().find(ep.series, ep.season, ep.number)
         except Exception:                                   # the catalog is navigation; the full size is safe
             return catalog_bytes
-        files = [(f["name"], int(f.get("size") or 0)) for f in (getattr(entry, "selected_files", None) or [])]
+        listed = [SimpleNamespace(name=f["name"], size=int(f.get("size") or 0))
+                  for f in (getattr(entry, "selected_files", None) or [])]
+        files = [(f.name, f.size) for f in self._of_one_pressing(listed, m)]
         return min(catalog_bytes, bound_bytes(files, count)) if files else catalog_bytes
 
     def _count_for_captures_here(self, m, here: list[str]) -> int:
@@ -699,6 +736,9 @@ class Services:
         count = copies.episode_count(m)
         report = copies.read_report(self.profile.root("reports", ws.episode) / "copy-ranking.json")
         in_item = len((m.doc["sources"].get("catalog") or {}).get("capture_labels") or []) or None
+        listed = [SimpleNamespace(name=n) for n in self._item_captures(ws.episode)]
+        if listed:                                      # the live list: only the pressing it uses counts (ADR 0027)
+            in_item = len(self._of_one_pressing(listed, m))
         if report:
             in_item = len(report.get("copies") or []) or in_item
         started = bool(used or here)
@@ -709,6 +749,115 @@ class Services:
                 "in_use": used, "on_disk": here, "in_item": in_item, "minimum": max(1, floor),
                 "started": started, "curve": (report or {}).get("curve") or [],
                 "chosen": (report or {}).get("chosen") or [], "ranking": report}
+
+    # ---------------------------------------------------------------- pressings (ADR 0027)
+    def _item_captures(self, ep: EpisodeId) -> list[str]:
+        """The TBC names of every capture its Archive item holds, as last read from the Archive ([]: not read)."""
+        from fstk.core.fsio import read_json
+        from fstk.workspace.pressing import ITEM_FILE
+
+        path = self.profile.root("reports", ep) / ITEM_FILE
+        with contextlib.suppress(OSError, ValueError, FstkError):
+            if path.is_file():
+                return [str(n) for n in read_json(path).get("files") or []]
+        return []
+
+    def read_item_captures(self, episode: str | EpisodeId) -> list[str]:
+        """Read the Archive's own list of the episode's captures (a network request; not on the window's thread)."""
+        from fstk.core.fsio import atomic_write_json
+        from fstk.tools.archive_http import ArchiveClient
+        from fstk.workspace.pressing import ITEM_FILE
+
+        ws = self.workspace(episode)
+        item = (ws.store.load().doc.get("sources") or {}).get("archive_item")
+        if not item:
+            return []
+        names = sorted(f.name for f in ArchiveClient().selection(item).files if f.is_tbc)
+        folder = self.profile.root("reports", ws.episode)
+        folder.mkdir(parents=True, exist_ok=True)
+        atomic_write_json(folder / ITEM_FILE, {"schema": "fstk-archive-captures-v1", "identifier": item,
+                                               "files": names})
+        return names
+
+    def pressing_view(self, episode: str | EpisodeId) -> dict[str, Any]:
+        """What the Pressing window shows: every capture known (in the episode's folder or in its Archive item) with
+        its language and whether its file name says so, the captures by language, the language in use, and whether
+        the captures already listed for the episode are of another one (``redo``)."""
+        from fstk.workspace import pressing
+
+        ws = self.workspace(episode)
+        m = ws.store.load()
+        chosen, marks = pressing.choice(m)
+        here: list[str] = []
+        with contextlib.suppress(OSError, FstkError, ValueError):
+            folder = self.profile.episode_downloads(m.episode, m.doc.get("sources") or {})
+            here = [p.name for p in folder.iterdir() if p.name.casefold().endswith(".tbc")] if folder.is_dir() else []
+        archive = bool((m.doc.get("sources") or {}).get("archive_item"))
+        listed = self._item_captures(ws.episode)
+        if not listed and archive:                       # not read from the Archive yet: the catalog's older list
+            with contextlib.suppress(Exception):
+                entry = self.catalog().find(ws.episode.series, ws.episode.season, ws.episode.number)
+                listed = [f["name"] for f in entry.selected_files if f["name"].casefold().endswith(".tbc")]
+        names = {pressing.stem(n).casefold(): pressing.stem(n) + ".tbc" for n in [*listed, *here]}
+        on_disk = {pressing.stem(n).casefold() for n in here}
+        rows = [{"stem": pressing.stem(n), "label": pressing.label_of(n) or pressing.stem(n),
+                 "language": pressing.language_of(n, marks), "named": pressing.named_language(n) is not None,
+                 "here": key in on_disk} for key, n in sorted(names.items())]
+        used = [c["files"]["tbc"]["name"] for c in (m.doc.get("sources") or {}).get("captures") or []
+                if (c.get("files") or {}).get("tbc")]
+        language = pressing.in_use(names.values(), chosen, marks)
+        return {"captures": rows, "language": language, "chosen": chosen, "marks": marks,
+                "counts": {code: len(v) for code, v in pressing.groups(names.values(), marks).items()},
+                "archive": archive, "read": bool(self._item_captures(ws.episode)),
+                "redo": any(pressing.language_of(n, marks) != language for n in used), "used": bool(used)}
+
+    def set_pressing(self, episode: str | EpisodeId, language: str, marks: dict[str, str] | None = None, *,
+                     actor: str) -> bool:
+        """Use the captures of the pressing in ``language``; ``marks``: the person's corrections of single captures
+        ({file name: language}). Refused while the episode runs. True when something changed."""
+        from fstk.core.fsio import atomic_write_json
+        from fstk.core.timeutil import utc_now_iso
+        from fstk.workspace import pressing
+
+        if language not in pressing.LANGUAGES or any(v not in pressing.LANGUAGES for v in (marks or {}).values()):
+            raise FstkError(f"unknown language {language!r}")
+        ws = self.workspace(episode)
+        m = ws.store.load()
+        now, now_marks = pressing.choice(m)
+        view = self.pressing_view(episode)
+        # a correction that says what the file name already says is none
+        marks = {s: v for s, v in (marks if marks is not None else now_marks).items()
+                 if v != pressing.language_of(s + ".tbc")}
+        found = pressing.groups([c["stem"] + ".tbc" for c in view["captures"]], marks)
+        if found and language not in found:
+            raise FstkError(f"{ws.episode} has no {pressing.name_of(language)} capture")
+        if (now, now_marks) == (language, marks):
+            return False
+        item = self.queue_item(ws.episode)              # waiting in the queue is no obstacle: it starts with this
+        blocked = self.run_blocker(episode) if item is None or item.status == "running" else ""
+        if blocked:
+            raise FstkError(f"The pressing cannot be changed while the episode runs. {blocked}")
+        with ws.store.transaction(by=actor, reason=f"pressing: {pressing.name_of(language)}") as mm:
+            mm.set(pressing.FIELD, language, by=actor, note="picked in the Pressing window")
+            if marks or now_marks:
+                mm.set(pressing.MARKS, marks, by=actor, note="languages set by hand")
+        folder = self.profile.root("reports", ws.episode)
+        folder.mkdir(parents=True, exist_ok=True)
+        atomic_write_json(folder / pressing.CHOICE_FILE, {"schema": "fstk-pressing-choice-v1", "language": language,
+                                                          "marks": marks, "by": actor, "utc": utc_now_iso()})
+        return True
+
+    def restart_for_pressing(self, episode: str | EpisodeId, *, actor: str) -> Path:
+        """Prepare the episode again from its captures: the last intake restarts at its first step (the download,
+        which fetches only what is missing; else the capture list), or a new one is planned when there is none."""
+        for job in reversed(self.jobs(episode)):                # named by their time: the newest first
+            plan = self.job_plan(episode, job) or {}
+            steps = {s.get("stage"): s["id"] for s in plan.get("steps") or []}
+            first = steps.get("archive-download") or steps.get("capture-inventory")
+            if job.startswith("intake-") and first:
+                with contextlib.suppress(FstkError):
+                    return self.restart_from(episode, job, first, actor)[0]
+        return self.write_intake_plan(episode)
 
     def set_copies(self, episode: str | EpisodeId, n: int, *, actor: str = "operator") -> bool:
         """Give an episode its copy count. Before anything is downloaded any count from 1 to 12; after that it can

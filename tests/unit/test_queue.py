@@ -456,9 +456,10 @@ def test_while_a_restart_waits_only_downloads_start_and_they_do_not_hold_it_up(t
     runner._dispatch()
     assert started == [dl.id] and store.get(dv.id).status == QUEUED
     runner.active.clear()
-    store.get(dl.id).status = QUEUED
-    runner._dispatch()                                   # its download was already done: not started again
-    assert started == [dl.id]
+    store.get(dl.id).status, store.get(dl.id).job = QUEUED, "intake-a"
+    runner._note_download(store.get(dl.id), {"steps": {"download": {"status": "passed"}}})
+    runner._dispatch()                                   # its download is done: not started again
+    assert started == [dl.id] and runner.restart_hold(dl) == "held"
 
     class Alive:
         def is_alive(self):
@@ -474,7 +475,41 @@ def test_while_a_restart_waits_only_downloads_start_and_they_do_not_hold_it_up(t
     runner.active[dl.id] = (Alive(), Eng())
     assert runner.busy() and not runner.busy(ignore_downloads=True)
     runner.resume_new()
-    assert runner._held_starts == set()
+    assert runner.restart_hold(dl) == ""
+
+
+@pytest.mark.parametrize("ended", ["cancelled", "blocked", "failed", "interrupted"])
+def test_a_download_that_ended_early_starts_again_while_a_restart_waits(tmp_path, monkeypatch, ended):
+    """Owner 2026-12-23: "downloads don't stop and wait for an update before beginning". An item could start only
+    once while a restart waited, so a download stopped (or blocked, or cut off) and added again sat in "Waiting for
+    restart" behind an encode."""
+    store = QueueStore(tmp_path / "queue.json")
+    runner = QueueRunner(store, planner=lambda e, k: None, engine_factory=lambda *a: None)
+    dl, _ = store.add_plan("DS9:S02E04", "a.plan.json", "intake-a")
+    store.running = True
+    runner.wind_down()
+    started = []
+    from fstk.workflow.engine import HEAVY
+
+    def run(it):
+        started.append(it.id)
+        HEAVY.arrive(it.job)                             # as every real run does, or later runs would wait for it
+
+    monkeypatch.setattr(runner, "_run_item", run)
+    runner._dispatch()
+    runner.active.clear()
+    state = {"steps": {"download": {"status": ended}, "inventory": {"status": "interrupted" if ended == "interrupted" else "blocked"}}}
+    dl.status, dl.detail = outcome(state, ended == "cancelled")
+    runner._note_download(dl, state)
+    if ended == "interrupted":                           # it put itself back in the queue: tried again a little later
+        runner._dispatch()
+        assert started == [dl.id] and runner.restart_hold(dl) == ""
+        runner._held_retry[dl.id] = 0.0
+    else:
+        again, new = store.add_plan("DS9:S02E04", "a.plan.json", "intake-a")
+        assert new and again is dl
+    runner._dispatch()
+    assert started == [dl.id, dl.id]
 
 
 def test_a_held_item_reads_waiting_for_restart_and_start_anyway_lets_it_run(tmp_path, monkeypatch):

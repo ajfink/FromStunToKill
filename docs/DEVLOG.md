@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP294 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP295 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP293 (CP283–293 pushed 2026-12-23 at the owner's request; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP295 (Claude): a waiting restart never holds back a download, also one that was stopped, blocked or cut off and added again.
 - CP294 (Claude): the color conversion works with any FFmpeg; the Mac needs no other one.
 - CP293 (Claude): a shared folder that does not answer no longer stops the window; a stuck window logs where it is stuck; parts loaded later always match the version that started.
 - CP292 (Claude): one pressing per episode, English or another named language (ADR 0027); S02E02's mixed captures repair themselves.
@@ -5573,3 +5574,11 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - `brew install ffmpeg-full` (CP290) is `ffmpeg` again.
 - **Windows CI (CP293 run 51451915227, twice):** "not enough space on the disk". A CP283 test made six empty 80 GB captures; Windows sets that space aside. The files are a millionth of the size now.
 - Full suite on Linux: 1497 passed, 3 skipped; ruff passed.
+
+## CP295 — a waiting restart never holds back a download (2026-12-23)
+
+- **Owner:** "Change it so downloads don't stop and wait for an update before beginning if added while a restart-blocking stage is active."
+- Since 2026-12-02 an intake may start while a restart waits, but each item only once. One that was stopped, blocked for space or cut off and then added again or retried read "Waiting for restart" until the restart (reproduced with the real engine; a download added for the first time did start). Seen on the Flex: S02E04's intake waiting while S02E03 encoded. That this was the reason there is likely, not confirmed (its log is not on the share).
+- Now the rule is whether the job's download is finished (`QueueRunner._may_download`). When it is, the item waits for the restart; its later steps are the ones that would hold the restart up. A run that puts itself back in the queue without downloading is tried again after a minute.
+- The restart still does not wait for downloads: it stops them and they carry on from what is on disk.
+- Full suite on Linux: 1501 passed, 3 skipped; ruff passed.

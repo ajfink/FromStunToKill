@@ -51,3 +51,16 @@ def test_older_orc_lines_without_a_path_count_whole_words_only():
 def test_a_label_in_the_episode_title_does_not_decide_when_the_file_name_ends_in_one():
     line = r"tbc_source: Loaded 'Z:\x\VOY-S01E01-Caretaker M1 Edition-L1.tbc' — NTSC TBC Composite (10 frames)"
     assert loaded_label(line, ["L1", "M1"]) == "L1"
+
+
+def test_numbered_captures_are_known_by_their_file():
+    """Legion 2026-12-23, S02E02: captures C5-C9, files ending in L1, L3-BAD, M1, P1, P2. The finished render was
+    refused with "labels={'C5': 0, ...}"."""
+    files = {"C5": "DS9-S02E02-The Circle-L1.tbc", "C6": "DS9-S02E02-The Circle-L3-BAD.tbc",
+             "C8": "DS9-S02E02-The Circle-P1.tbc"}
+    lines = [f"tbc_source: Loaded 'Z:\\DS9-S02E02-LaserDisc-Copies\\{f}' — NTSC TBC Composite (83146 frames)"
+             for f in files.values()]
+    assert [loaded_label(line, list(files), files) for line in lines] == list(files)
+    assert loaded_label(lines[0], list(files)) is None
+    result = validate_render_evidence("\n".join(lines[:2]), list(files), 1, 1, [], files=files)
+    assert result["loaded_per_capture"] == {"C5": 1, "C6": 1, "C8": 0}                      # one missing: still said

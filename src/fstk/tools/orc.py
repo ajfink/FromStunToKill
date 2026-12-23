@@ -99,17 +99,23 @@ def reported_pressing_groups(text: str) -> list[tuple[int, ...]] | None:
 LOADED_PATH_RE = re.compile(r"Loaded\s+'([^']+)'", re.IGNORECASE)
 
 
-def loaded_label(line: str, labels: list[str]) -> str | None:
+def loaded_label(line: str, labels: list[str], files: dict[str, str] | None = None) -> str | None:
     """The one capture a tbc_source Loaded line is about, or None.
 
-    A capture file is named ...-<label>.tbc, so the label at the end of the file name decides. Otherwise
+    ``files`` ({label: file name}) decides when the line names a file: numbered captures (C1, C2, …) carry names
+    that do not end in their label (Legion 2026-12-23, S02E02: a finished 45-minute render was refused).
+    Without it, a capture file is named ...-<label>.tbc, so the label at the end of the file name decides. Otherwise
     (older Orc wrote "Loaded TBC Source P1"), the longest label that stands as a whole word: P1 must not
     be counted again for P1B's line.
     """
     by_fold = {label.casefold(): label for label in labels}
     path = LOADED_PATH_RE.search(line)
     if path:
-        stem = re.split(r"[\\/]", path.group(1))[-1].rsplit(".", 1)[0]
+        name = re.split(r"[\\/]", path.group(1))[-1]
+        for label in labels:
+            if files and str(files.get(label) or "").casefold() == name.casefold():
+                return label
+        stem = name.rsplit(".", 1)[0]
         tail = re.split(r"[-_ ]", stem)[-1].casefold()
         if tail in by_fold:
             return by_fold[tail]
@@ -161,11 +167,12 @@ def block_pair_issues(reports: list[dict], n: int, frames: int, pads: dict[int, 
 
 
 def validate_render_evidence(text: str, labels: list[str], expected_frames: int,
-                             actual_frames: int, groups, *, alignment_map=None) -> dict:
+                             actual_frames: int, groups, *, alignment_map=None,
+                             files: dict[str, str] | None = None) -> dict:
     loaded_lines = [line for line in text.splitlines() if LOADED_RE.search(line)]
     loaded_counts = dict.fromkeys(labels, 0)
     for line in loaded_lines:
-        label = loaded_label(line, labels)
+        label = loaded_label(line, labels, files)
         if label is not None:
             loaded_counts[label] += 1
     written = [int(value.replace(",", "")) for value in WRITTEN_RE.findall(text)]

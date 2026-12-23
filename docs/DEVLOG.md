@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP295 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP296 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP293 (CP283–293 pushed 2026-12-23 at the owner's request; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP296 (Claude): numbered captures (C1, C2, …) pass the render check; a render Orc finished is checked again, not redone; dropout correction by default really reaches new stacks.
 - CP295 (Claude): a waiting restart never holds back a download, also one that was stopped, blocked or cut off and added again.
 - CP294 (Claude): the color conversion works with any FFmpeg; the Mac needs no other one.
 - CP293 (Claude): a shared folder that does not answer no longer stops the window; a stuck window logs where it is stuck; parts loaded later always match the version that started.
@@ -5582,3 +5583,10 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - Now the rule is whether the job's download is finished (`QueueRunner._may_download`). When it is, the item waits for the restart; its later steps are the ones that would hold the restart up. A run that puts itself back in the queue without downloading is tried again after a minute.
 - The restart still does not wait for downloads: it stops them and they carry on from what is on disk.
 - Full suite on Linux: 1501 passed, 3 skipped; ruff passed.
+
+## CP296 — S02E02's good render was refused; dropout correction never reached new stacks (2026-12-23)
+
+- **Found (Legion bundle, CP295, S02E02):** CP292 worked (5 US captures lined up, 83,146 frames rendered in 44 min, whole master decoded), then `stack-render` failed with "expected one Loaded line per capture; … labels={'C5': 0, …}". The check looked for each capture's label at the end of its file name. Captures are numbered C1, C2, … when the names are not all plain labels (`L3-BAD`, two pressings), so it could never match: no numbered set of captures could pass. The check now goes by the recorded file names. The bundle's own log passes it.
+- **A finished render is not thrown away:** when Orc ended by itself with every frame written, from the same project text, the next run checks that file again (`finished_render`). If it is refused once more, the run after that renders afresh.
+- **CP291's default did not work:** `stack-reference` names the master before it exists, which `dropout_correction_reason` read as "already rendered". So a stack lined up since then was rendered without the correction, whatever the setting: S02E02 for certain. It now goes by what a render or a later step recorded. Stacks already rendered keep what they had, as decided on 2026-12-22.
+- Full suite on Linux: 1504 passed, 3 skipped; ruff passed.

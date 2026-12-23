@@ -748,6 +748,84 @@ def test_a_single_capture_delivery_plan_asks_for_it_and_a_stack_does_not(env):
     assert next(s["params"] for s in every["steps"] if s["stage"] == "stack-render")["dropout_correct"] is True
 
 
+def test_a_stack_only_lined_up_so_far_gets_the_settings_dropout_correction(env):
+    """Legion 2026-12-23, S02E02: lining up already names the master's file, which was read as "already rendered", so
+    the setting (on by default since CP291) never reached a new stack."""
+    from fstk.workflow.plans import delivery_plan
+
+    _, ws, _ = env
+    run(env, [REF], "lined-up", orc=FakeOrc())
+    with ws.store.transaction(by="t", reason="t") as m:
+        assert m.artifact("stack_master")
+        m.set("mode.dvd_reference_available", False, by="t", note="t")
+    for setting in (True, False):
+        plan = delivery_plan(ws.store.load(), dropouts_every_episode=setting)
+        params = next(s["params"] for s in plan["steps"] if s["stage"] == "stack-render")
+        assert params.get("dropout_correct", False) is setting
+
+
+def test_a_render_orc_finished_is_checked_again_not_rendered_again(env, monkeypatch):
+    """Legion 2026-12-23, S02E02: the check refused a good 45-minute render; trying again must not redo it."""
+    from types import SimpleNamespace
+
+    import fstk.stages.stack as stack
+
+    prof, ws, _ = env
+    render_only = {**RENDER, "after": []}                  # as in a delivery: the captures are lined up already
+    run(env, [REF], "k0", orc=FakeOrc())
+    real = stack.validate_render_evidence
+    wrong = {"on": True}
+
+    def check(*a, **kw):
+        got = real(*a, **kw)
+        return {**got, "ok": False, "issues": ["a wrong check"]} if wrong["on"] else got
+
+    monkeypatch.setattr(stack, "validate_render_evidence", check)
+    assert run(env, [render_only], "k1", orc=FakeOrc(), ffmpeg=FakeFF())["steps"]["render"]["status"] == "failed"
+    master = prof.root("prores", EP) / "S01E20-stack-master.mkv"
+    partial = master.with_name("S01E20-stack-master.partial.mkv")
+    partial.write_bytes(b"the finished picture")
+    project = prof.root("stack", EP) / "stack-full-ds9-s01e20-lossless.partial.orcprj"
+    n = len(project_source_labels(project))
+    files = [f"DS9-S01E20-In the Hands of the Prophets-{x}.tbc" for x in project_source_labels(project)]
+    log = ws.log_dir("k1") / "render" / "orc-render.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+
+    def write_log(end="EXIT: [0] after 2647.5s", frames=FRAMES):
+        log.write_text("\n".join([
+            "", "[2126-12-23T22:00:00+00:00] RUN: orc-cli other.orcprj --process", "[2126-12-23T22:00:01+00:00] EXIT: [1] after 1.0s",
+            "", f'[2126-12-23T22:50:07+00:00] RUN: orc-cli "{project}" --process',
+            *(f"[orc-cli] tbc_source: Loaded 'Z:\\x\\{f}' — NTSC TBC Composite (1000 frames)" for f in files),
+            'StackerStage: {"inputs": [' + ",".join(str(i + 1) for i in range(n)) + f'], "pairs": {n * (n - 1) // 2}}}',
+            "unrecoverable samples: 0", f"VideoSink: Successfully wrote {frames} frames to: Z:\\m\\{partial.name}",
+            f"[2126-12-23T23:34:14+00:00] {end}", ""]))
+
+    class NoRender(FakeOrc):
+        def process_project(self, *a, **kw):
+            raise AssertionError("rendered again")
+
+    write_log()
+    assert run(env, [render_only], "k2", orc=NoRender(), ffmpeg=FakeFF())["steps"]["render"]["issues"] == ["a wrong check"]
+    assert partial.exists() and not project.exists()          # refused again: the next run renders it afresh
+    orc = FakeOrc()
+    state = run(env, [render_only], "k3", orc=orc, ffmpeg=FakeFF())           # (and leaves its project once more)
+    assert state["steps"]["render"]["status"] == "failed" and project.exists()
+    partial.write_bytes(b"the finished picture")
+    wrong["on"] = False
+    ctx = SimpleNamespace(log_dir=ws.log_dir("k4") / "render")
+    wanted = project.read_text()
+    assert stack.finished_render(ctx, partial, project, wanted, FRAMES)
+    assert stack.finished_render(ctx, partial, project, wanted + " ", FRAMES) is None       # other captures/settings
+    assert stack.finished_render(ctx, partial, project, wanted, FRAMES + 1) is None
+    for bad in ({"end": "EXIT: [1] after 3.0s"}, {"frames": FRAMES - 1}):                   # stopped or incomplete
+        write_log(**bad)
+        assert stack.finished_render(ctx, partial, project, wanted, FRAMES) is None
+    write_log()
+    state = run(env, [render_only], "k4", orc=NoRender(), ffmpeg=FakeFF())
+    assert state["steps"]["render"]["status"] == "passed", state["steps"]["render"].get("issues")
+    assert master.read_bytes() == b"the finished picture" and not partial.exists()
+
+
 @pytest.mark.parametrize(("made", "again"), [("off", False), (None, False), ("interpolate (Orc)", True)])
 def test_a_stack_already_rendered_keeps_what_it_was_made_with(env, made, again):
     """Owner 2026-12-22: on by default. A finished episode must not render its master again for that: its captures
@@ -761,6 +839,8 @@ def test_a_stack_already_rendered_keeps_what_it_was_made_with(env, made, again):
         m.set_artifact("stack_master", root="prores", name="S01E20-stack-master.mkv")
         if made:
             m.set("stack.dropout_correction", made, by="t")
+        else:                                           # rendered before CP216: later steps have measured it
+            m.set("video.frames", 800, by="t", note="t")
     for setting in (True, False):
         plan = delivery_plan(ws.store.load(), dropouts_every_episode=setting)
         params = next(s["params"] for s in plan["steps"] if s["stage"] == "stack-render")

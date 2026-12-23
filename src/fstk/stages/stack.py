@@ -403,9 +403,44 @@ def dropout_correction_reason(manifest, *, every_episode: bool = False) -> str:
         return "one capture"
     if manifest.episode.series not in TREK_SERIES:
         return "not a Star Trek disc"
-    if manifest.artifact("stack_master"):
+    # Not the "stack_master" artifact: lining up the captures already names that file, before it is rendered (Legion
+    # 2026-12-23, S02E02: read as rendered, so the setting never reached a new stack). Every render since CP216
+    # records what it did; an older one shows by the values the steps after it measured.
+    if manifest.is_set("stack.dropout_correction") or manifest.is_set("video.frames"):
         every_episode = manifest.get("stack.dropout_correction") not in (None, "off")
     return "the app setting: every episode" if every_episode else ""
+
+
+def finished_render(ctx, partial: Path, project: Path, wanted: str, frames: int):
+    """(Orc's result, its output) of an earlier render that Orc finished but whose check then failed, or None: the
+    step then checks that file again instead of rendering for another hour (Legion 2026-12-23, S02E02). Only when it
+    was made from exactly this project text, Orc ended by itself after writing every frame to this file, and the file
+    has not changed since."""
+    import re
+    from datetime import datetime
+
+    from fstk.tools.process import ProcessResult
+
+    try:
+        if not partial.is_file() or not partial.stat().st_size or project.read_text(encoding="utf-8") != wanted:
+            return None
+        logs = sorted(ctx.log_dir.parent.parent.glob(f"*/{ctx.log_dir.name}/orc-render.log"),
+                      key=lambda p: p.stat().st_mtime) if ctx.log_dir else []
+        if not logs:
+            return None
+        text = logs[-1].read_text(encoding="utf-8", errors="replace")
+        begin = [m.start() for m in re.finditer(r"(?m)^\[[^\]\n]+\] RUN: ", text)]
+        section = text[begin[-1]:] if begin else ""
+        ended = re.search(r"(?m)^\[([^\]\n]+)\] EXIT: \[0\] after ([\d.]+)s\s*$", section)
+        wrote = re.search(r"Successfully wrote ([\d,]+) frames to: (.+?)\s*$", section, re.MULTILINE)
+        if (project.name not in section.split("\n", 1)[0] or ended is None or wrote is None
+                or int(wrote[1].replace(",", "")) != frames or Path(wrote[2].replace("\\", "/")).name != partial.name
+                or partial.stat().st_mtime > datetime.fromisoformat(ended[1]).timestamp() + 60):
+            return None
+    except (OSError, ValueError):
+        return None
+    lines = section.splitlines()
+    return ProcessResult(["orc-cli"], 0, float(ended[2]), None, lines[-12:], logs[-1]), section
 
 
 @register
@@ -577,7 +612,6 @@ class StackRender(Stage):
             # stopped half way never leaves a file under the master's name.
             final_master = master
             master = master.with_name(master.stem + ".partial" + master.suffix)
-            master.unlink(missing_ok=True)                    # a stopped earlier render's: never part of anything
             tmp_render = render.with_name(render.stem + ".partial.orcprj")
             render_text = stripped.text
             paths = {label: Path(p) for label, p in (d.get("paths") or {}).items()}
@@ -592,26 +626,39 @@ class StackRender(Stage):
                     ctx.report(None, f"rebound {len(rewrites)} capture path(s) in the stack project to where the "
                                      "captures are now")
             dropouts = bool(d.get("dropout_correct"))
-            atomic_write_bytes(tmp_render, lossless_render_project(render_text, master,
-                                                                   dropout_correct=dropouts).encode())
+            wanted = lossless_render_project(render_text, master, dropout_correct=dropouts)
+            finished = finished_render(ctx, master, tmp_render, wanted, int(d["frames"]))
+            if finished is None:
+                master.unlink(missing_ok=True)                # a stopped earlier render's: never part of anything
+            atomic_write_bytes(tmp_render, wanted.encode())
             render_target = tmp_render
             master.parent.mkdir(parents=True, exist_ok=True)
-            ctx.report(None, (f"Orc render of {len(labels)} captures (lossless FFV1)" if len(labels) > 1 else
-                              f"Orc decode of the one capture {labels[0]}, nothing to stack (lossless FFV1)")
-                       + ("; dropouts corrected" if dropouts else ""))
-            from fstk.tools.progress_lines import LineProgress
+            if finished is None:
+                ctx.report(None, (f"Orc render of {len(labels)} captures (lossless FFV1)" if len(labels) > 1 else
+                                  f"Orc decode of the one capture {labels[0]}, nothing to stack (lossless FFV1)")
+                           + ("; dropouts corrected" if dropouts else ""))
+                from fstk.tools.progress_lines import LineProgress
 
-            res, text = orc.process_project(render_target, cancel=ctx.cancel,
-                                            on_line=LineProgress(ctx.report, total_frames=int(d["frames"]), span=0.88,
-                                                                 label="Orc render"))
+                res, text = orc.process_project(render_target, cancel=ctx.cancel,
+                                                on_line=LineProgress(ctx.report, total_frames=int(d["frames"]),
+                                                                     span=0.88, label="Orc render"))
+            else:
+                res, text = finished
+                ctx.resume_from(0.9, "the picture an earlier run finished rendering is kept; checking it again")
             ctx.check_cancel()
             if not master.is_file() or master.stat().st_size == 0:
                 raise ArtifactError(f"Orc produced no stack master ({res.describe()}); if this Orc build rejects "
                                     "ffmpeg_format mkv-ffv1 the log above says so")
             ctx.report(0.9, "decoding the master to count its frames")
-            actual = self._decoded_frames(ff, ctx, master, int(d["frames"]))
+            try:
+                actual = self._decoded_frames(ff, ctx, master, int(d["frames"]))
+            except ArtifactError:
+                if finished is not None:
+                    tmp_render.unlink(missing_ok=True)        # kept once and still bad: rendered afresh next time
+                raise
             evidence = validate_render_evidence(text, labels, int(d["frames"]), actual, d["groups"],
-                                                alignment_map=d.get("alignment_map"))
+                                                alignment_map=d.get("alignment_map"),
+                                                files={label: p.name for label, p in paths.items()})
             codec = ff.probe(master).only("video").raw.get("codec_name")
             evidence["master_codec"] = codec
             if codec not in LOSSLESS_MASTER_CODECS:
@@ -624,6 +671,8 @@ class StackRender(Stage):
                 os.replace(master, final_master)
                 atomic_write_bytes(render, lossless_render_project(render_text, final_master,
                                                                    dropout_correct=dropouts).encode())
+                tmp_render.unlink(missing_ok=True)
+            elif finished is not None:
                 tmp_render.unlink(missing_ok=True)
             master = final_master
         render_now = Path(d["render_project"])

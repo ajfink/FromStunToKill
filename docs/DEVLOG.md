@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP303 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP304 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP296 (CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP304 (Claude): a combined master handed over from another computer is used as it is, also when the captures are deleted.
 - CP303 (Claude): captures are decoded and lined up while the others still download (ADR 0032); Make the finished file asks before replacing finished work.
 - CP302 (Claude): the caption band S03E17 kept is cut (also S03E16, S04E03-E06, E15); Skip human reviews (ADR 0031); a debug log of each finished episode in developer mode.
 - CP301 (Claude): two settings in Settings › Folders: copy the DVD into the working folder (ADR 0030), delete captures automatically; faster CI.
@@ -5659,3 +5660,11 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - The download says a file is verified only after recording it as checked; before, a reader could look just too early.
 - **Make the finished file** (also Run without a DVD): `Engine.look_ahead` works out, without saving anything, which finished steps would run again. If any made files, or a new finished file would be made beside an existing one, a question lists them; Cancel is the default. The look runs off the window's thread and tells files by size and date.
 - Full suite on Linux: 1588 passed, 3 skipped; ruff passed.
+
+## CP304 — a handed-over master is not made again (2026-12-24)
+
+- **Owner:** "S02E01 blocked on Mint at the "Combine capture" stage even though the stack master was shared over and the captures already deleted from LenovoFlex."
+- **Cause:** whether a master was made with Orc's Dropout Correction was read from its render project (`…-lossless.orcprj`), which does not travel with a hand-off. Without it the master counted as made without the correction. Since CP291 the correction is on for stacks, so the step wanted to move the good master aside and render it again: "capture folder missing". Nothing was changed on disk: the step stopped before that.
+- **Fix** (`stages/stack.py`): without the render project, the value the render recorded (`stack.dropout_correction`, in the manifest, which does travel) decides. And a finished master made the other way is kept, with a note in the report, when the captures to make it again are not on this computer.
+- To carry on: Retry on the Queue tab.
+- Full suite on Linux: 1590 passed, 3 skipped; ruff passed.

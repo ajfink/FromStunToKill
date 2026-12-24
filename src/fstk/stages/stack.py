@@ -458,6 +458,15 @@ def dropout_correction_reason(manifest, *, every_episode: bool = False) -> str:
     return "the app setting: every episode" if every_episode else ""
 
 
+def made_with_correction(render_project: Path, manifest) -> bool:
+    """Was the master rendered with Orc's Dropout Correction? Its render project says; a master handed over from
+    another computer comes without that file, and then the value its render recorded does (Minty 2026-12-24, S02E01:
+    read as made without it, so a good master was to be rendered again from captures the sender had deleted)."""
+    if render_project.is_file():
+        return has_dropout_correct(render_project.read_text(encoding="utf-8"))
+    return manifest.get("stack.dropout_correction") not in (None, "off")
+
+
 def finished_render(ctx, partial: Path, project: Path, wanted: str, frames: int):
     """(Orc's result, its output) of an earlier render that Orc finished but whose check then failed, or None: the
     step then checks that file again instead of rendering for another hour (Legion 2026-12-23, S02E02). Only when it
@@ -515,14 +524,21 @@ class StackRender(Stage):
         master = ctx.root("prores") / f"{ctx.episode.code}-stack-master.mkv"
         reuse = master.exists() and not params.get("replace_existing_master")
         set_aside = None
-        dropouts = bool(params.get("dropout_correct"))
+        dropouts = corrected = bool(params.get("dropout_correct"))
+        kept = ""
         render_project = ctx.root("stack") / f"{project.stem}-lossless.orcprj"
         if reuse:
             # Dropout correction changes the master (CP216): one rendered the other way is moved aside (kept, never
             # deleted) and rendered again. A master with no render project beside it was rendered without it.
-            had = render_project.is_file() and has_dropout_correct(render_project.read_text(encoding="utf-8"))
-            if had != dropouts:
-                set_aside = master.with_name(master.stem + (".with" if had else ".without")
+            corrected = made_with_correction(render_project, m)
+            if corrected != dropouts:
+                try:
+                    _render_capture_paths(ctx, m)
+                except GateError:          # nothing here to render it from again: a finished master is worth more
+                    kept = (f"; it was made {'with' if corrected else 'without'} dropout correction and is kept so, "
+                            "because the captures are not on this computer")
+            if corrected != dropouts and not kept:
+                set_aside = master.with_name(master.stem + (".with" if corrected else ".without")
                                              + "-dropout-correction" + master.suffix)
                 reuse = False
         if reuse:
@@ -581,7 +597,7 @@ class StackRender(Stage):
             master_note += "; Orc corrects dropouts"
         return StepPlan(self.id, params, inputs=[project], outputs=[master, report], space=space,
                         summary=(f"reuse the lossless master {master.name}"
-                                 + (f" without its {pads.count} time-code PAD frames" if pads.count else "")
+                                 + (f" without its {pads.count} time-code PAD frames" if pads.count else "") + kept
                                  if reuse else f"render {project.name} → {master.name} (FFV1){master_note}"),
                         data={"project": str(project), "render_project": str(render_project), "master": str(master),
                               "report": str(report), "frames": frames, "recorded_frames": recorded,
@@ -590,7 +606,8 @@ class StackRender(Stage):
                               "alignment_map": m.get("stack.alignment_map"),
                               "paths": {label: str(p) for label, p in paths.items()},
                               "set_aside": str(set_aside) if set_aside else "",
-                              "dropout_correct": dropouts})
+                              "dropout_correct": dropouts, "corrected": corrected if reuse else dropouts,
+                              "kept_as_made": kept.lstrip("; ") if reuse else ""})
 
     def run(self, ctx, plan):
         orc, ff = ctx.tool("orc"), ctx.tool("ffmpeg")
@@ -634,7 +651,8 @@ class StackRender(Stage):
                                   f"(removed earlier, {kept.name} kept). Not touched")
                 if migration:
                     expected = migration["frames"]
-                    self._record_render_project(Path(d["render_project"]), stripped.text, master)
+                    self._record_render_project(Path(d["render_project"]), stripped.text, master,
+                                                bool(d["corrected"]))
             if expected is None:
                 expected = actual
             if actual != int(expected):
@@ -722,10 +740,11 @@ class StackRender(Stage):
             elif finished is not None:
                 tmp_render.unlink(missing_ok=True)
             master = final_master
-        render_now = Path(d["render_project"])
-        corrected = render_now.is_file() and has_dropout_correct(render_now.read_text(encoding="utf-8"))
+        corrected = bool(d["corrected"])
         correction = ({"applied": True, "method": "interpolate", "stage": "Orc Dropout Correction",
                        "set_aside": d.get("set_aside") or ""} if corrected else {"applied": False})
+        if d.get("kept_as_made"):
+            correction["note"] = d["kept_as_made"]
         atomic_write_json(d["report"], {
             "schema": "fstk-stack-render-v1", "created_utc": utc_now_iso(), "episode": str(ctx.episode),
             "orc_exit_code": exit_code, "orc": res_desc, "project": str(project), "master": str(master),
@@ -762,15 +781,14 @@ class StackRender(Stage):
             sidecar.collect({label: p.with_name(p.name + ".json") for label, p in paths.items()}, ctx.root("reports"))
 
     @staticmethod
-    def _record_render_project(render: Path, stack_text: str, master: Path) -> None:
+    def _record_render_project(render: Path, stack_text: str, master: Path, corrected: bool) -> None:
         """The render project records what the master holds: after its PADs are gone it is rewritten without
         them (the old one kept as ``…-with-timecode-pads.orcprj``)."""
         if render.is_file():
             keep = render.with_name(render.stem + "-with-timecode-pads.orcprj")
             if not keep.exists():
                 atomic_write_bytes(keep, render.read_bytes())
-        had = render.is_file() and has_dropout_correct(render.read_text(encoding="utf-8"))
-        atomic_write_bytes(render, lossless_render_project(stack_text, master, dropout_correct=had).encode())
+        atomic_write_bytes(render, lossless_render_project(stack_text, master, dropout_correct=corrected).encode())
 
     @staticmethod
     def _decoded_frames(ff, ctx, master: Path, expected: int) -> int:

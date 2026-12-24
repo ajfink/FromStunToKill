@@ -879,3 +879,47 @@ def test_a_master_rendered_without_dropout_correction_is_kept_and_rendered_again
     again = run(env, [REF, corrected], "d3", orc=FakeOrc(), ffmpeg=FakeFF())   # now it matches: reused
     assert json.loads((prof.root("reports", EP) / "stack-render.json").read_text())["evidence"]["reused"] is True
     assert again["steps"]["render"]["status"] == "passed"
+
+
+def _captures_deleted(prof, ws):
+    folder = prof.episode_downloads(EP, ws.store.load().doc["sources"])
+    folder.rename(folder.with_name(folder.name + "-deleted"))
+
+
+class _NoRender(FakeOrc):
+    def process_project(self, *a, **k):
+        raise AssertionError("the master must not be rendered again")
+
+
+def test_a_handed_over_master_is_used_without_its_render_project_or_the_captures(env):
+    """Minty 2026-12-24, S02E01: the master came over from the Flex, which had deleted its captures. Its render
+    project is not among the files that travel, so the master was read as made without dropout correction and the
+    step wanted to render it again: "capture folder missing"."""
+    prof, ws, _ = env
+    corrected = {**RENDER, "params": {**RENDER["params"], "dropout_correct": True}}
+    assert run(env, [REF, corrected], "d1", orc=FakeOrc(), ffmpeg=FakeFF())["steps"]["render"]["status"] == "passed"
+    master = prof.root("prores", EP) / "S01E20-stack-master.mkv"
+    before = master.read_bytes()
+    for p in prof.root("stack", EP).glob("*-lossless.orcprj"):
+        p.unlink()
+    _captures_deleted(prof, ws)
+    state = run(env, [{**corrected, "after": []}], "d2", orc=_NoRender(), ffmpeg=FakeFF())
+    assert state["steps"]["render"]["status"] == "passed", state["steps"]["render"].get("issues")
+    assert master.read_bytes() == before and not list(master.parent.glob("*-dropout-correction*"))
+    rep = json.loads((prof.root("reports", EP) / "stack-render.json").read_text())
+    assert rep["evidence"]["reused"] is True and rep["dropout_correction"]["applied"] is True
+    assert ws.store.load().get("stack.dropout_correction") == "interpolate (Orc)"
+
+
+def test_a_master_made_the_other_way_is_kept_when_the_captures_are_gone(env):
+    """Nothing here could render it again: the finished master is used as it was made, and the report says so."""
+    prof, ws, _ = env
+    assert run(env, [REF, RENDER], "d1", orc=FakeOrc(), ffmpeg=FakeFF())["steps"]["render"]["status"] == "passed"
+    _captures_deleted(prof, ws)
+    corrected = {**RENDER, "params": {**RENDER["params"], "dropout_correct": True}, "after": []}
+    state = run(env, [{**corrected, "after": []}], "d2", orc=_NoRender(), ffmpeg=FakeFF())
+    assert state["steps"]["render"]["status"] == "passed", state["steps"]["render"].get("issues")
+    rep = json.loads((prof.root("reports", EP) / "stack-render.json").read_text())
+    assert rep["dropout_correction"]["applied"] is False
+    assert "made without dropout correction and is kept so" in rep["dropout_correction"]["note"]
+    assert ws.store.load().get("stack.dropout_correction") == "off"

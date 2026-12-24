@@ -116,8 +116,8 @@ def file_transfer_line(item: FileTransferSnapshot) -> str:
         return f"{label} · checking MD5 {checked}"
     if item.state == "waiting":
         return f"{label} · retrying"
-    if item.state == "starting":
-        return f"{label} · starting"
+    if item.state in ("starting", "preparing"):
+        return f"{label} · starting" if item.state == "starting" else label
     if item.stalled_for is not None:
         return f"{label} · stalled {int(item.stalled_for)} s"
     return f"{label} · {speed(item.rate) or 'measuring speed'}"
@@ -143,6 +143,9 @@ def file_row(item: FileTransferSnapshot) -> FileRow:
 
     gib = 1024 ** 3
     total = max(1, item.total)
+    if item.state == "preparing":           # work on a capture that is here already (ADR 0032): a share, not bytes
+        return FileRow(item.name, "running", min(max(item.done / total, 0.0), 1.0), None,
+                       "done now, while the other captures are still downloading")
     status = FILE_STATE_WORDS.get(item.state, item.state)
     if item.state == "checking":
         fraction = item.checking_done / total
@@ -504,7 +507,7 @@ class ProgressTracker:
             with self._files_lock:
                 step.files.pop(name, None)
             return
-        if state not in ("starting", "downloading", "checking", "waiting"):
+        if state not in ("starting", "downloading", "checking", "waiting", "preparing"):
             return
         with self._files_lock:
             item = step.files.get(name)

@@ -25,6 +25,7 @@ from fstk.workspace.local_source import LocalSourceError, build_local_source_rep
 from fstk.workspace.verified import record_verified
 
 from .base import Custom, SpaceNeed, Stage, StepOutput, StepPlan, register
+from .early import EarlyWork
 
 GIB = 1024 ** 3
 
@@ -380,10 +381,31 @@ class ArchiveDownload(Stage):
                     ctx.report(got / total, "Connection back; downloading again", start=start, bytes_done=got,
                                bytes_total=total, phase="move")
 
-        manifest = client.download_item(sel, Path(d["dest"]), source_url=f"https://archive.org/details/{d['identifier']}",
-                                        progress=progress, checking=checking, cancel=ctx.cancel, notice=notice,
-                                        file_state=file_state)
+        # ADR 0032: each capture's sound and frame map are made as soon as that capture is here
+        def beside(title: str, fraction: float, state: str) -> None:
+            ctx.report(sum(done.values()) / total, start=start,
+                       file_progress={"name": title, "done": round(fraction * 1000), "total": 1000, "state": state})
+
+        def state_and_work(name: str, have: int, size: int, state: str) -> None:
+            file_state(name, have, size, state)
+            if state == "verified":
+                with progress_lock:
+                    done[name] = size
+                early.verified(name)
+
+        early = EarlyWork(ctx, d["selection"], dest, show=beside, to_come=lambda: max(0, total - sum(done.values())))
+        try:
+            manifest = client.download_item(
+                sel, dest, source_url=f"https://archive.org/details/{d['identifier']}", progress=progress,
+                checking=checking, cancel=ctx.cancel, notice=notice, file_state=state_and_work)
+            made = early.finish(lambda doing: ctx.report(
+                1.0, "Everything is downloaded" + (f"; finishing {doing}" if doing else ""), start=start))
+        except BaseException:
+            early.abort()
+            raise
         out = StepOutput()
+        if made:
+            out.notes.append("done while the rest was downloading: " + ", ".join(made))
         out.data["selection"] = d["selection"]
         download = {"manifest": str(manifest), "verified_utc": utc_now_iso(), "files": len(sel.files),
                     "bytes": sel.total_bytes, "archive_title": d["title"]}

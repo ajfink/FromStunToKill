@@ -172,6 +172,8 @@ def _descendants(plan: dict[str, Any], step_id: str) -> set[str]:
 
 # ------------------------------------------------------------------------------ engine
 HEAVY_RESOURCES = ("compute", "gpu")
+#: ``Engine.look_ahead`` reads a file whose date moved only up to this size
+LOOK_AHEAD_READS_BYTES = 64 * 1024 * 1024
 
 
 class HeavyGate:
@@ -265,6 +267,7 @@ class Engine:
         self._progress_logged: dict[str, float] = {}
         self._state_lock = threading.Lock()
         self.state: dict[str, Any] = {}
+        self._looking = False                      # ``look_ahead``: nothing is saved, no event goes out
         #: where the run is before its steps start (the queue's watchdog reads it): these phases take seconds; one
         #: that lasts minutes is a stuck start (Legion 2026-12-03: after a restart S02E15's run stopped between
         #: its tool checks and "verifying", silently, and its place in the heavy queue held S01E16 back)
@@ -363,6 +366,8 @@ class Engine:
 
     # ---------------------------------------------------------------- state
     def _emit(self, kind: str, **data) -> None:
+        if self._looking:
+            return
         self._log_event(kind, data)
         if self.events:
             with contextlib.suppress(Exception):  # observers never break a run
@@ -489,11 +494,11 @@ class Engine:
                     continue                             # nothing to prove it by
                 # as on resume (CP148): a missing input is not a changed one; a missing output is taken for now
                 # and kept only if every step that reads it is taken too (pruned below, CP161)
-                if not all(Fingerprint.from_dict(fp).matches(trust_mtime=False)
+                if not all(self._matches(fp)
                            for fp in st.get("inputs", []) if not _absent(fp)):
                     continue
                 outs = st.get("outputs", [])
-                if not all(Fingerprint.from_dict(fp).matches(trust_mtime=False) for fp in outs if not _absent(fp)):
+                if not all(self._matches(fp) for fp in outs if not _absent(fp)):
                     continue
                 if not [fp for fp in outs if not _absent(fp)] and not st.get("inputs"):
                     continue                             # nothing left to prove it by
@@ -551,6 +556,38 @@ class Engine:
         except Exception:
             return None
 
+    def look_ahead(self) -> dict[str, list[str]]:
+        """What running this plan now would do again, without running or saving anything (owner 2026-12-24: warn before
+        finished work is replaced). ``run``: steps that would run; ``redo``: those of them whose results of an earlier
+        run are still there; ``maybe``: finished ones after such a step, kept when it gives the same result again.
+        Files are told by size and date here; the run itself also reads them."""
+        self._looking = True
+        self._load_or_init()
+        self._reconcile()
+        steps = self.state["steps"]
+        run = [s["id"] for s in self.plan["steps"] if steps[s["id"]]["status"] == "pending"]
+        maybe = [sid for sid in run if steps[sid].get("held")]
+        kind, made = self.job.split("-", 1)[0], set()
+        for folder in sorted(self.ws.job_dir(self.job).parent.iterdir()):
+            if not folder.name.startswith(kind + "-") or not (folder / "state.json").is_file():
+                continue
+            with contextlib.suppress(OSError, ValueError):
+                saved = read_json(folder / "state.json").get("steps") or {}
+                made |= {sid for sid in run if saved.get(sid, {}).get("outputs")
+                         and any(not _absent(fp) for fp in saved[sid]["outputs"])}
+        return {"run": run, "redo": [s for s in run if s in made and s not in maybe],
+                "maybe": [s for s in maybe if s in made]}
+
+    def _matches(self, fp: dict) -> bool:
+        if not self._looking:
+            return Fingerprint.from_dict(fp).matches(trust_mtime=False)
+        with contextlib.suppress(OSError, ValueError, KeyError):
+            rec = Fingerprint.from_dict(fp)
+            size = os.path.getsize(rec.path)
+            if size == rec.size_bytes and size > LOOK_AHEAD_READS_BYTES:
+                return True                       # not read whole just to ask a question
+        return Fingerprint.from_dict(fp).matches(trust_mtime=True)
+
     def _step(self, sid: str) -> dict[str, Any]:
         return next(s for s in self.plan["steps"] if s["id"] == sid)
 
@@ -567,7 +604,7 @@ class Engine:
             for fp in st.get(group, []):
                 if _absent(fp) and (group == "inputs" or sid in getattr(self, "_used_up", set())):
                     continue          # see below: a file that is not there is not a file that changed
-                if not Fingerprint.from_dict(fp).matches(trust_mtime=False):
+                if not self._matches(fp):
                     return False, f"{group[:-1]} changed: {fp['path']}"
         stage = get_stage(self._step(sid)["stage"])
         why = stage.still_current(st) or stage.input_replaced(st, self.ws.store.load())
@@ -789,7 +826,7 @@ class Engine:
                 ok, _why = self._still_valid(sid)
                 if not ok or _absent_inputs(st):
                     continue
-                if not all(Fingerprint.from_dict(fp).matches(trust_mtime=False)
+                if not all(self._matches(fp)
                            for fp in st.get("inputs", [])):
                     continue
                 review_ok, _ = self._review_ok(sid)
@@ -855,7 +892,7 @@ class Engine:
         for fp in [*held.get("inputs", []), *held.get("outputs", [])]:
             if fp in held.get("inputs", []) and _absent(fp):
                 continue                                  # not there is not changed (see _still_valid)
-            if not Fingerprint.from_dict(fp).matches(trust_mtime=False):
+            if not self._matches(fp):
                 return f"changed: {fp['path']}"
         stage = get_stage(self._step(sid)["stage"])
         why = stage.still_current(held) or stage.input_replaced(held, m)

@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP302 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP303 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP296 (CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP303 (Claude): captures are decoded and lined up while the others still download (ADR 0032); Make the finished file asks before replacing finished work.
 - CP302 (Claude): the caption band S03E17 kept is cut (also S03E16, S04E03-E06, E15); Skip human reviews (ADR 0031); a debug log of each finished episode in developer mode.
 - CP301 (Claude): two settings in Settings › Folders: copy the DVD into the working folder (ADR 0030), delete captures automatically; faster CI.
 - CP300 (Claude): each machine's processor, memory, graphics and system version in its shared `device.json`.
@@ -5648,3 +5649,13 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Skip human reviews:** ADR 0031, Settings › Processing, off by default, with a warning to confirm.
 - **Developer mode:** when every step of a finished-file run is done, a debug bundle (`fstk-debug-<machine>-<CP>-<episode>-<time>.zip`) goes to the episode's work folder and to the shared folder when there is one.
 - Full suite on Linux: 1571 passed, 3 skipped; ruff passed.
+
+## CP303 — captures are worked on while the others download; a question before finished work is replaced (2026-12-24)
+
+- **Owner:** "Go ahead and build this" (work on each capture as it arrives), and "if something is going to be overwritten, have the user confirm that's what they want".
+- **During the download (ADR 0032):** a capture that is here and checked has its sound decoded and its frame map measured. `efm-decode` and `stack-reference` take these over. The Progress tab shows them in a row of their own under the download.
+- Expected to save most of the line-up: S03E17 on the Mac spent 895 of 899 s on frame maps, one capture after another. **Not yet run with the real Orc**: tested with a stand-in. The nodes of the one-capture project are the same as in the stack project.
+- A saved decode is now taken over only when it was made from the very files in the capture list (names and sizes), not by label alone.
+- The download says a file is verified only after recording it as checked; before, a reader could look just too early.
+- **Make the finished file** (also Run without a DVD): `Engine.look_ahead` works out, without saving anything, which finished steps would run again. If any made files, or a new finished file would be made beside an existing one, a question lists them; Cancel is the default. The look runs off the window's thread and tells files by size and date.
+- Full suite on Linux: 1588 passed, 3 skipped; ruff passed.

@@ -60,7 +60,8 @@ STEP_HELP: dict[str, tuple[str, str, str]] = {
         "Downloads this episode's LaserDisc captures from the Internet Archive and checks every file (size and MD5). "
         "Every capture's small sidecar (JSON) comes first; the captures are ranked from it and only the best are "
         "downloaded (the episode's captures number, from Settings › General). An interrupted download resumes where it "
-        "stopped.",
+        "stopped. As soon as one capture is here, its sound is decoded and it is prepared for lining up while the "
+        "others still download, whenever no other episode is doing heavy work.",
         "The capture files in your downloads folder, and the ranking of the captures (reports/copy-ranking.json).",
         ""),
     "capture-inventory": (
@@ -69,7 +70,8 @@ STEP_HELP: dict[str, tuple[str, str, str]] = {
         "The list of captures every later step uses.",
         ""),
     "efm-decode": (
-        "Decodes each capture's digital sound and checks it. (Technically: the EFM data, decoded with Decode-Orc.)",
+        "Decodes each capture's digital sound and checks it. (Technically: the EFM data, decoded with Decode-Orc.) "
+        "Captures already decoded during the download are kept.",
         "One verified audio file per capture, with how much of it was damaged.",
         ""),
     "efm-select": (
@@ -80,7 +82,7 @@ STEP_HELP: dict[str, tuple[str, str, str]] = {
     "stack-reference": (
         "Lines up all the captures and chooses the best one as the reference, so every picture can be built from "
         "all of them. Technically: Decode-Orc's alignment; its CLV time-code padding frames are left out of the plan "
-        "(ADR 0004).",
+        "(ADR 0004). What was measured during the download is used, so then this takes much less time.",
         "The stack plan: reference capture, how the captures line up, and the frame count.",
         ""),
     "stack-render": (

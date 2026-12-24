@@ -527,7 +527,6 @@ class ArchiveClient:
                         verified_before=prior_ok.get((f.name, f.size, f.md5.lower())),
                         notice=on_notice,
                     )
-                    report_file_state("verified", f.size)
                     # Record each verified file immediately, so resume only re-reads unfinished files.
                     if how in ("verified", "already-verified") or not verified_before(path, f.md5):
                         with contextlib.suppress(OSError, ValueError):
@@ -541,6 +540,8 @@ class ArchiveClient:
                                 w.writeheader()
                             w.writerow({"Name": f.name, "Bytes": f.size, "MD5": f.md5,
                                         "ArchiveId": sel.identifier})
+                    # said last: whoever works on the file from here on finds it recorded as checked (ADR 0032)
+                    report_file_state("verified", f.size)
                 except BaseException as exc:
                     with contextlib.suppress(Exception):
                         report_file_state("failed")

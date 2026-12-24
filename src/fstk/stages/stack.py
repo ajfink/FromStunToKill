@@ -18,12 +18,13 @@
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 from fractions import Fraction
 from pathlib import Path
 
-from fstk.core.errors import ArtifactError, GateError, ToolError
+from fstk.core.errors import ArtifactError, FstkError, GateError, ToolError
 from fstk.core.fsio import atomic_write_bytes, atomic_write_json, move_aside, read_json
 from fstk.core.hashing import SCOPE_HEAD_TAIL
 from fstk.core.timeutil import utc_now_iso
@@ -41,6 +42,7 @@ from fstk.tools.orc_project import (
     strip_timecode_pads,
 )
 
+from . import framemaps
 from .base import (
     ArtifactExists,
     CapturesAtLeast,
@@ -222,14 +224,18 @@ class StackReference(Stage):
         expected = 1 if recorded in labels else 2
         maps: dict[str, str] | None = None      # frame maps measured by the previous pass, kept for the next
         reuse = plan.params.get("reuse_frame_maps", True) is not False
-        for n in range(1, MAX_REFERENCE_PASSES + 1):
+        maps_from = "kept from the previous pass"
+        early = self._early_maps(ctx, labels, paths, plan.data.get("system")) if reuse else None
+        if early is not None:                   # measured one by one, most of them during the download (ADR 0032)
+            maps, maps_from = early, "measured capture by capture"
+        for n in range(1, MAX_REFERENCE_PASSES + 1 + (early is not None)):
             ctx.check_cancel()
             order = [first, *[c for c in labels if c != first]]
             where = sorted(labels).index(first) + 1 if first in labels else 0
             lo, hi = _pass_span(n, expected)
             kept = maps if reuse and maps is not None and set(maps) == set(labels) else None
             ctx.report(lo, f"[capture {where} of {len(labels)}] refresh pass {n}: reference candidate {first}"
-                       + (" (frame maps kept from the previous pass; aligning only)" if kept else ""))
+                       + (f" (frame maps {maps_from}; aligning only)" if kept else ""))
             # A capture's frame map depends on that capture alone, not on which one is the reference: a second pass
             # with another reference keeps them and runs only the source alignment (2026-12-03: pass 2 spent
             # about 25 min re-measuring five unchanged frame maps; the alignment itself takes seconds).
@@ -248,25 +254,33 @@ class StackReference(Stage):
                 refreshed_text = refreshed_project.read_text(encoding="utf-8")
             else:
                 atomic_write_bytes(project, text.encode("utf-8"))
-                refreshed = orc.refresh(project, log_name=f"orc-refresh-pass{n}", cancel=ctx.cancel,
-                                        on_progress=_pass_progress(ctx, n, first, expected),
-                                        only=["source_alignment"] if kept else None)
-                decision = source_alignment_decision(refreshed.report, order)
-                exit_code = refreshed.process.returncode
-                # Orc rewrites the project with the measured frame maps and alignment map; that text is what the
-                # next steps need, and it cannot be rebuilt from the template (CP84: an empty alignmentMap made
-                # Orc reject the saved project). Keep it beside the cached decision so a reuse gets it too.
-                refreshed_text = project.read_text(encoding="utf-8")
-                if kept and frame_map_ranges(refreshed_text) != kept:
-                    raise ArtifactError(f"refresh pass {n}: the frame maps kept from the previous pass changed "
-                                        "while only the source alignment ran")
+                try:
+                    refreshed = orc.refresh(project, log_name=f"orc-refresh-pass{n}", cancel=ctx.cancel,
+                                            on_progress=_pass_progress(ctx, n, first, expected),
+                                            only=["source_alignment"] if kept else None)
+                    decision = source_alignment_decision(refreshed.report, order)
+                    exit_code = refreshed.process.returncode
+                    # Orc rewrites the project with the measured frame maps and alignment map; that text is what the
+                    # next steps need, and it cannot be rebuilt from the template (CP84: an empty alignmentMap made
+                    # Orc reject the saved project). Keep it beside the cached decision so a reuse gets it too.
+                    refreshed_text = project.read_text(encoding="utf-8")
+                    if kept and frame_map_ranges(refreshed_text) != kept:
+                        raise ArtifactError(f"refresh pass {n}: the frame maps {maps_from} changed "
+                                            "while only the source alignment ran")
+                except FstkError as exc:
+                    if not (kept and kept is early) or ctx.cancel.is_set():
+                        raise
+                    LOG.warning("aligning with the frame maps measured one by one failed; measuring all captures "
+                                "again: %s", exc)
+                    maps = None
+                    continue
                 atomic_write_bytes(refreshed_project, refreshed_text.encode("utf-8"))
                 atomic_write_json(scratch / f"pass{n}.result.json",
                                   {"order": order, "project_sha256": key, "orc_exit": exit_code,
                                    "decision": decision})
             passes.append({"pass": n, "order": order, "orc_exit": exit_code, "decision": decision,
-                           "frame_maps": "kept from the previous pass" if kept else "measured"})
-            maps = frame_map_ranges(refreshed_text)
+                           "frame_maps": maps_from if kept else "measured"})
+            maps, maps_from = frame_map_ranges(refreshed_text), "kept from the previous pass"
             if decision["suggested_label"] == first:
                 final_project_text = refreshed_text
                 break
@@ -318,6 +332,39 @@ class StackReference(Stage):
         out.artifacts["stack_master"] = {"root": "prores",
                                          "name": Path(plan.data["master"]).relative_to(prores_root).as_posix()}
         return out
+
+    @staticmethod
+    def _early_maps(ctx, labels: list[str], paths: dict[str, Path], system: str | None) -> dict[str, str] | None:
+        """Every capture's frame map, when at least one was measured during the download: the missing ones are
+        measured now, one by one. None: Orc measures them all together, as always (nothing was made early, or a
+        capture could not be measured alone)."""
+        maps = {}
+        for label in labels:
+            with contextlib.suppress(OSError):
+                got = framemaps.load(ctx, paths[label], system)
+                if got:
+                    maps[label] = got
+        if not maps:
+            return None
+        missing = [x for x in labels if x not in maps]
+        for i, label in enumerate(missing):
+            ctx.check_cancel()
+            had = len(maps)
+
+            def say(f: float, i=i, label=label, had=had) -> None:
+                ctx.report((i + min(1.0, max(0.0, f or 0.0))) / len(missing) * 0.9,
+                           f"lining up capture {label} ({had} of {len(labels)} are done)")
+
+            say(0.0)
+            try:
+                maps[label] = framemaps.measure(ctx, label, paths[label], system, cancel=ctx.cancel,
+                                                on_progress=lambda p, say=say: say(p.fraction))
+            except (FstkError, OSError) as exc:
+                ctx.check_cancel()
+                LOG.warning("capture %s could not be measured alone; measuring all together: %s", label, exc)
+                return None
+        LOG.info("frame maps from the store episode=%s measured now=%s", ctx.episode, ",".join(missing) or "none")
+        return maps
 
     def _single(self, ctx, plan, orc, label: str, path: Path):
         """One capture (owner 2026-12-10): nothing to align or stack. Orc's refresh measures the capture's frame map;

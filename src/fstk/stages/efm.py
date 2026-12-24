@@ -161,7 +161,8 @@ def _verify_source(path: Path, spec: dict, role: str, *, full_hash: bool, trust_
     return rec
 
 
-def _source_formats(ctx, manifest) -> tuple[tuple[str, str, str], str]:
+def _source_formats(ctx, manifest, system: str | None = None) -> tuple[tuple[str, str, str], str]:
+    """``system``: the capture's own, when the inventory has not recorded the project's yet (ADR 0032)."""
     spec = manifest.artifact("stack_project")
     if spec:
         try:
@@ -170,7 +171,7 @@ def _source_formats(ctx, manifest) -> tuple[tuple[str, str, str], str]:
                 return project_formats(p.read_text(encoding="utf-8-sig")), f"stack project {p.name}"
         except GateError:
             pass
-    system = manifest.get("video.system")
+    system = system or manifest.get("video.system")
     return project_formats(bundled_template(system)), f"bundled stack template ({system or 'NTSC'})"
 
 
@@ -293,6 +294,14 @@ def _record_still_valid(ctx, record: dict) -> tuple[bool, str, dict | None]:
         return False, f"provenance entry unreadable: {exc}", None
 
 
+def _same_sources(prov: dict | None, files: dict) -> bool:
+    """The decode was made from the very files recorded for this capture (labels are given over the whole set, so a
+    saved decode's label alone proves nothing)."""
+    src = (prov or {}).get("sources") or {}
+    return all((src.get(k) or {}).get("name") == files[k]["name"]
+               and files[k].get("bytes") in (None, src[k].get("size_bytes")) for k in ("tbc", "json", "efm"))
+
+
 def _wait(future, ctx) -> dict:
     """The result of a background TBC check, waiting for it while watching for a cancel."""
     import concurrent.futures as cf
@@ -352,8 +361,8 @@ class EfmDecode(Stage):
                     kept[label] = why
                     continue
             if label in saved:
-                ok, why, _ = _record_still_valid(ctx, saved[label])
-                if ok:
+                ok, why, prov = _record_still_valid(ctx, saved[label])
+                if ok and _same_sources(prov, cap["files"]):
                     adopted[label] = saved[label]      # finished before an earlier run was stopped
                     continue
             files = cap["files"]
@@ -363,15 +372,7 @@ class EfmDecode(Stage):
             name = efm.name.casefold()
             if not (name.endswith(".efm") or name.endswith(".efm.7z")):
                 raise GateError(f"unsupported raw EFM filename: {efm.name}")
-            wav = audio_dir / f"{label}-efm.wav"
-            item = {"label": label, "tbc": str(tbc), "json": str(meta), "efm": str(efm),
-                    "specs": {k: files[k] for k in ("tbc", "json", "efm")},
-                    "wav": str(wav), "report": str(report_path_for(wav)),
-                    "project": str(ctx.root("references") / f"efm-decode-{label}-{run}.orcprj"),
-                    "orc_log": str(ctx.root("logs") / f"efm-decode-{label}-{run}.log"),
-                    "provenance": str(ctx.root("reports") / f"efm-provenance-{label}-{run}.json"),
-                    "extract_to": (str(ctx.root("work") / "efm-decodes" / f"{label}-{run}.efm")
-                                   if name.endswith(".efm.7z") else None)}
+            item = self._item(ctx, label, files, tbc, meta, efm, run)
             if "planned_gib" not in params:
                 size, why = estimate_wav_bytes(meta, video)
                 wav_bytes += size
@@ -398,9 +399,62 @@ class EfmDecode(Stage):
                         data={"run": run, "todo": todo, "kept": kept, "adopted": adopted, "formats": [video, source, amplitude],
                               "formats_from": formats_from, "audio_dir": str(audio_dir)})
 
+    @staticmethod
+    def _item(ctx, label: str, files: dict, tbc: Path, meta: Path, efm: Path, run: str) -> dict:
+        """One capture's decode: its sources and where everything it makes goes."""
+        wav = ctx.root("audio") / "efm" / run / f"{label}-efm.wav"
+        return {"label": label, "tbc": str(tbc), "json": str(meta), "efm": str(efm),
+                "specs": {k: files[k] for k in ("tbc", "json", "efm")},
+                "wav": str(wav), "report": str(report_path_for(wav)),
+                "project": str(ctx.root("references") / f"efm-decode-{label}-{run}.orcprj"),
+                "orc_log": str(ctx.root("logs") / f"efm-decode-{label}-{run}.log"),
+                "provenance": str(ctx.root("reports") / f"efm-provenance-{label}-{run}.json"),
+                "extract_to": (str(ctx.root("work") / "efm-decodes" / f"{label}-{run}.efm")
+                               if efm.name.casefold().endswith(".efm.7z") else None)}
+
+    def decode_early(self, ctx, folder: Path, label: str, files: dict, *, run: str, still_to_come: int = 0,
+                     cancel=None, progress=None) -> str:
+        """Decode one capture while the others still download (ADR 0032): the same decode and checks as the step's
+        own, saved like one an interrupted run finished, which the step then takes over. Returns what was done, or
+        "" when there is nothing to do. ``still_to_come``: bytes the download has yet to write."""
+        from fstk.media.rates import system_from_json
+
+        saved = _load_progress(ctx)
+        for entry in (saved.get(label), *(ctx.manifest.get("audio.efm_provenance") or {}).get(label, [])[-1:]):
+            ok, _why, prov = _record_still_valid(ctx, entry) if entry else (False, "", None)
+            if ok and _same_sources(prov, files):
+                return ""
+        tbc, meta, efm = (_safe_source(folder, files[k]["name"], f"{label} {k}") for k in ("tbc", "json", "efm"))
+        formats, formats_from = _source_formats(ctx, ctx.manifest, system_from_json(meta))
+        if formats[1] != "Composite":
+            return ""
+        item = self._item(ctx, label, files, tbc, meta, efm, run)
+        audio = ctx.root("audio")
+        audio.mkdir(parents=True, exist_ok=True)
+        need = estimate_wav_bytes(meta, formats[0])[0] + ctx.profile.limits.min_free_gb * GIB
+        if audio.stat().st_dev == folder.stat().st_dev:
+            need += still_to_come                      # the download has that space already
+        if shutil.disk_usage(audio).free < need:
+            raise GateError(f"not enough free space in {audio} beside the download")
+        orc = ctx.tool("orc")
+        plan = StepPlan(self.id, {}, data={"run": run, "formats": list(formats), "formats_from": formats_from,
+                                           "orc_version": orc.identity() if hasattr(orc, "identity")
+                                           else {"version": orc.version()}})
+        rec = _verify_source(tbc, files["tbc"], f"{label} TBC", full_hash=False, trust_earlier=True)
+        try:
+            entry = self._decode_one(ctx, plan, item, tbc_check=lambda: rec, cancel=cancel,
+                                     progress_to=lambda frac, _msg: progress(frac) if progress else None)
+        except BaseException:
+            _discard_partial(item)
+            raise
+        saved = _load_progress(ctx)
+        saved[label] = entry
+        _save_progress(ctx, saved)
+        return f"{label} sound decoded"
+
     # -- one capture
     def _decode_one(self, ctx, plan, item: dict, position: tuple[int, int] = (1, 1), *, tbc_check=None,
-                    progress_to=None) -> dict:
+                    progress_to=None, cancel=None) -> dict:
         """``tbc_check()``: the TBC's verification record (it may still be hashing alongside the decodes; waited for
         before the decode is recorded). ``progress_to(fraction, message)``: progress of this capture alone."""
         label = item["label"]
@@ -451,10 +505,12 @@ class EfmDecode(Stage):
         say(0.0, f"{lead}{label}: Orc EFMSink decode")
         from fstk.tools.progress_lines import LineProgress
 
-        res = ctx.tool("orc").decode_efm(project, orc_log, log_name=f"orc-efm-{label}", cancel=ctx.cancel,
+        res = ctx.tool("orc").decode_efm(project, orc_log, log_name=f"orc-efm-{label}", cancel=cancel or ctx.cancel,
                                          on_line=LineProgress(say, base=0.0, span=1.0,
                                                               label=f"{lead}{label}: Orc EFM decode"))
         ctx.check_cancel()
+        if cancel is not None and cancel.is_set():
+            raise WorkflowError(f"{label}: the decode was stopped")
 
         wav_info = check_audio_wav(wav)
         if report.is_symlink() or not report.is_file() or report.stat().st_size <= 0:

@@ -2124,6 +2124,37 @@ class Services:
         except FstkError:
             return None
 
+    def may_overwrite(self, episode: str | EpisodeId) -> bool:
+        """A quick look: has this episode made anything yet that "Make the finished file" could replace?"""
+        with contextlib.suppress(FstkError, OSError, ValueError):
+            if any(j.startswith(("delivery-", "reencode-")) for j in self.jobs(episode)):
+                return True
+            made = self.final_file(episode)
+            return made is not None and made.is_file()
+        return False
+
+    def would_overwrite(self, plan_path: str | Path) -> dict[str, Any] | None:
+        """What running this plan would replace (owner 2026-12-24), or None when nothing finished is redone:
+        ``steps`` (done again), ``maybe`` (after those; kept when they give the same result), ``finished`` (the
+        finished file a new one is made for, or None). Looks at every file, so not on the window's thread."""
+        from fstk.core.fsio import read_json
+        from fstk.stages.base import get_stage
+        from fstk.workflow.engine import Engine
+
+        plan = read_json(Path(plan_path))
+        ahead = Engine(self.profile, plan, actor="look-ahead").look_ahead()
+        stage_of = {s["id"]: s["stage"] for s in plan["steps"]}
+        makes_files = [s for s in ahead["redo"]
+                       if (st := get_stage(stage_of[s])).writes_artifacts or st.deliverable]
+        finished = self.final_file(plan["episode"])
+        again = any(get_stage(stage_of[s]).deliverable for s in ahead["run"])
+        if finished is not None and not (again and finished.is_file()):
+            finished = None
+        if not makes_files and finished is None:
+            return None
+        return {"steps": [stage_of[s] for s in ahead["redo"]], "maybe": [stage_of[s] for s in ahead["maybe"]],
+                "finished": finished}
+
     def final_output_approved(self, episode: str | EpisodeId) -> bool:
         """The newest job is a delivery (or re-encode) whose every step passed, the approval included."""
         return self.episode_status(episode)[0] == "delivered"

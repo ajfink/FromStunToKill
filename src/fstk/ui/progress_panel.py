@@ -48,7 +48,7 @@ from fstk.workflow.progress import (
 STATUS_TEXT = STATUS_WORDS                       # kept for older imports
 SCALE = 1000
 #: rows kept under a download step, one per file downloading at once (shown only while a file is)
-FILE_ROWS = 2
+FILE_ROWS = 3
 FILE_STAGES = frozenset({"archive-download"})
 DONE_MARK = "✓ "
 

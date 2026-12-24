@@ -634,6 +634,7 @@ class MainWindow(QMainWindow):
         # the doorbell: another machine that hands an episode here (or answers one sent from here) rings, and the
         # shared folder is read at once instead of at the next 60 s beat (owner 2026-12-09: 20 s and more)
         self._bells: dict | None = None
+        self._looking_ahead: set[str] = set()      # episodes whose "what would be replaced" is being answered
         self._bell_busy = False
         self.doorbell = QTimer(self)
         self.doorbell.setInterval(DOORBELL_MS)
@@ -787,7 +788,8 @@ class MainWindow(QMainWindow):
         self.deliver_button = A("Make the finished file", self.run_delivery,
                                 "The second part (also called delivery): combine the captures, line up with the DVD, "
                                 "sound, picture, encode and check, then your sync check. Uses the DVD if one is "
-                                "chosen, otherwise the LaserDisc only.", "Ctrl+R")
+                                "chosen, otherwise the LaserDisc only. Asks first when finished work would be "
+                                "replaced.", "Ctrl+R")
         self.no_dvd_run_action = A("Run without a DVD (LaserDisc only)", self.run_without_dvd,
                                    "Record that this episode has no DVD (the LaserDisc-only route: no DVD alignment, "
                                    "no DVD 5.1 or subtitles) and run its next job: intake until it is done, then "
@@ -3538,12 +3540,80 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Already in the queue" if "in the queue" in blocker else "Already running",
                                     blocker)
             return
+        episode = self.episode
+        if episode in self._looking_ahead:
+            return                                      # pressed twice: the first press is still being answered
+        had = set(self._plan_files(episode))
         try:
-            path = write_plan(self.episode)
+            path = Path(write_plan(episode))
         except FstkError as exc:
             QMessageBox.warning(self, cannot, str(exc))
             return
-        self.start_plan(str(path))
+        if kind != "delivery" or not self.services.may_overwrite(episode):
+            self.start_plan(str(path))
+            return
+        from fstk.ui.machines_view import load_async
+
+        def look() -> dict:
+            try:
+                return {"replaces": self.services.would_overwrite(path)}
+            except Exception as exc:
+                LOG.warning("what a run of %s would replace could not be told: %s", episode, exc, exc_info=True)
+                return {"replaces": {"steps": [], "maybe": [], "finished": None, "unknown": True}}
+
+        def answer(found: object) -> None:
+            self._looking_ahead.discard(episode)
+            replaces = found.get("replaces") if isinstance(found, dict) else None
+            if replaces and not self.confirm_overwrite(episode, replaces):
+                LOG.info("action run-delivery episode=%s: not started, it would replace %s", episode, replaces)
+                if (path.name.endswith(".plan.json") and path not in had
+                        and not (path.parent / path.name.removesuffix(".plan.json")).exists()):
+                    with contextlib.suppress(OSError):
+                        path.unlink()                   # written for this press only
+                self.set_banner(f"{episode.split(':')[-1]}: not started. Nothing was changed.", "info")
+                return
+            blocker = self.services.run_blocker(episode)     # the look took a moment
+            if blocker:
+                QMessageBox.information(self, "Already in the queue", blocker)
+                return
+            self.start_plan(str(path))
+
+        self._looking_ahead.add(episode)
+        self.set_banner(f"{episode.split(':')[-1]}: looking at what is already made…", "info")
+        load_async(look, answer, self)
+
+    def _plan_files(self, episode: str) -> list[Path]:
+        with contextlib.suppress(FstkError, OSError, ValueError):
+            return list((self.services.workspace(episode).state_dir / "plans").glob("*.plan.json"))
+        return []
+
+    def confirm_overwrite(self, episode: str, replaces: dict) -> bool:
+        """Finished work would be made again: say what, and start only on a clear yes (owner 2026-12-24)."""
+        name = episode.split(":")[-1]
+        finished = replaces.get("finished")
+        parts = []
+        if replaces.get("unknown"):
+            parts.append("This episode was worked on before, and the app could not tell what a new run would replace.")
+        if finished is not None:
+            parts.append(f"A new finished file is made. The one you have, {Path(finished).name}, stays until you "
+                         "approve the new one; then it is deleted.")
+        if replaces.get("steps"):
+            parts.append("These finished steps are done again, and what they made is replaced:\n"
+                         + "\n".join(f"  • {step_name(s)}" for s in replaces["steps"]))
+        if replaces.get("maybe"):
+            parts.append("These come after them, and are redone too unless the steps above give the same result:\n"
+                         + "\n".join(f"  • {step_name(s)}" for s in replaces["maybe"]))
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle(f"Replace finished work of {name}?")
+        box.setText(f"{name} already has finished work that this run would replace.")
+        box.setInformativeText("\n\n".join(parts))
+        go = box.addButton("Replace and run", QMessageBox.ButtonRole.AcceptRole)
+        cancel = box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        return box.clickedButton() is go
 
     # ---------------------------------------------------------------- run
     def choose_and_run(self) -> None:

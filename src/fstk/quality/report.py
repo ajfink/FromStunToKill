@@ -165,8 +165,46 @@ def efm_row(selection: dict | None) -> dict | None:
     alternatives = len(selection.get("comparison") or []) - 1
     detail += (f"; chosen from {alternatives + 1} captures decoded" if alternatives > 0 else
                "; the only capture, so there is no other to take sound from")
-    return _row("Audio", "digital sound errors on the disc (EFM decode)", "NOTE" if muted or missing else "PASS",
-                detail)
+    status = "NOTE" if muted or missing else "PASS"
+    gaps = selection.get("gaps") or {}
+    filled, left = gaps.get("filled") or [], gaps.get("left") or []
+    if filled:
+        names = sorted({c for g in filled for c in g.get("from", [])})
+        detail += (f". {len(filled)} damaged place{'s' if len(filled) != 1 else ''} filled with the same sound from "
+                   f"{', '.join(names)}: " + _times(filled))
+    if left:
+        long = [g for g in left if g["ms"] > 10]
+        detail += f". Still silent, no capture has the sound: {_times(left)}"
+        status = "FLAG" if long else status
+    elif filled:
+        detail += ". Nothing is left silent"
+        status = "PASS"
+    return _row("Audio", "digital sound errors on the disc (EFM decode)", status, detail)
+
+
+def _times(places: list[dict], limit: int = 12) -> str:
+    """Where in the finished file (in the capture's own sound, before that is known) and how long."""
+    def one(g) -> str:
+        t = float(g.get("file_time_s", g["time_s"]))
+        sign, t = ("-" if t < 0 else ""), abs(t)
+        return f"{sign}{int(t // 60)}:{t % 60:04.1f} ({g['ms']:.0f} ms)"
+
+    more = f" and {len(places) - limit} more" if len(places) > limit else ""
+    return ", ".join(one(g) for g in places[:limit]) + more
+
+
+def place_gaps(selection: dict | None, *, rate_hz: float | None, skip_s: float | None) -> dict | None:
+    """The selection report with each place's time in the finished file (``file_time_s``): the sound runs at
+    ``rate_hz`` there and starts ``skip_s`` into the capture."""
+    if not selection or not selection.get("gaps") or not rate_hz or skip_s is None:
+        return selection
+    if rate_hz > 60000:                          # older projects record the rate at twice the sample rate
+        rate_hz /= 2
+    gaps = dict(selection["gaps"])
+    for key in ("filled", "left"):
+        gaps[key] = [{**g, "file_time_s": round(g["time_s"] * 44100 / rate_hz - skip_s, 3)}
+                     for g in gaps.get(key) or []]
+    return {**selection, "gaps": gaps}
 
 
 def _qc_rows(q: dict) -> list[dict]:
@@ -187,7 +225,8 @@ def _tag_rows(tags: list[dict]) -> list[dict]:
 
 
 def pick_moments(video: dict | None, audio: dict | None, qc: dict | None, fixes: list[dict], *,
-                 duration_s: float, frames: int, limit: int = MAX_MOMENTS) -> list[dict]:
+                 duration_s: float, frames: int, limit: int = MAX_MOMENTS,
+                 selection: dict | None = None) -> list[dict]:
     """The worst (and the most-worth-checking) moments, ranked, spread out so no two are within 2 s.
 
     Left-over dropouts and QC-flagged intervals rank first, then concealed dropouts (so the repair can be judged),
@@ -203,6 +242,9 @@ def pick_moments(video: dict | None, audio: dict | None, qc: dict | None, fixes:
         cand.append((50.0, fx["frame"] * spf, "one-frame defect concealed from LD neighbor frame"))
     for e in (audio or {}).get("ld", {}).get("left_as_captured", []):
         cand.append((40.0, float(e["time_s"]), f"audio {e['kind']} left as captured"))
+    for g in ((selection or {}).get("gaps") or {}).get("left") or []:
+        if "file_time_s" in g and g["ms"] > 10:
+            cand.append((80.0, float(g["file_time_s"]), f"{g['ms']:.0f} ms of silence no capture could fill"))
     cand.sort(key=lambda c: (-c[0], c[1]))
     picked: list[dict] = []
     for score in sorted({c[0] for c in cand}, reverse=True):
@@ -223,7 +265,7 @@ def pick_moments(video: dict | None, audio: dict | None, qc: dict | None, fixes:
 def build(episode: str, title: str, *, video: dict | None, audio: dict | None, qc: dict | None,
           fixes: list[dict], duration_s: float, frames: int, tags: list[dict] | None = None,
           operator_fixes: list[dict] | None = None, source_rows: list[dict] | None = None,
-          extra_rows: list[dict] | None = None) -> dict[str, Any]:
+          extra_rows: list[dict] | None = None, selection: dict | None = None) -> dict[str, Any]:
     rows = [_row(r["area"], r["check"], r["status"], r["detail"]) for r in source_rows or []]
     rows += (_video_rows(video) if video else [_row("Video", "video-quality", "FLAG", "stage has not run")])
     rows += (_audio_rows(audio) if audio else [_row("Audio", "audio-quality", "FLAG", "stage has not run")])
@@ -240,7 +282,8 @@ def build(episode: str, title: str, *, video: dict | None, audio: dict | None, q
     counts = {s: sum(1 for r in rows if r["status"] == s) for s in ("PASS", "NOTE", "FLAG", "FAIL")}
     verdict = "FAIL" if counts["FAIL"] else ("REVIEW" if counts["FLAG"] else "CLEAN")
     return {"schema": SCHEMA, "episode": episode, "title": title, "verdict": verdict, "counts": counts,
-            "rows": rows, "moments": pick_moments(video, audio, qc, fixes, duration_s=duration_s, frames=frames)}
+            "rows": rows, "moments": pick_moments(video, audio, qc, fixes, duration_s=duration_s, frames=frames,
+                                                    selection=selection)}
 
 
 def render_markdown(rep: dict) -> str:

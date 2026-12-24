@@ -127,11 +127,15 @@ class EpisodeReport(Stage):
         ctx.report(0.1, "reading the captures' ld-decode measurements")
         source_rows = [copies.report_row(m, copies.read_report(ctx.root("reports") / "copy-ranking.json"))]
         source_rows += capture_rows(ctx, m)
-        efm = report.efm_row(_load(ctx.root("reports") / "efm-selection.json"))
+        selection = report.place_gaps(_load(ctx.root("reports") / "efm-selection.json"),
+                                      rate_hz=m.get("audio.asetrate"), skip_s=m.get("audio.skip_s"))
+        digital = (m.get("audio.sound_tracks") or {}).get("main", "digital") == "digital"
+        efm = report.efm_row(selection)
         rep = report.build(str(ctx.episode), m.title or "", video=video, audio=audio, qc=qc,
                            fixes=_fixes(art("quality_fixes")), duration_s=duration, frames=frames, tags=tags,
                            operator_fixes=(_load(art("manualfix_report")) or {}).get("fixes", []),
-                           source_rows=source_rows, extra_rows=[efm] if efm else [])
+                           source_rows=source_rows, extra_rows=[efm] if efm else [],
+                           selection=selection if digital else None)
         rep["delivered_tags"] = tags
         ctx.report(0.3, "contact sheet of the worst moments")
         n = contact.contact_sheet(ctx.tool("ffmpeg"), Path(d["deliverable"]), rep["moments"], Path(d["png"]))

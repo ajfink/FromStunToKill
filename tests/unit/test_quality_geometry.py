@@ -114,3 +114,30 @@ def test_one_bright_frame_and_a_flat_black_row_do_not_keep_the_caption_band():
         y[0] = 30                                                    # row 0 lifted (not black) but flat everywhere
     top, rows = edge_band(ys, side="top")
     assert top == 3 and rows[0]["kind"] in ("black", "unknown")
+
+
+def test_columns_that_are_black_on_the_laserdisc_are_not_a_cut_of_the_picture():
+    """Minty 2026-12-23, S02E05: a trim of 12 where the DVD's picture starts at 4.7 read "trims picture the DVD
+    shows", but the LaserDisc is black there in all but one of those columns."""
+    from fstk.quality.geometry import Crop, dvd_cross_check
+
+    reg = {"x0": 4.7, "y0": 0.0, "sx": 1.0, "sy": 1.0}
+    args = (Crop(12, 0, 0, 0), 316, 200, reg, Crop(), 300, 200)
+    black = {"left_profile": [0.0] * 9 + [0.05, 0.35, 0.75]}
+    left = {c["side"]: c for c in dvd_cross_check(*args, sides=black)}["left"]
+    assert left["status"] == "PASS" and "black in all but 1" in left["note"]
+    picture = {"left_profile": [0.0] * 5 + [0.9] * 7}
+    assert {c["side"]: c for c in dvd_cross_check(*args, sides=picture)}["left"]["status"] == "FLAG"
+    assert {c["side"]: c for c in dvd_cross_check(*args)}["left"]["status"] == "FLAG"          # nothing measured
+
+
+def test_levels_are_measured_on_the_picture_without_its_borders():
+    from fstk.quality import measure
+    from fstk.quality.geometry import Crop, cropped
+
+    y = np.full((100, 200), 60, np.uint8)
+    y[:, :8] = 0
+    assert measure.clipping_findings(measure.level_stats([y]))[0]["status"] == "FLAG"
+    inside = cropped([y], Crop(8, 0, 0, 0))
+    assert inside[0].shape == (100, 192)
+    assert measure.clipping_findings(measure.level_stats(inside))[0]["status"] == "PASS"

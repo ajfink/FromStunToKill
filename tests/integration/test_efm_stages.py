@@ -42,10 +42,11 @@ def _value(text: str, key: str) -> str:
 
 
 class FakeOrc:
-    def __init__(self, quality=None, exit_code=1, wrong_tbc_in_log=False, mono=False, fail=()):
+    def __init__(self, quality=None, exit_code=1, wrong_tbc_in_log=False, mono=False, fail=(), sounds=None):
         self.quality = quality or {}
         self.exit_code, self.wrong_tbc_in_log, self.mono = exit_code, wrong_tbc_in_log, mono
         self.fail = set(fail)
+        self.sounds = sounds or {}                           # label → 16-bit stereo samples it decodes to
         self.calls = []
 
     def version(self):
@@ -63,7 +64,8 @@ class FakeOrc:
             w.setnchannels(1 if self.mono else 2)
             w.setsampwidth(2)
             w.setframerate(44100)
-            w.writeframes(struct.pack("<h", hash(label) % 1000) * 4410 * (1 if self.mono else 2))
+            w.writeframes(self.sounds[label].astype("<i2").tobytes() if label in self.sounds else
+                          struct.pack("<h", hash(label) % 1000) * 4410 * (1 if self.mono else 2))
         report = wav + ".txt"
         Path(report).write_text(REPORT.format(**{**GOOD, **self.quality.get(label, {})}), encoding="utf-8")
         logged_tbc = str(Path(tbc).with_name("other.tbc")) if self.wrong_tbc_in_log else tbc
@@ -461,3 +463,56 @@ def test_a_tbc_checked_once_is_remembered_and_one_that_differs_fails_its_capture
     assert seen == [p1.name]
     failures = ws.store.load().get("audio.efm_decode_failures") or {}
     assert "MD5 differs from the Archive metadata" in failures["P1"]["reason"]
+
+
+def test_the_chosen_sound_is_filled_from_the_other_captures(env):
+    """ADR 0029. The captures start at different picture frames (pads 0, 3 and 12), which is where to look."""
+    import numpy as np
+
+    from fstk.quality.report import efm_row, place_gaps
+
+    prof, ws, _, _ = env
+    _stack(env)
+    rng = np.random.default_rng(3)
+    disc = rng.normal(0, 3000, (300_000, 2)).astype("<i2")
+    per = 44100 * 1001 / 30000
+    sounds = {x: disc[round(pad * per):].copy() for x, pad in (("P6", 0), ("L1", 3), ("P1", 12))}
+    for label, at in (("P6", 100_000), ("L1", 150_000), ("P1", 200_000)):
+        sounds[label][at:at + 1030] = 0
+    for s, pad in (("P6", 0), ("L1", 3), ("P1", 12)):               # and one place lost on the disc itself
+        at = 250_000 - round(pad * per)
+        sounds[s][at:at + 1030] = 0
+    orc = FakeOrc(quality={"L1": dict(muted=4000), "P1": dict(muted=5000), "P6": dict(muted=2060, missing=2)},
+                  sounds=sounds)
+    state = run(env, [DECODE, SELECT], "g1", orc=orc)
+    assert state["steps"]["select"]["status"] == "passed", state["steps"]["select"]
+    m = ws.store.load()
+    audio = prof.root("audio", EP)
+    native = audio / m.artifact("ld_native")["name"]
+    decode = audio / json.loads((ws.state_dir / m.get("audio.efm_provenance")["P6"][-1]["report_path"]).read_text())[
+        "wav"]["relative_path"]
+    assert native.name == "P6-efm-filled.wav" and native.parent == decode.parent and decode.is_file()
+    with wave.open(str(native), "rb") as w:
+        got = np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, 2)
+    assert np.array_equal(got[:240_000], disc[:240_000]) and (got[250_000:251_030] == 0).all()
+    rep = json.loads((prof.root("reports", EP) / "efm-selection.json").read_text())
+    assert len(rep["gaps"]["filled"]) == 1 and len(rep["gaps"]["left"]) == 1
+    row = efm_row(place_gaps(rep, rate_hz=44100.0, skip_s=1.0))
+    assert row["status"] == "FLAG" and "filled with the same sound from L1: 0:01.3 (23 ms)" in row["detail"]
+    assert "no capture has the sound: 0:04.7 (23 ms)" in row["detail"]
+    # choosing again works from the untouched decodes and gives the same sound
+    state = run(env, [DECODE, SELECT], "g2", orc=orc)
+    assert state["steps"]["select"]["status"] == "passed" and len(orc.calls) == 3
+
+
+def test_sound_that_cannot_be_compared_is_used_as_decoded(env, monkeypatch):
+    prof, ws, _, _ = env
+    _stack(env)
+
+    def broken(*a, **k):
+        raise OSError("the share went away")
+
+    monkeypatch.setattr("fstk.media.efm_fill.fill", broken)
+    state = run(env, [DECODE, SELECT], "g3", orc=FakeOrc())
+    assert state["steps"]["select"]["status"] == "passed"
+    assert ws.store.load().artifact("ld_native")["name"].endswith("-efm.wav")

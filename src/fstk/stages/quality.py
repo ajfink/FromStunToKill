@@ -357,7 +357,10 @@ class VideoQuality(Stage):
         geometry_ys = [samples_y[i] for i in sorted(samples_y)]
         samples_y = {i: y for i, y in samples_y.items() if i in main}   # levels and the DVD as before (36 frames)
         ys = list(samples_y.values())
-        ld_levels = measure.level_stats(ys)
+        crop, crop_detail = geometry.ld_crop(geometry_ys)
+        # levels are the picture's, without the LD's black side strips and blanked rows (Minty 2026-12-23, S02E05:
+        # "crushed blacks" and a black point 15 codes low were the strips)
+        ld_levels = measure.level_stats(geometry.cropped(ys, crop))
         report: dict = {"schema": SCHEMA, "created_utc": utc_now_iso(), "episode": str(ctx.episode),
                         "frames": info["frames"], "raster": [info["width"], info["height"]],
                         "levels": {"ld": ld_levels, "clipping": measure.clipping_findings(ld_levels)},
@@ -373,11 +376,11 @@ class VideoQuality(Stage):
             dvd_luma, dvd_sar, skipped = self._dvd_samples(ctx, vs, ff, sorted(samples_y), d, ld=samples_y)
             report["levels"]["dvd_samples"] = {"taken": len(dvd_luma), "skipped": skipped}
         if dvd_luma:
-            report["levels"]["dvd"] = measure.level_stats(list(dvd_luma.values()))
+            dcrop = geometry.active_crop(list(dvd_luma.values()))
+            report["levels"]["dvd"] = measure.level_stats(geometry.cropped(list(dvd_luma.values()), dcrop))
             report["levels"]["compare"] = measure.compare_levels(ld_levels, report["levels"]["dvd"])
 
         # ---- crop + aspect lock (owner 2026-11-30: the top band and the side bars, FINDING-LD-TOP-BAND-AND-SIDE-BARS)
-        crop, crop_detail = geometry.ld_crop(geometry_ys)
         letterboxed = False
         if d.get("letterbox") and not dvd_luma:
             # the person asked for the letterbox bars to be cut (off by default; ADR 0016 phase 2, B4)
@@ -388,7 +391,6 @@ class VideoQuality(Stage):
         master_sar = Fraction(*[int(x) for x in (src.raw.get("sample_aspect_ratio") or "1:1").split(":")])
         dvd_dar, registration = None, None
         if dvd_luma and dvd_sar:
-            dcrop = geometry.active_crop(list(dvd_luma.values()))
             dvd_h, dvd_w = next(iter(dvd_luma.values())).shape
             dw, dh = dcrop.size(dvd_w, dvd_h)
             dvd_dar = Fraction(dw, dh) * dvd_sar
@@ -398,7 +400,7 @@ class VideoQuality(Stage):
                                       "registration": registration}
             if registration is not None:
                 checks = geometry.dvd_cross_check(crop, int(info["width"]), int(info["height"]), registration,
-                                                  dcrop, dvd_w, dvd_h)
+                                                  dcrop, dvd_w, dvd_h, sides=crop_detail.get("sides"))
                 report["geometry_dvd"]["checks"] = checks
                 geometry_flags = [f"{c['side']}: {c['note']} ({c['difference']:+} px)" for c in checks
                                   if c["status"] != "PASS"]

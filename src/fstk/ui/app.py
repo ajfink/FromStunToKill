@@ -769,6 +769,10 @@ class MainWindow(QMainWindow):
                                   "After the final output is approved: delete files of failed or replaced attempts "
                                   "that cannot be used again (it lists them first). Done for you on approval; use this "
                                   "when that was skipped.")
+        self.clear_action = A("Clear working files…", self.open_clear_working,
+                              "Once the finished file is approved: delete the files it was made with (combined master, "
+                              "encoded picture, sound, scripts) and keep the finished file, the captures, the DVD and "
+                              "the project. It shows the size and asks first.")
         self.remove_button = A("Remove episode…", self.open_remove,
                                "Remove the selected episode (and, if you choose, its files)")
         self.intake_button = A("Download and prepare", self.run_intake,
@@ -1171,7 +1175,8 @@ class MainWindow(QMainWindow):
                             self.rf_system_action, self.rf_ac3_action, self.letterbox_action, self.convert_action,
                             self.sound_action, self.picture_action)),
             ("Reviews", (self.efm_button, self.delivery_button)),
-            ("Free up space", (self.release_action, self.rf_delete_action, self.leftovers_action)),
+            ("Free up space", (self.release_action, self.rf_delete_action, self.leftovers_action,
+                               self.clear_action)),
             ("Other computers", (self.handoff_button, self.bring_media_action)),
         ]
         for name, actions in groups:
@@ -3059,6 +3064,46 @@ class MainWindow(QMainWindow):
         if box.clickedButton() is not remove:
             return
         self._log_cleanup(self.services.clean_leftovers(episode, actor=self.actor))
+
+    def open_clear_working(self) -> None:
+        """Episode › Free up space › Clear working files…: everything but the finished file (owner, 2026-12-23)."""
+        episode = self.episode
+        LOG.info("action clear-working-open episode=%s", episode)
+        if not episode:
+            return
+        try:
+            plan = self.services.working_files(episode)
+        except (FstkError, OSError) as exc:
+            QMessageBox.warning(self, "Cannot list the working files", str(exc))
+            return
+        if plan.why_not:
+            QMessageBox.information(self, "Not now", f"The working files stay: {plan.why_not}.")
+            return
+        if not plan.files:
+            QMessageBox.information(self, "Nothing to clear", "This episode has no working files left.")
+            return
+        box = QMessageBox(QMessageBox.Icon.Question, "Clear working files",
+                          f"Delete {plan.bytes / 2**30:.1f} GiB of working files ({len(plan.files)} files)?\n\n"
+                          f"Kept: the finished file, {plan.final.name} ({plan.kept_bytes / 2**30:.1f} GiB), the "
+                          "captures, the DVD and the project.\n\nThis cannot be undone. Changing anything about the "
+                          "finished file later means combining the captures again first.", parent=self)
+        box.setDetailedText("\n".join([f"Finished file: {plan.final}", "", "Deleted from:"]
+                                      + [f"{k} ({v / 2**30:.1f} GiB)" for k, v in plan.by_folder.items()]))
+        clear = box.addButton("Clear working files", QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        box.exec()
+        if box.clickedButton() is not clear:
+            return
+        try:
+            doc = self.services.clear_working_files(episode, actor=self.actor)
+        except (FstkError, OSError) as exc:
+            QMessageBox.warning(self, "Working files not all cleared", str(exc))
+            self.refresh()
+            return
+        self.append_log(f"working files cleared: {len(doc['removed'])} file(s), {doc['bytes'] / 2**30:.1f} GiB "
+                        f"(list: {doc['report']}). Kept {doc['kept']}")
+        self.refresh()
 
     # ---------------------------------------------------------------- captures after the stack
     def _update_delete_button(self, episode: str | None = None, *, frozen: bool = False,

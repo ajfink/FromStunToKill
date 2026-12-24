@@ -1933,6 +1933,34 @@ class Services:
             doc["report"] = str(report)
         return doc
 
+    def working_files(self, episode: str | EpisodeId):
+        """What ``clear_working_files`` would delete now (``fstk.workspace.clear.ClearPlan``)."""
+        from fstk.workspace.clear import ClearPlan, plan_clear
+
+        ws = self.workspace(episode)
+        if not self.final_output_approved(ws.episode):
+            return ClearPlan(ws.episode, why_not="the finished file is not made and approved yet (Delivery A/V check), "
+                                                 "and making it needs these files")
+        return plan_clear(self.profile, ws.episode, ws.store.load())
+
+    def clear_working_files(self, episode: str | EpisodeId, *, actor: str) -> dict[str, Any]:
+        """A finished, approved episode: delete the files it was made with, keep the finished file, and keep a report
+        of what went. Raises FstkError with the reason when it may not."""
+        from fstk.core.fsio import atomic_write_json
+        from fstk.core.timeutil import utc_now_iso, utc_stamp
+        from fstk.workspace.clear import clear_working_files
+
+        ws = self.workspace(episode)
+        if not self.final_output_approved(ws.episode):
+            raise FstkError(self.working_files(ws.episode).why_not)
+        plan = clear_working_files(self.profile, ws.episode, ws.store.load())
+        doc = {"schema": "fstk-working-files-cleared-v1", "created_utc": utc_now_iso(),
+               "episode": ws.episode.canonical, "by": actor, "kept": str(plan.final), "bytes": plan.bytes,
+               "removed": [str(p) for p in plan.files]}
+        report = self.profile.root("reports", ws.episode) / f"working-files-cleared-{utc_stamp().lower()}.json"
+        atomic_write_json(report, doc)
+        return {**doc, "report": str(report)}
+
     # ---------------------------------------------------------------- captures after the stack
     def _busy_stages(self, episode: EpisodeId, passed: tuple[str, str] | None = None) -> set[str]:
         """Stages of this episode running right now (jobs whose lock a live process holds).

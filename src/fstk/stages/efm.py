@@ -49,6 +49,7 @@ from fstk.core.hashing import SCOPE_HEAD_TAIL, head_tail_sha256, sha256_file
 from fstk.core.timeutil import utc_now_iso, utc_stamp
 from fstk.tools.orc import project_source_labels
 from fstk.tools.orc_efm import (
+    LEAST_BAD_ORDER,
     LEAST_BAD_RULE,
     PARETO_METRICS,
     build_decode_project,
@@ -683,6 +684,7 @@ class EfmSelect(Stage):
     title = "Select the EFM audio capture"
     description = ("Chosen automatically: the unique Pareto-dominant verified decode, otherwise the least-bad "
                    "by audible damage (fewest silenced samples first). An operator may override with a note. "
+                   "Silenced places are filled with the same samples from the other captures (ADR 0029). "
                    "Records audio.capture, audio.pad_frames and the decision.")
     requires = (ValueSet("audio.efm_provenance"), ValueSet("stack.reference"), ValueSet("stack.alignment_map"),
                 ArtifactExists("stack_project"))
@@ -720,7 +722,10 @@ class EfmSelect(Stage):
             raise GateError(f"EFM reports are missing metrics {missing}; re-decode those captures.\n"
                             + render_table(rows))
         report = ctx.root("reports") / "efm-selection.json"
+        wav = ctx.root("audio") / provs[chosen]["wav"]["relative_path"]
+        size = wav.stat().st_size if wav.is_file() else 0
         return StepPlan(self.id, params, inputs=[project], outputs=[report],
+                        space=SpaceNeed("audio", size / GIB, "one more copy of the chosen sound, its gaps filled"),
                         summary=f"{chosen} ({how}), pad_frames={pads[chosen]}",
                         data={"chosen": chosen, "note": note, "how": how, "pads": pads, "order": order,
                               "rows": rows, "report": str(report), "auto": auto.capture if auto else None,
@@ -742,9 +747,17 @@ class EfmSelect(Stage):
                      "verified_provenance_sha256": latest["report_sha256"],
                      "alignment_map": m.get("stack.alignment_map"), "orc_source_order": d["order"],
                      "selection_note": d["note"], "selected_by": ctx.actor, "selected_utc": utc_now_iso()}
-        atomic_write_json(d["report"], {**selection, "comparison": d["rows"],
+        native, gaps = self._fill_gaps(ctx, d)
+        atomic_write_json(d["report"], {**selection, "comparison": d["rows"], "gaps": gaps,
                                         "comparison_table": render_table(d["rows"])})
         out = StepOutput(report=Path(d["report"]))
+        if gaps.get("filled"):
+            out.notes.append(f"{len(gaps['filled'])} damaged place(s) in {chosen}'s sound filled from "
+                             + ", ".join(sorted({c for g in gaps["filled"] for c in g["from"]})))
+        if gaps.get("left"):
+            out.notes.append(f"{len(gaps['left'])} silent place(s) no capture could fill")
+        if gaps.get("error"):
+            out.notes.append(f"the sound was left as decoded: {gaps['error']}")
         note = d["note"] if d["how"] != "operator" else f"operator {ctx.actor}: {d['note']}"
         out.measure("audio.capture", chosen, note=note)
         out.measure("audio.pad_frames", d["pads"][chosen])
@@ -753,8 +766,40 @@ class EfmSelect(Stage):
             history = [*(m.get("audio.capture_selection_history") or []), previous]
             out.measure("audio.capture_selection_history", history, note="previous selection superseded")
         out.measure("audio.capture_selection", selection, note=note)
-        out.artifacts["ld_native"] = {"root": "audio", "name": d["provenance"][chosen]["wav"]}
+        out.artifacts["ld_native"] = {"root": "audio", "name": native}
         return out
+
+    @staticmethod
+    def _fill_gaps(ctx, d: dict) -> tuple[str, dict]:
+        """(the sound to use, what was filled): the chosen WAV's damaged places filled from the other captures of the
+        same disc, as a new file beside it; the decode itself is never changed. Whatever goes wrong here, the decode
+        is still good to use as it is."""
+        from fstk.media.efm_fill import RATE, fill
+        from fstk.media.rates import project_rates
+
+        chosen, provs, pads = d["chosen"], d["provenance"], d["pads"]
+        quality = {r["capture"]: r for r in d["rows"]}
+        others = sorted((c for c in provs if c != chosen),
+                        key=lambda c: (*(float(quality[c].get(k) or 0) for k in LEAST_BAD_ORDER), c))
+        audio, name = ctx.root("audio"), provs[chosen]["wav"]
+        wav = audio / name
+        target = wav.with_name(f"{wav.stem}-filled.wav")
+        per_frame = RATE / float(project_rates(ctx.manifest).master_fps)      # pads count stack frames
+        ctx.report(0.05, "comparing the captures' sound")
+        try:
+            gaps = fill((chosen, wav), [(c, audio / provs[c]["wav"], round((pads[chosen] - pads[c]) * per_frame))
+                                        for c in others], target, cancel=ctx.cancel,
+                        progress=lambda f: ctx.report(0.05 + 0.8 * f, "comparing the captures' sound"))
+        except (OSError, ValueError) as exc:
+            LOG.warning("efm-select: gaps not filled: %s", exc)
+            return name, {"error": str(exc)}
+        ctx.check_cancel()
+        if not gaps.get("written"):
+            return name, gaps
+        check_audio_wav(target)
+        gaps["file"] = target.relative_to(audio).as_posix()
+        gaps["sha256"] = sha256_file(target)
+        return gaps["file"], gaps
 
     def verify(self, ctx, plan, output):
         if plan.data.get("none"):

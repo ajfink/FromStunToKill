@@ -6,6 +6,7 @@ signal. Both are measured per episode and recorded; nothing is guessed.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -34,6 +35,11 @@ class Crop:
 
     def as_dict(self) -> dict[str, int]:
         return {"left": self.left, "top": self.top, "right": self.right, "bottom": self.bottom}
+
+
+def cropped(ys: list[np.ndarray], crop: Crop) -> list[np.ndarray]:
+    """The frames without their borders."""
+    return [y[crop.top:y.shape[0] - crop.bottom, crop.left:y.shape[1] - crop.right] for y in ys]
 
 
 def active_crop(ys: list[np.ndarray], *, margin: float = 6.0, even: int = 2, max_trim_frac: float = 0.12) -> Crop:
@@ -291,10 +297,11 @@ def combine_registrations(regs: list[dict]) -> dict | None:
 
 
 def dvd_cross_check(crop: Crop, w: int, h: int, reg: dict, dvd_crop: Crop, dvd_w: int, dvd_h: int,
-                    *, allowance: float = 3.0) -> list[dict]:
+                    *, allowance: float = 3.0, sides: dict | None = None) -> list[dict]:
     """The LD trim against the DVD's active picture placed on the LD: a trim more than ``allowance`` LD pixels
     inside the DVD's picture cuts picture the DVD shows (FLAG); one outside it keeps LD picture the DVD lacks
-    (a note)."""
+    (a note). ``sides`` (``side_edges``): how bright each LD edge column is against the picture beside it. Where the
+    LD itself is black in the columns the DVD shows (S02E05: the first 9 of 12), nothing was cut: a PASS."""
     edges = {"left": reg["x0"] + reg["sx"] * dvd_crop.left,
              "right": w - (reg["x0"] + reg["sx"] * (dvd_w - dvd_crop.right)),
              "top": reg["y0"] + reg["sy"] * dvd_crop.top,
@@ -306,6 +313,13 @@ def dvd_cross_check(crop: Crop, w: int, h: int, reg: dict, dvd_crop: Crop, dvd_w
         status = "FLAG" if diff > allowance else "PASS"
         note = ("trims picture the DVD shows" if diff > allowance else
                 "keeps LD picture the DVD does not show" if diff < -allowance else "matches the DVD's picture edge")
+        profile = (sides or {}).get(f"{side}_profile")
+        if status == "FLAG" and profile:
+            first = max(0, math.ceil(dvd_edge))
+            cut = sum(1 for c in range(first, int(ld_edge)) if c >= len(profile) or profile[c] >= 0.5)
+            if cut <= allowance:
+                status, note = "PASS", (f"the DVD shows {diff:.0f} more columns here; the LaserDisc is black in all "
+                                        f"but {cut} of them")
         rows.append({"side": side, "ld_trim": ld_edge, "dvd_edge_on_ld": round(dvd_edge, 1), "difference": round(diff, 1),
                      "status": status, "note": note})
     return rows

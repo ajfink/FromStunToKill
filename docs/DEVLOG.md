@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP297 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP298 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP296 (CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP298 (Claude): silenced digital sound filled from other captures (ADR 0029); two false alarms in the quality report; Clear working files.
 - CP297 (Claude): the folder for finished files holds finished files only, in a folder per series, DS9 included (ADR 0028).
 - CP296 (Claude): numbered captures (C1, C2, …) pass the render check; a render Orc finished is checked again, not redone; dropout correction by default really reaches new stacks.
 - CP295 (Claude): a waiting restart never holds back a download, also one that was stopped, blocked or cut off and added again.
@@ -5598,3 +5599,11 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - The encoded picture (`…-padfixed-video.mkv`) goes to the episode's `work` folder. The finished file's space is now reserved before it is written, and both are in the space forecast.
 - `<chosen folder>/DS9/S02E02/`. DS9 episodes with files in `<chosen folder>/S02E02/` stay there whole; nothing is moved. A folder moved by hand to the new place is found too.
 - Full suite on Linux: 1509 passed, 3 skipped; ruff passed.
+
+## CP298 — silences filled from other captures; two false alarms; Clear working files (2026-12-24)
+
+- **Sound (ADR 0029):** `efm-select` fills the chosen capture's silenced places with the same samples from the other captures. Checked on S02E02's five real captures (Legion): the chosen one, C8, had 13 silences in both channels; all were filled and none is left, in 26 s. Every filled place but one had two or more captures agreeing on every sample. A place no capture has gets soft edges and is listed with its time in the finished file.
+- An episode already past that step gets it when "Select the EFM audio capture" is run again, with the sound steps, the final file and its checks after it.
+- **False alarms (Minty, S02E05):** levels are measured on the picture without its borders, for the LaserDisc and the DVD, so black side strips no longer read as "crushed blacks" or a low black point. The crop check against the DVD no longer says picture was trimmed where the LaserDisc itself is black in those columns.
+- **Episode › Free up space › Clear working files…** (`workspace/clear.py`): for an approved episode, deletes what the finished file was made with. Keeps the finished file and everything else in its folder except the old encoded picture, the captures, the DVD and the project. Refused when the finished file is missing, a job runs, or another episode uses a file there. A list of what went is kept in the reports.
+- Full suite on Linux: 1526 passed, 3 skipped; ruff passed.

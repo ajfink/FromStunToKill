@@ -891,3 +891,60 @@ def test_the_dvd_window_searches_without_freezing(services, tmp_path, qtbot, mon
     dlg.done(0)
     gate.set()
     qtbot.waitUntil(lambda: not dvd_ui._RUNNING, timeout=5000)
+
+
+def test_the_sound_choice_of_an_earlier_run_can_be_restarted_in_the_finished_file_s_run(services, qtbot,  # noqa: F811
+                                                                                        monkeypatch):
+    """Owner 2026-12-23: "There's no option to start at the "Choose best digital sound" step"."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from fstk.ui.app import MainWindow
+    from fstk.workflow.engine import plan_digest
+
+    ws = services.workspace(EP)
+    job = "delivery-ds9-s01e20-20261215t150000"
+    intake = ws.job_dir("intake-ds9-s01e20-20261215t120000")
+    intake.mkdir(parents=True, exist_ok=True)
+    (intake / "plan.json").write_text(json.dumps({"job": intake.name, "episode": str(EP), "steps": [
+        {"id": "efm-decode", "stage": "efm-decode"}, {"id": "efm-select", "stage": "efm-select"}]}))
+    (intake / "state.json").write_text(json.dumps({"steps": {"efm-decode": {"status": "passed"},
+                                                             "efm-select": {"status": "passed"}}}))
+    plan = {"schema": "fstk-plan-v1", "job": job, "episode": str(EP), "steps": [
+        {"id": "video-quality", "stage": "video-quality", "after": [], "params": {}},
+        {"id": "ld-audio", "stage": "dvd-ld-audio", "after": [], "params": {}},
+        {"id": "retime", "stage": "dvd-retime", "after": ["ld-audio"], "params": {}}]}
+    jd = ws.job_dir(job)
+    jd.mkdir(parents=True, exist_ok=True)
+    saved = ws.state_dir / "plans" / f"{job}.plan.json"
+    for p in (jd / "plan.json", saved):
+        p.write_text(json.dumps(plan))
+    (jd / "state.json").write_text(json.dumps({"job": job, "plan_digest": plan_digest(plan), "steps": {
+        s["id"]: {"status": "passed", "stage": s["stage"]} for s in plan["steps"]}}))
+
+    w = MainWindow(services, actor="op")
+    qtbot.addWidget(w)
+    w.select_episode(str(EP))
+    w.tracker = ProgressTracker(plan)
+    w.progress_panel.set_tracker(w.tracker)
+    assert set(w.progress_panel.earlier_restart) == {"efm-select"}              # not the decode: it needs the captures
+    button, texts, started = w.progress_panel.earlier_restart["efm-select"], [], []
+    w.progress_panel.set_allow_restart(False)
+    assert button.isHidden()
+    w.progress_panel.set_allow_restart(True)
+
+    def agree(box):
+        texts.append(box.informativeText())
+        box.clickedButton = lambda: next(b for b in box.buttons() if b.text() == "Continue")
+        return 0
+
+    monkeypatch.setattr(QMessageBox, "exec", agree)
+    w.start_plan = lambda path: started.append(path)
+    button.click()
+    assert "After it: ld-audio, retime" in texts[0] and len(started) == 1
+    new, state = json.loads((jd / "plan.json").read_text()), json.loads((jd / "state.json").read_text())
+    assert json.loads(saved.read_text()) == new and state["plan_digest"] == plan_digest(new)
+    assert [s["id"] for s in new["steps"]] == ["video-quality", "efm-select", "ld-audio", "retime"]
+    assert state["steps"]["video-quality"]["status"] == "passed"
+    assert {state["steps"][k]["status"] for k in ("efm-select", "ld-audio", "retime")} == {"stale"}
+    # "Make the finished file" carries on with this run: the added step does not make it look like another plan
+    assert services.resumable_job(EP, {**plan, "job": "delivery-ds9-s01e20-20261216t000000"}) is not None

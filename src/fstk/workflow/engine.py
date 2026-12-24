@@ -497,7 +497,7 @@ class Engine:
                 if not [fp for fp in outs if not _absent(fp)] and not st.get("inputs"):
                     continue                             # nothing left to prove it by
                 stage = get_stage(s["stage"])
-                if not stage.carry_over or stage.still_current(st):
+                if not stage.carry_over or stage.still_current(st) or stage.input_replaced(st, m):
                     continue
                 if stage.review and _review_was_needed(st):
                     outputs = [Path(fp["path"]) for fp in st.get("outputs", [])]
@@ -568,7 +568,8 @@ class Engine:
                     continue          # see below: a file that is not there is not a file that changed
                 if not Fingerprint.from_dict(fp).matches(trust_mtime=False):
                     return False, f"{group[:-1]} changed: {fp['path']}"
-        why = get_stage(self._step(sid)["stage"]).still_current(st)
+        stage = get_stage(self._step(sid)["stage"])
+        why = stage.still_current(st) or stage.input_replaced(st, self.ws.store.load())
         if why:
             return False, why
         return True, "fingerprints match"
@@ -844,7 +845,7 @@ class Engine:
             if not Fingerprint.from_dict(fp).matches(trust_mtime=False):
                 return f"changed: {fp['path']}"
         stage = get_stage(self._step(sid)["stage"])
-        why = stage.still_current(held)
+        why = stage.still_current(held) or stage.input_replaced(held, m)
         if why:
             return why
         if stage.review:
@@ -1102,6 +1103,33 @@ def restart_from(plan: dict[str, Any], state: dict[str, Any], step_id: str, mani
     state.setdefault("restarts", []).append({"step": step_id, "by": actor, "utc": utc_now_iso(),
                                              "affected": affected})
     return affected
+
+
+#: the step that chooses the digital sound, and the steps of a delivery that read its choice
+SOUND_CHOICE = "efm-select"
+SOUND_READERS = ("sound-tracks", "dvd-ld-audio", "dvd-free-audio")
+
+
+def with_sound_choice(plan: dict[str, Any], state: dict[str, Any]) -> bool:
+    """Put the digital-sound choice, which "Download and prepare" made, into a delivery job, before the steps that
+    read it, so it can be restarted there (owner 2026-12-23: "There's no option to start at the "Choose best digital
+    sound" step"). False when the plan has it already or nothing in it reads the digital sound."""
+    readers = [s for s in plan["steps"] if s["stage"] in SOUND_READERS]
+    if not readers or any(s["stage"] == SOUND_CHOICE for s in plan["steps"]):
+        return False
+    plan["steps"].insert(plan["steps"].index(readers[0]),
+                         {"id": SOUND_CHOICE, "stage": SOUND_CHOICE, "after": [], "params": {}})
+    for s in readers:
+        s["after"] = [*s.get("after", []), SOUND_CHOICE]
+    state["steps"][SOUND_CHOICE] = {"status": "pending", "stage": SOUND_CHOICE}
+    state["plan_digest"] = plan_digest(plan)
+    return True
+
+
+def without_sound_choice(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The steps as the standard plan has them (undoes ``with_sound_choice``), to compare two plans."""
+    return [{**s, "after": [a for a in s.get("after") or [] if a != SOUND_CHOICE]}
+            for s in steps if s["stage"] != SOUND_CHOICE]
 
 
 def _artifact_of(m, key: str) -> dict | None:

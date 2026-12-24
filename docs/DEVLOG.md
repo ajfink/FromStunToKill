@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP298 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP299 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP296 (CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP299 (Claude): the digital-sound choice can be restarted from a finished-file run; a new choice reaches the finished file.
 - CP298 (Claude): silenced digital sound filled from other captures (ADR 0029); two false alarms in the quality report; Clear working files.
 - CP297 (Claude): the folder for finished files holds finished files only, in a folder per series, DS9 included (ADR 0028).
 - CP296 (Claude): numbered captures (C1, C2, …) pass the render check; a render Orc finished is checked again, not redone; dropout correction by default really reaches new stacks.
@@ -5607,3 +5608,10 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **False alarms (Minty, S02E05):** levels are measured on the picture without its borders, for the LaserDisc and the DVD, so black side strips no longer read as "crushed blacks" or a low black point. The crop check against the DVD no longer says picture was trimmed where the LaserDisc itself is black in those columns.
 - **Episode › Free up space › Clear working files…** (`workspace/clear.py`): for an approved episode, deletes what the finished file was made with. Keeps the finished file and everything else in its folder except the old encoded picture, the captures, the DVD and the project. Refused when the finished file is missing, a job runs, or another episode uses a file there. A list of what went is kept in the reports.
 - Full suite on Linux: 1526 passed, 3 skipped; ruff passed.
+
+## CP299 — start again at "Choose the best digital sound" (2026-12-23)
+
+- **Owner:** "There's no option to start at the "Choose best digital sound" step". That step belongs to the Download and prepare run, whose rows a finished-file run shows without actions.
+- The row now has Restart from here in a finished-file run. The step is put into that run before the sound steps (`engine.with_sound_choice`), so one click redoes the choice, the sound steps, and the finished file and its checks. The picture is kept. It reads the decoded WAVs, not the captures, so it works after the captures are deleted (as on S02E02).
+- **Found on the way:** choosing another capture's sound in Reviews could leave the finished file on the old sound. The sound steps compared their old input file with itself, and it had not changed. They now also check that it is still the file the project names (`Stage.reads_artifacts`), on resume and when a new run takes finished steps over.
+- Full suite on Linux: 1529 passed, 3 skipped; ruff passed.

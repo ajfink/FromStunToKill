@@ -4336,6 +4336,13 @@ class MainWindow(QMainWindow):
         job = plan["job"]
         from fstk.workflow.engine import _descendants
 
+        if step_id not in {s["id"] for s in plan["steps"]}:       # the sound choice, made by an earlier run
+            import copy
+
+            from fstk.workflow.engine import with_sound_choice
+
+            plan = copy.deepcopy(plan)
+            with_sound_choice(plan, {"steps": {}})
         later = [s["id"] for s in plan["steps"] if s["id"] in _descendants(plan, step_id)]
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Warning)

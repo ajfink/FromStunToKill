@@ -376,6 +376,27 @@ class Stage:
         removes). Called by the engine for every passed step it would otherwise reuse."""
         return None
 
+    def reads_artifacts(self, manifest) -> tuple[str, ...]:
+        """Artifacts another step (or a person) may choose anew, that this stage reads as inputs. A finished result
+        made from a file the manifest no longer names is redone (``input_replaced``)."""
+        return ()
+
+    def input_replaced(self, step_state: dict, manifest) -> str | None:
+        """Why a passed step's result is out of date although its files are all unchanged: it was made from a file
+        that has been replaced by another choice. Files are compared by their place in the episode's folder, so an
+        episode moved to another drive or machine is not touched."""
+        inputs = [str(fp.get("path", "")).replace("\\", "/") for fp in step_state.get("inputs") or []]
+        if not inputs:
+            return None
+        for key in self.reads_artifacts(manifest):
+            spec = manifest.artifact(key)
+            if not spec:
+                continue
+            name = str(spec["name"] if spec.get("name") else Path(str(spec.get("path", ""))).name).replace("\\", "/")
+            if name and not any(p == name or p.endswith("/" + name) for p in inputs):
+                return f"another {key} was chosen since: {name}"
+        return None
+
     # -- engine helpers
     def check_writes(self, output: StepOutput) -> None:
         illegal = [m.key for m in output.measurements if m.key not in self.writes]

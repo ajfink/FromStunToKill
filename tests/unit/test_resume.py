@@ -442,3 +442,89 @@ def test_a_new_job_takes_over_a_reviewed_step_that_needed_no_review(env):
     state = run(env, chain4("delivery-2", middle="t-auto-reviewed"))
     assert {s for s, st in state["steps"].items() if st.get("carried_from")} == {"m", "a", "b"}
     assert (runs("a.txt"), runs("c.txt")) == (1, 1)
+
+
+# ------------------------------------------------------------------ the digital sound chosen again (CP299)
+@register
+class TChoose(Stage):
+    """Stands in for efm-select inside a delivery: names the file the sound steps read."""
+    id = "t-choose"
+    writes_artifacts = ("ld_native",)
+
+    def plan(self, ctx, params):
+        return StepPlan(self.id, params, outputs=[ctx.root("reports") / "choice.json"])
+
+    def run(self, ctx, plan):
+        _bump("choose")
+        plan.outputs[0].write_text(str(runs("choose")))
+        (ctx.root("audio") / "efm").mkdir(parents=True, exist_ok=True)
+        (ctx.root("audio") / "efm" / "filled.wav").write_text("filled")
+        out = StepOutput()
+        out.artifacts["ld_native"] = {"root": "audio", "name": "efm/filled.wav"}
+        return out
+
+
+@register
+class TSound(Stage):
+    id = "t-sound"
+
+    def reads_artifacts(self, manifest):
+        return ("ld_native",)
+
+    def plan(self, ctx, params):
+        return StepPlan(self.id, params, inputs=[ctx.artifact_path("ld_native")],
+                        outputs=[ctx.root("reports") / "sound.txt"])
+
+    def run(self, ctx, plan):
+        _bump("sound")
+        plan.outputs[0].write_text(plan.inputs[0].read_text())
+        return StepOutput()
+
+
+def _sound(env, name):
+    prof, ws, _, _ = env
+    f = prof.root("audio", ws.episode) / name
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(name)
+    with ws.store.transaction(by="t", reason="t") as m:
+        m.set_artifact("ld_native", root="audio", name=name)
+
+
+def test_a_sound_step_made_from_a_choice_since_replaced_runs_again(env):
+    """Another capture chosen in Reviews wrote a new file and left the old one in place: nothing had "changed", so a
+    delivery resumed (or a new one that took its steps over) kept the old sound."""
+    setup(env)
+    _sound(env, "efm/a/C8.wav")
+    p = plan("delivery-1", step("s", "t-sound"), step("b", "t-copy", after=["s"], src="sound.txt", out="b.txt"))
+    run(env, p)
+    run(env, p)
+    assert (runs("sound"), runs("b.txt")) == (1, 1)
+    _sound(env, "efm/b/C8.wav")                                      # same file name in another run's folder
+    run(env, p)
+    assert (runs("sound"), runs("b.txt")) == (2, 2)
+    _sound(env, "efm/c/C8.wav")
+    run(env, {**p, "job": "delivery-2"})                             # nor does a new job take the old result over
+    assert (runs("sound"), runs("b.txt")) == (3, 3)
+
+
+def test_the_sound_choice_is_put_into_a_delivery_and_only_what_reads_it_runs_again(env, monkeypatch):
+    from fstk.workflow import engine
+
+    monkeypatch.setattr(engine, "SOUND_CHOICE", "t-choose")
+    monkeypatch.setattr(engine, "SOUND_READERS", ("t-sound",))
+    setup(env)
+    _sound(env, "efm/a/C8.wav")
+    p = plan("delivery-1", *chain("x")["steps"], step("s", "t-sound", after=["m"]))
+    run(env, p)
+    standard = json.loads(json.dumps(p["steps"]))
+    st = json.loads(state_file(env, "delivery-1").read_text())
+    assert engine.with_sound_choice(p, st) and not engine.with_sound_choice(p, st)
+    affected = engine.restart_from(p, st, "t-choose", env[1].store.load(), actor="op")
+    assert affected == ["t-choose", "s"]
+    state_file(env, "delivery-1").write_text(json.dumps(st))
+    done = run(env, p)
+    assert all(s["status"] == "passed" for s in done["steps"].values())
+    assert (runs("measure"), runs("a.txt"), runs("choose"), runs("sound")) == (1, 1, 1, 2)
+    assert (env[0].root("reports", env[1].episode) / "sound.txt").read_text() == "filled"
+    assert [s["id"] for s in engine.without_sound_choice(p["steps"])] == [s["id"] for s in standard]
+    assert engine.without_sound_choice(p["steps"])[-1]["after"] == ["m"]

@@ -97,6 +97,9 @@ class DvdRetime(Stage):
     writes_artifacts = ("retimed_51", "retimed_srt", "retime_map")
     resource = "compute"
     review = "retime-audio"
+    def reads_artifacts(self, manifest):
+        return ("ld_native",)
+
     review_when = "only when the retimed 5.1 does not line up with the LD audio (the chart shows where)"
 
     def plan(self, ctx, params):

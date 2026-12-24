@@ -197,6 +197,9 @@ class DvdLdAudio(Stage):
     writes_artifacts = ("ld_corrected", "ld_synced", "audio_timing_report")
     resource = "compute"
     review = "ld-clock"
+    def reads_artifacts(self, manifest):
+        return ("ld_native",)
+
     review_when = ("only when the measurement leaves more than one picture frame of possible sync error somewhere in "
                    "the episode, or its start disagrees with the capture geometry by more than 2 frames; far less "
                    "precise stops the step")

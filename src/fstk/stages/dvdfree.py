@@ -102,6 +102,9 @@ class DvdFreeAudio(Stage):
     writes_artifacts = ("ld_corrected", "ld_synced", "ld2_synced", "audio_timing_report")
     resource = "compute"
 
+    def reads_artifacts(self, manifest):
+        return tuple(s["key"] for s in sound_sources(manifest))
+
     def _track(self, ctx, m, src: dict, *, frames: int, offset_ms: float, drift_ppm: float) -> dict:
         """One LD sound's recipe: native rate, the ±2-frame duration check, AudioSkip from its capture's lead-in."""
         source = ctx.artifact_path(src["key"], m)

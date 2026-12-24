@@ -1288,7 +1288,12 @@ class Services:
         stack master (a 48-minute decode-count over the network) and redid every finished step. Resuming keeps them:
         the engine re-verifies their files by fingerprint. Of several candidates the one furthest along wins (then
         the newest); jobs that are finished, or running in another window, are never picked."""
+        from fstk.workflow.engine import without_sound_choice
+
+        delivery = plan["job"].startswith("delivery")
+
         def shape(steps) -> str:                               # disk estimates move as measurements arrive
+            steps = without_sound_choice(steps or []) if delivery else steps
             return json.dumps([{**st, "params": {k: v for k, v in (st.get("params") or {}).items()
                                                  if k not in ("planned_gib", "estimate_basis")}}
                                for st in steps or []], sort_keys=True)
@@ -2893,7 +2898,7 @@ class Services:
         """"Restart from here": ``step_id`` of ``job`` runs again and the steps after it are made stale (they are
         kept only if it gives exactly the same result). Returns the plan to run and the steps affected."""
         from fstk.core.fsio import atomic_write_json
-        from fstk.workflow.engine import restart_from
+        from fstk.workflow.engine import SOUND_CHOICE, restart_from, with_sound_choice
 
         if self.job_runner(episode, job):
             raise FstkError(f"{job} is running in another window; stop it there first")
@@ -2908,7 +2913,12 @@ class Services:
         if retired:                    # an older app's plan: refuse before any state is marked to run again
             raise FstkError(retired_steps_message(job, retired))
         state = json.loads(state_path.read_text(encoding="utf-8"))
+        added = step_id == SOUND_CHOICE and job.startswith("delivery") and with_sound_choice(plan, state)
         affected = restart_from(plan, state, step_id, ws.store.load(), actor=actor)
+        if added:                       # the state names its plan by content: every saved copy of it changes with it
+            for saved in {path, ws.job_dir(job) / "plan.json", ws.state_dir / "plans" / f"{job}.plan.json"}:
+                if saved.is_file():
+                    atomic_write_json(saved, plan)
         atomic_write_json(state_path, state)
         return path, affected
 

@@ -155,6 +155,7 @@ class ProgressPanel(QWidget):
         self.save_buttons: dict[str, QToolButton] = {}
         self.developer = False                          # Settings › General › Developer mode: the pack Save icon
         self.restart_buttons: dict[str, QToolButton] = {}
+        self.earlier_restart: dict[str, QToolButton] = {}    # on a row an earlier run did (the sound choice)
         self.delete_buttons: dict[str, QToolButton] = {}
         #: (whether the captures can be deleted now, why not): set by the window for the shown episode
         self.captures_deletable: tuple[bool, str] = (False, "")
@@ -245,6 +246,7 @@ class ProgressPanel(QWidget):
         self.refresh_buttons.clear()
         self.save_buttons.clear()
         self.restart_buttons.clear()
+        self.earlier_restart.clear()
         self.delete_buttons.clear()
         self.table.setRowCount(0)
         self.table.clearSpans()
@@ -417,6 +419,8 @@ class ProgressPanel(QWidget):
     def set_allow_restart(self, allow: bool) -> None:
         """Hide the "Restart from here" icons while a job runs in this window (the state is being written)."""
         self.allow_restart = allow
+        for button in self.earlier_restart.values():
+            button.setVisible(allow)
         self.refresh()
 
     def step_at(self, row: int) -> StepProgress | None:
@@ -447,6 +451,32 @@ class ProgressPanel(QWidget):
             if col == 1 and done:
                 item.setForeground(status_colour("passed"))
             self.table.setItem(row, col, item)
+        if done and self._can_choose_sound(e):
+            again = QToolButton()
+            again.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaSkipBackward))
+            again.setAutoRaise(True)
+            again.setAccessibleName(f"Restart from {e['id']}")
+            again.setToolTip("<qt><b>Restart from here</b><br><br>Chooses the digital sound again from the captures' "
+                             "decoded sound (the captures themselves are not needed) and fills its silences from the "
+                             "others, then runs the sound steps and the finished file again. The picture is kept."
+                             "<br><br>You are asked to confirm first.</qt>")
+            again.clicked.connect(lambda _=False, sid=e["id"]: self.restart_from.emit(sid))
+            again.setVisible(self.allow_restart)
+            holder = QWidget()
+            hl = QHBoxLayout(holder)
+            hl.setContentsMargins(0, 0, 0, 0)
+            hl.addWidget(again)
+            hl.addStretch(1)
+            self.table.setCellWidget(row, 4, holder)
+            self.earlier_restart[e["id"]] = again
+
+    def _can_choose_sound(self, e: dict) -> bool:
+        """The sound choice of the earlier run can be made again in this one: a delivery that reads it."""
+        from fstk.workflow.engine import SOUND_CHOICE, SOUND_READERS
+
+        plan = getattr(self.tracker, "plan", None) or {}
+        return (e.get("stage") == e.get("id") == SOUND_CHOICE and str(plan.get("job", "")).startswith("delivery")
+                and any(s.get("stage") in SOUND_READERS for s in plan.get("steps") or []))
 
     def _add_file_row(self, row: int, step_id: str, stage_row: int) -> None:
         """A row for one file of a download (hidden until a file is downloading in it)."""

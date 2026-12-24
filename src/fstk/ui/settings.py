@@ -59,6 +59,16 @@ DROPOUT_TIP = ("Orc's Dropout Correction fills the specks and streaks where the 
                "It applies to episodes whose captures have not been combined yet. A stacked episode that is already "
                "combined keeps its picture as it is.")
 
+DVD_COPY_TIP = ("The finished-file run waits for the copy and then reads only that, so a DVD on a network share or a slow drive "
+                "is read once. Needs room for the DVD file (usually 1 to 8 GB) on the working drive. Your own file is "
+                "never changed or deleted.\n\nAn episode whose DVD was chosen before is copied when its finished file "
+                "is started. One that already began keeps reading the DVD where it is. If a copy fails, the run reads "
+                "the DVD where it is.\n\nThe copy goes along when the episode is handed to another machine.")
+DELETE_CAPTURES_TIP = ("Without asking, once an episode's captures are combined and its digital sound is chosen. Only captures "
+                       "downloaded from the Archive: they can be downloaded again. Files you brought yourself are never "
+                       "deleted.\n\nYou are still asked when a capture's sound could not be decoded. Episodes combined "
+                       "before you ticked this are not touched. \"Restart from here\" on a step that reads the captures "
+                       "downloads them again.")
 DEVELOPER_TIP = ("For people contributing to FromStunToKill, not for making videos. Shows: the Save icon beside "
                  "the DVD probe step (writes a DVD opening pack for the app's packaged packs), Run › Run a plan "
                  "file…, commit hashes beside version numbers, and editable tool paths in Settings › Tools. Off by "
@@ -590,6 +600,20 @@ class SettingsDialog(QDialog):
         lay.addLayout(form)
         lay.addWidget(_note("A step that would leave less than this free on its disk waits (blocked by disk space) "
                             "instead of starting."))
+        prefs = self.services.app_prefs()
+        files = QGroupBox("Episode files")
+        box = QVBoxLayout(files)
+        self.dvd_copy = QCheckBox("Copy the DVD file into the working folder as soon as it is chosen")
+        self.dvd_copy.setObjectName("dvd_copy")
+        self.dvd_copy.setChecked(bool(prefs["dvd_copy"]))
+        self.dvd_copy.setToolTip(DVD_COPY_TIP)
+        box.addWidget(self.dvd_copy)
+        self.delete_captures = QCheckBox("Delete the captures automatically once they are no longer needed")
+        self.delete_captures.setObjectName("delete_captures")
+        self.delete_captures.setChecked(bool(prefs["delete_captures"]))
+        self.delete_captures.setToolTip(DELETE_CAPTURES_TIP)
+        box.addWidget(self.delete_captures)
+        lay.addWidget(files)
         lay.addStretch(1)
         return w
 
@@ -808,6 +832,8 @@ class SettingsDialog(QDialog):
                                               "copies_default": int(self.copies.currentData()),
                                               "dropout_correction": "all" if self.dropouts_all.isChecked() else "single",
                                               "developer_mode": self.developer.isChecked(),
+                                              "dvd_copy": self.dvd_copy.isChecked(),
+                                              "delete_captures": self.delete_captures.isChecked(),
                                               "log_level": self.log_level.currentData(),
                                               "priority": self.priority.currentData()})
                 if abs(self.reserve.value() - self.services.profile.limits.min_free_gb) > 1e-9:

@@ -1556,7 +1556,7 @@ def test_the_capture_prompt_is_asked_after_the_stack_and_the_lossless_intermedia
     asked = []
     monkeypatch.setattr(w, "offer_release_captures", lambda ep, passed=None: asked.append((ep, passed)))
     it = w.queue_runner.store.add("S01E20", "delivery")
-    for step in ("stack-render", "cadence", "video-quality"):
+    for step in ("stack-render", "cadence", "video-quality", "remux"):
         w._queue_event(it.id, {"kind": "step-passed", "step": step, "job": "delivery-j"})
     qtbot.waitUntil(lambda: len(asked) == 2, timeout=2000)
     assert asked == [("S01E20", ("delivery-j", "stack-render")), ("S01E20", ("delivery-j", "video-quality"))]

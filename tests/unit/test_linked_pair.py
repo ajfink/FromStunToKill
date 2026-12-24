@@ -196,3 +196,24 @@ def test_both_parts_download_at_the_same_time_but_part_two_delivers_after_part_o
     second = next(i for i in store.items if i.kind == "delivery" and i.episode == str(P2))
     assert second.status == HELD and store.holder(second).episode == str(P1)
     assert store.eligible({group}) == []                             # a delivery of the pair is running
+
+
+def test_each_part_reads_its_own_copy_of_the_one_dvd(profile, index, tmp_path):
+    """Settings › Folders, "Copy the DVD file into the working folder": Part II still starts where Part I ends."""
+    import time
+
+    from fstk.workspace.dvdcopy import original_of
+
+    create_pair(profile, index.find("DS9", 1, 1), index.find("DS9", 1, 2), actor="op")
+    dvd = tmp_path / "Emissary.mkv"
+    dvd.write_bytes(b"x" * 1000)
+    svc = Services(profile)
+    svc.save_app_prefs({"dvd_copy": True})
+    svc.set_dvd(P1, dvd, "op")
+    end = time.monotonic() + 10
+    while any(j.active for j in svc.dvd_copies.values()) and time.monotonic() < end:
+        time.sleep(0.01)
+    m1, m2 = store_for(profile, P1).load(), store_for(profile, P2).load()
+    assert m1.artifact("dvd") != m2.artifact("dvd") and original_of(m1) == original_of(m2) == str(dvd)
+    start, why = part_one_end(SimpleNamespace(profile=profile), m2)
+    assert start is None and "Part I" in why

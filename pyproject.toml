@@ -35,7 +35,7 @@ media = [
     "vapoursynth-vszip",
     "vsjetpack>=2.2,<3",
 ]
-dev = ["pytest>=8", "ruff>=0.6", "pytest-qt>=4.4"]
+dev = ["pytest>=8", "ruff>=0.6", "pytest-qt>=4.4", "pytest-xdist>=3.6"]
 
 [project.scripts]
 fstk = "fstk.cli.main:main"

@@ -351,6 +351,42 @@ def test_the_dvd_travels_with_the_hand_off_and_the_episode_points_at_it(pair, tm
     assert m.artifact("dvd") == {"path": str(here)} and m.get("mode.dvd_reference_available") is True
 
 
+@pytest.mark.parametrize("on_a_shared_disk", [False, True])
+def test_a_dvd_copied_into_the_working_folder_is_sent_with_the_episode(pair, tmp_path, on_a_shared_disk):
+    """Owner 2026-12-23: "When a DVD is already imported into the working folder, it should be sent with a transferred
+    episode." Also when the other machine could read it on the sender's drive: that copy goes after the hand-off."""
+    from fstk.manifest.store import ManifestStore
+    from fstk.workspace import dvdcopy
+    from fstk.workspace import media_transfer as mtx
+
+    pc_a, mac, folder = pair
+    _stacked(pc_a, folder, master_bytes=b"m" * 300_000)
+    if on_a_shared_disk:
+        pc_a.roots["work"] = str(tmp_path / "media-disk" / "work")
+    dvd = tmp_path / "PC DVDs" / "Caretaker.mkv"
+    dvd.parent.mkdir()
+    dvd.write_bytes(b"d" * 50_000)
+    ws = EpisodeWorkspace(pc_a, EP)
+    with ws.store.transaction(by="t", reason="dvd") as m:
+        m.set_artifact("dvd", path=str(dvd))
+        m.set("mode.dvd_reference_available", True, by="t", note="test")
+    copy = dvdcopy.bring_here(pc_a, EP, ws.store, actor="t")
+    dvd.unlink()                                                     # only the copy is left to send
+    lt, mt = SharedTree(pc_a), SharedTree(mac)
+    lt.handoff(EP, to=mt.device, actor="a", send_media=True)
+    lt.stage_media(EP)
+    rep = mt.adopt(EP, source=lt.device, actor="b")
+    here = mac.episode_media_dir(EP) / mtx.BROUGHT_DIR / copy.name
+    row = next(r for r in rep["media"] if r["artifact"] == "dvd")
+    assert row["status"] == "missing" and row["local_path"] == str(here)
+    done = mt.bring_media(EP)
+    assert next(r for r in done["media"] if r["artifact"] == "dvd")["status"] == "present"
+    assert here.read_bytes() == b"d" * 50_000 and copy.is_file()
+    m = ManifestStore(mac.episode_state_dir(EP) / "manifest").load()
+    assert m.artifact("dvd") == {"path": str(here)}
+    assert dvdcopy.is_copy(m) and dvdcopy.in_episode_folder(mac, EP, here)       # not copied a second time
+
+
 def test_a_windows_path_names_its_file_on_any_machine():
     from fstk.workspace import media_transfer as mtx
 

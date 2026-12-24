@@ -248,3 +248,80 @@ def test_the_stack_render_row_has_a_delete_button_usable_only_when_deletion_is_d
         p.unlink()
     w._update_delete_button(EP.canonical)
     assert not btn.isEnabled() and "no captures" in btn.toolTip()            # deleted: nothing left to delete
+
+
+# ------------------------------------------------------------------ deleted by themselves (owner, 2026-12-23)
+def _jobs(ws, *jobs):
+    """(job, created, {step: (status, finished)}) saved as the engine saves them; stage ids double as step ids."""
+    import json
+
+    for job, created, steps in jobs:
+        folder = ws.job_dir(job)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "plan.json").write_text(json.dumps({"job": job, "steps": [{"id": k, "stage": k} for k in steps]}))
+        (folder / "state.json").write_text(json.dumps({"created_utc": created, "steps": {
+            k: {"status": st, "finished_utc": done} for k, (st, done) in steps.items()}}))
+
+
+INTAKE = ("intake-1", "2099-12-01T00", {"archive-download": ("passed", "2099-12-01T01"),
+                                        "stack-reference": ("passed", "2099-12-01T02")})
+DONE = ("delivery-1", "2099-12-01T03", {"stack-render": ("passed", "2099-12-01T04"), "cadence": ("failed", "")})
+
+
+def test_the_setting_deletes_only_what_a_finished_render_no_longer_needs(tmp_path):
+    prof, ws, _folder = _episode(tmp_path)
+    svc = Services(prof)
+    _jobs(ws, INTAKE, DONE)
+    assert not svc.captures_auto_release(EP)                                 # off unless ticked
+    svc.save_app_prefs({"delete_captures": True})
+    assert svc.captures_auto_release(EP)
+    # an old stopped job of the same kind says nothing about the newer one
+    _jobs(ws, ("delivery-0", "2099-12-01T02", {"stack-render": ("failed", "2099-12-01T02")}))
+    assert svc.captures_auto_release(EP)
+    svc.defer_capture_release(EP, actor="op")                                # "Don't delete yet" stands
+    assert not svc.captures_auto_release(EP)
+
+
+@pytest.mark.parametrize("later", [
+    ("intake-2", "2099-12-02T00", {"archive-download": ("passed", "2099-12-02T01"),           # another pressing: the
+                                   "stack-reference": ("passed", "2099-12-02T02")}),           # master is the old one
+    ("delivery-2", "2099-12-02T00", {"stack-render": ("stale", "")}),                          # to be made again
+    ("intake-2", "2099-12-02T00", {"efm-decode": ("interrupted", "")}),
+])
+def test_an_older_master_never_lets_new_captures_go(tmp_path, later):
+    prof, ws, _folder = _episode(tmp_path)
+    svc = Services(prof)
+    svc.save_app_prefs({"delete_captures": True})
+    _jobs(ws, INTAKE, DONE, later)
+    assert not svc.captures_auto_release(EP)
+
+
+def test_captures_you_brought_and_undecoded_sound_are_never_deleted_by_themselves(tmp_path):
+    prof, ws, _folder = _episode(tmp_path / "a", archive=False)
+    svc = Services(prof)
+    svc.save_app_prefs({"delete_captures": True})
+    _jobs(ws, INTAKE, DONE)
+    assert not svc.captures_auto_release(EP)
+    prof, ws, _folder = _episode(tmp_path / "b")
+    svc = Services(prof)
+    svc.save_app_prefs({"delete_captures": True})
+    _jobs(ws, INTAKE, DONE)
+    with ws.store.transaction(by="t", reason="t") as m:
+        m.set("audio.efm_decode_failures", {"L1": {"reason": "x"}}, by="t")
+    assert svc.capture_release_offer(EP) is not None and not svc.captures_auto_release(EP)     # asked instead
+
+
+@pytest.mark.gui
+def test_the_captures_go_without_asking_when_the_render_passes(tmp_path, qtbot):
+    from fstk.ui.app import MainWindow
+
+    prof, ws, folder = _episode(tmp_path)
+    svc = Services(prof)
+    svc.save_app_prefs({"delete_captures": True})
+    _jobs(ws, ("delivery-1", "2099-12-01T03", {"stack-render": ("running", "")}))      # not saved yet (CP153)
+    w = MainWindow(svc, actor="op")
+    qtbot.addWidget(w)
+    files = svc.capture_release(EP, ("delivery-1", "stack-render")).files
+    assert files and w.offer_release_captures(str(EP), ("delivery-1", "stack-render")) is False
+    assert not any(p.exists() for p in files) and "automatically" in w.banner.text()
+    assert ws.store.load().doc["sources"]["captures_released"]["complete"] is True

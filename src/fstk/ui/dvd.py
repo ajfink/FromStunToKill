@@ -4,7 +4,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -173,6 +173,10 @@ class DvdDialog(QDialog):
         # a DVD already recorded: lead with it; the search opens on "Change DVD…"
         self.change_button.setChecked(recorded["state"] != "set")
         self._show_chooser(recorded["state"] != "set")
+        self._copy_seen: tuple | None = None
+        self._copy_timer = QTimer(self)                        # the copy's percentage while this window is open
+        self._copy_timer.timeout.connect(self._refresh_copy)
+        self._copy_timer.start(1000)
         if self.folder.text().strip():
             self.search()
         elif recorded["state"] == "set":
@@ -205,7 +209,26 @@ class DvdDialog(QDialog):
                     "no opening pack yet (save one from the DVD probe step once it has run)")
         except Exception:  # the pack location is a convenience; the DVD record stands without it
             pack = ""
-        return reach + (f" · {pack}" if pack else "")
+        return reach + (f" · {pack}" if pack else "") + self._copy_words()
+
+    def _copy_words(self) -> str:
+        """Where the copy in the working folder stands (Settings › Folders)."""
+        from html import escape
+
+        job = self.services.dvd_copies.get(self.episode)
+        if job is not None and job.active:
+            return f"<br>{escape(job.line()[:1].upper() + job.line()[1:])}"
+        if job is not None and job.state == "failed":
+            return f"<br>Not copied into the working folder: {escape(job.error)}. The run reads it where it is."
+        original = self.services.dvd_original(self.episode)
+        return f"<br>Copied into the working folder from {escape(original)}" if original else ""
+
+    def _refresh_copy(self) -> None:
+        job = self.services.dvd_copies.get(self.episode)
+        now = (job.state, job.done) if job is not None else None
+        if now != self._copy_seen:
+            self._copy_seen = now
+            self._show_state()
 
     def _show_state(self) -> None:
         st = self.services.dvd_status(self.episode)

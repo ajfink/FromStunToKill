@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP300 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP301 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP296 (CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP301 (Claude): two settings in Settings › Folders: copy the DVD into the working folder (ADR 0030), delete captures automatically; faster CI.
 - CP300 (Claude): each machine's processor, memory, graphics and system version in its shared `device.json`.
 - CP299 (Claude): the digital-sound choice can be restarted from a finished-file run; a new choice reaches the finished file.
 - CP298 (Claude): silenced digital sound filled from other captures (ADR 0029); two false alarms in the quality report; Clear working files.
@@ -5623,3 +5624,12 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - `devices/<machine>/device.json` has a `system` block (`workspace/sysinfo.py`): model, processor, cores and threads, memory, graphics, system drive size, operating system with version and build. Each machine writes its own when the app starts, and again only when something changed.
 - No serial numbers, addresses or user names. What a system does not tell is left out; reading it never stops the app. On Windows it is read from the registry, so no console programs run.
 - Full suite on Linux: 1535 passed, 3 skipped; ruff passed.
+
+## CP301 — DVD copied into the working folder; captures deleted automatically; faster CI (2026-12-23)
+
+- **Owner:** two settings, both in Settings › Folders ("Episode files"), both off by default.
+- **Copy the DVD file into the working folder as soon as it is chosen:** ADR 0030. The copy goes with a hand-off.
+- **Delete the captures automatically once they are no longer needed:** the same deletion as the "Delete / Don't delete yet" prompt, without asking, when the combined master passes (again after the picture and the file check, in case the app was closed). Only Archive captures; "Don't delete yet" stands; a capture whose sound failed to decode still asks.
+- The prompt goes by a master file being there. For deleting without asking that is not enough: after new captures (another pressing) the old master is still there until it is made again. The setting also requires the newest render to have passed after the newest download, list, line-up and decode (`Services.captures_auto_release`).
+- **CI:** tests run on every processor core (`pytest -n auto`); a newer push stops the run it replaces; a push of notes only starts none; `[skip ci]` in the commit message skips it. CP300 took 25 min: 7.6 min of tests on Ubuntu, 13 on Windows, 19 on macOS plus 5 waiting for a Mac.
+- Full suite on Linux: 1555 passed, 3 skipped; ruff passed.

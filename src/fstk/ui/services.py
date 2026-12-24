@@ -11,8 +11,10 @@ import json
 import logging
 import os
 import re
+import threading
+import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, ClassVar
@@ -89,10 +91,45 @@ def _pair_join_step(manifest) -> list[tuple[str, str]]:
     return [("side-join", "side-join")] if joins_the_sides(manifest) else []
 
 
+@dataclass
+class DvdCopy:
+    """A DVD file on its way into an episode's working folder (``Services.start_dvd_copy``)."""
+
+    episode: str
+    original: str
+    state: str = "waiting"                       # waiting (for another copy) | copying | done | stopped | failed
+    done: int = 0
+    total: int = 0
+    path: str = ""
+    error: str = ""
+    told: bool = False                           # the window has said how it ended
+    stop: threading.Event = field(default_factory=threading.Event)
+
+    @property
+    def active(self) -> bool:
+        return self.state in ("waiting", "copying")
+
+    def moved(self, done: int, total: int) -> None:
+        self.done, self.total = done, total
+
+    def line(self) -> str:
+        """"copying the DVD of DS9:S02E05 into its working folder (43%, 2.1 of 4.9 GiB)"."""
+        if self.state == "waiting":
+            return f"the DVD of {self.episode} is next to be copied into its working folder"
+        size = (" (checking the copy)" if self.total and self.done >= self.total else
+                f" ({self.done / self.total:.0%}, {self.done / 2**30:,.1f} of {self.total / 2**30:,.1f} GiB)"
+                if self.total else "")
+        return f"copying the DVD of {self.episode} into its working folder{size}"
+
+
 class Services:
     def __init__(self, profile: Profile):
         self.profile = profile
         self._catalog = None
+        #: DVD files being copied into working folders in this app, by episode (``start_dvd_copy``)
+        self.dvd_copies: dict[str, DvdCopy] = {}
+        self._dvd_turn = threading.Lock()               # one at a time: they usually come from the same drive
+        self._dvd_checked: dict[str, float] = {}
 
     # ---------------------------------------------------------------- catalog / intake
     def catalog(self):
@@ -369,6 +406,8 @@ class Services:
             what = f"its {running[0].kind}" if running else busy[0]
             raise FstkError(f"{ep} is running on this machine ({what}). Stop it on the Queue tab first; it carries "
                             "on from where it stopped on the machine that takes it over.")
+        if (copy := self.dvd_copies.get(ep.canonical)) is not None:
+            copy.stop.set()                                 # not here yet: the DVD goes from where it is
         out = tree.handoff(ep, to=to, actor=actor, note=note, send_media=send_media, via=via)
         if send_media and via == "direct":
             out["serving"] = self.start_media_server()
@@ -1362,17 +1401,135 @@ class Services:
     def set_dvd(self, episode: str | EpisodeId, file: str | Path | None, actor: str) -> str | None:
         """Record the DVD file for this episode, or ``None`` for "no DVD (LD-only route)". For a linked pair (a special
         extended episode) the other part gets the same choice when it has none yet: the DVD carries both parts."""
-        from fstk.workspace.dvd import dvd_status, record_dvd
+        from fstk.workspace.dvd import dvd_status
         from fstk.workspace.episodes import partner_of
 
         store = self.workspace(episode).store
-        out = record_dvd(store, actor, file)
+        self._record_dvd(episode, actor, file)
         partner = partner_of(store.load())
         if partner is not None:
             other = self.workspace(partner).store
             if other.exists() and dvd_status(other.load())["state"] == "unset":
-                record_dvd(other, actor, file)
-        return out
+                self._record_dvd(partner, actor, file)
+        return dvd_status(store.load())["path"] or None
+
+    def _record_dvd(self, episode: str | EpisodeId, actor: str, file: str | Path | None) -> None:
+        """Record the choice; with "Copy the DVD into the working folder" on, start copying at once. The copy of a
+        DVD no longer used goes, unless something of the episode is running (it may be reading it)."""
+        from fstk.workspace.dvd import record_dvd
+        from fstk.workspace.dvdcopy import drop_copy, dvd_path, record_of, use_original
+        from fstk.workspace.removal import running_jobs
+
+        ws = self.workspace(episode)
+        before = record_of(ws.store.load())
+        if file is None:                          # "no DVD" keeps the last file on record: the chosen one, not the copy
+            use_original(ws.store, actor=actor, reason="no DVD for this episode: its copy is not used")
+        record_dvd(ws.store, actor, file)
+        m = ws.store.load()
+        job = self.dvd_copies.get(ws.episode.canonical)
+        if job is not None and (file is None or job.original != dvd_path(m)):
+            job.stop.set()
+        if before.get("path") and before["path"] != dvd_path(m) and not running_jobs(self.profile, ws.episode):
+            drop_copy(self.profile, ws.episode, before)
+        if file is not None and self.app_prefs()["dvd_copy"]:
+            self.start_dvd_copy(ws.episode, actor=actor)
+
+    # ---------------------------------------------------------------- the DVD copied into the working folder
+    def start_dvd_copy(self, episode: str | EpisodeId, *, actor: str) -> DvdCopy | None:
+        """Start bringing the episode's DVD into its working folder, in the background. None when there is nothing to
+        copy; the copy already under way when there is one."""
+        from fstk.workspace.dvdcopy import dvd_path, in_episode_folder, want
+
+        ws = self.workspace(episode)
+        now = dvd_path(ws.store.load())
+        if not now or in_episode_folder(self.profile, ws.episode, now) or self.frozen_reason(ws.episode):
+            return None
+        key = ws.episode.canonical
+        job = self.dvd_copies.get(key)
+        if job is not None and job.active and job.original == now and not job.stop.is_set():
+            return job
+        want(ws.store, actor=actor)
+        job = self.dvd_copies[key] = DvdCopy(key, now)
+        threading.Thread(target=self._copy_dvd, args=(job, actor), name=f"dvd-copy-{key}", daemon=True).start()
+        return job
+
+    def _copy_dvd(self, job: DvdCopy, actor: str) -> None:
+        from fstk.core.fsio import LockHeldError, exclusive_lock
+        from fstk.workspace.dvdcopy import CopyStopped, bring_here, dvd_path, original_of
+        from fstk.workspace.episodes import partner_of
+
+        ws = self.workspace(job.episode)
+        try:
+            with self._dvd_turn:
+                if job.stop.is_set():
+                    raise CopyStopped("another DVD was chosen")
+                job.state = "copying"
+                twin = None
+                with contextlib.suppress(FstkError, OSError):
+                    if (partner := partner_of(ws.store.load())) is not None:
+                        other = self.workspace(partner).store.load()
+                        if original_of(other) == job.original != dvd_path(other):
+                            twin = Path(dvd_path(other))
+                with exclusive_lock(ws.state_dir / ".dvd-copy.lock", purpose="dvd-copy", break_stale=True):
+                    path = bring_here(self.profile, ws.episode, ws.store, actor=actor, stopped=job.stop.is_set,
+                                      progress=job.moved, twin=twin)
+            job.path, job.state = str(path), "done"
+        except (CopyStopped, LockHeldError) as exc:             # another window copies it, or it is not wanted now
+            job.error, job.state = str(exc), "stopped"
+        except Exception as exc:
+            LOG_SETTINGS.warning("DVD copy of %s failed: %s", job.episode, exc, exc_info=not isinstance(exc, FstkError))
+            job.error, job.state = str(exc), "failed"
+        LOG_SETTINGS.info("DVD copy episode=%s state=%s from=%s %s", job.episode, job.state, job.original, job.error)
+
+    def dvd_original(self, episode: str | EpisodeId) -> str:
+        """The file the episode's DVD copy was made from; "" when it reads the DVD where it is."""
+        from fstk.workspace.dvdcopy import is_copy, original_of
+
+        m = self.workspace(episode).store.load()
+        return original_of(m) if is_copy(m) else ""
+
+    def dvd_copy_due(self, episode: str | EpisodeId) -> bool:
+        """The setting is on and the episode's DVD should come into the working folder but is not here yet: chosen
+        with the setting on and cut off by closing the app, or chosen before the setting was on and not read by any
+        run so far (a run that began on the original keeps reading it)."""
+        from fstk.workspace.dvd import dvd_status
+        from fstk.workspace.dvdcopy import in_episode_folder, record_of
+
+        if not self.app_prefs()["dvd_copy"]:
+            return False
+        ws = self.workspace(episode)
+        if not ws.store.exists() or self.frozen_reason(ws.episode):
+            return False
+        m = ws.store.load()
+        st = dvd_status(m)
+        if st["state"] != "set" or in_episode_folder(self.profile, ws.episode, st["path"]):
+            return False
+        rec = record_of(m)
+        if rec.get("state") == "wanted" and rec.get("original") == st["path"]:
+            return True
+        for job in self.jobs(ws.episode):
+            with contextlib.suppress(OSError, ValueError, FstkError):
+                if (self.job_state(ws.episode, job).get("steps") or {}).get("dvd-probe", {}).get("status") == "passed":
+                    return False
+        return True
+
+    def dvd_wait(self, episode: str | EpisodeId) -> str:
+        """Why the episode's finished-file run waits ('' when it need not): its DVD is on its way into the working
+        folder. A copy that failed does not hold the run: it reads the original. (The queue asks every second.)"""
+        key = str(EpisodeId.parse(str(episode)))
+        words = "waiting for its DVD to be copied into the working folder"
+        job = self.dvd_copies.get(key)
+        if job is not None and job.active:
+            return words
+        if job is not None and job.state == "failed":
+            return ""
+        now = time.monotonic()
+        if now - self._dvd_checked.get(key, -1e9) < 10:
+            return ""
+        if self.dvd_copy_due(key) and self.start_dvd_copy(key, actor="app") is not None:
+            return words
+        self._dvd_checked[key] = now
+        return ""
 
     # ---------------------------------------------------------------- DVD opening packs
     def opening_pack_target(self, episode: str | EpisodeId) -> Path:
@@ -1463,7 +1620,10 @@ class Services:
 
         dvd = dvd_status(m)
         if dvd["state"] == "set":
-            add("dvd", dvd["path"], "episode", "DVD reference", kind="file")
+            from fstk.workspace.dvdcopy import is_copy, original_of
+
+            add("dvd", dvd["path"], "episode", "DVD reference", kind="file",
+                note=f"copied from {original_of(m)}" if is_copy(m) else "")
         else:
             add("dvd", None, "episode", "DVD reference",
                 note={"none": "none: LaserDisc only", "unfiled": "available, but no file recorded"}.get(
@@ -1958,7 +2118,10 @@ class Services:
         ws = self.workspace(episode)
         if not self.final_output_approved(ws.episode):
             raise FstkError(self.working_files(ws.episode).why_not)
+        from fstk.workspace.dvdcopy import use_original
+
         plan = clear_working_files(self.profile, ws.episode, ws.store.load())
+        use_original(ws.store, actor=actor, reason="working files cleared: the DVD is read where it came from")
         doc = {"schema": "fstk-working-files-cleared-v1", "created_utc": utc_now_iso(),
                "episode": ws.episode.canonical, "by": actor, "kept": str(plan.final), "bytes": plan.bytes,
                "removed": [str(p) for p in plan.files]}
@@ -2038,11 +2201,45 @@ class Services:
 
         defer(self.workspace(episode).state_dir, actor=actor)
 
-    def release_captures(self, episode: str | EpisodeId, *, actor: str):
+    def captures_auto_release(self, episode: str | EpisodeId, passed: tuple[str, str] | None = None) -> bool:
+        """Settings › Folders › "Delete the captures…" applies to this episode now: offered, nothing to point out
+        first (a capture whose sound failed to decode, say), not handed off, and the combined master was made from
+        the captures that are here. A file with the master's name is not enough: after a new line-up or another
+        pressing it is the old one until it is made again. Anything doubtful is asked about, as without the setting."""
+        from fstk.core.timeutil import utc_now_iso
+        from fstk.workspace.capture_release import CAPTURE_STAGES
+
+        if not self.app_prefs()["delete_captures"] or self.frozen_reason(episode):
+            return False
+        plan = self.capture_release_offer(episode, passed)
+        if plan is None or plan.notes:
+            return False
+        ep = plan.episode
+        newest: dict[str, tuple[str, str, str]] = {}     # stage → its newest run: (job's start, status, finished)
+        for job in self.jobs(ep):
+            try:
+                state, job_plan = self.job_state(ep, job), self.job_plan(ep, job) or {}
+            except (OSError, ValueError, FstkError):
+                return False
+            stage_of = {s["id"]: s["stage"] for s in job_plan.get("steps") or []}
+            for sid, st in (state.get("steps") or {}).items():
+                stage = stage_of.get(sid, st.get("stage", sid))
+                if stage not in CAPTURE_STAGES:
+                    continue
+                status, done = str(st.get("status")), str(st.get("finished_utc") or "")
+                if (job, sid) == passed:                  # announced, not saved yet (see ``_busy_stages``)
+                    status, done = "passed", utc_now_iso()
+                newest[stage] = max(newest.get(stage, ("", "", "")), (str(state.get("created_utc") or ""), status, done))
+        if any(status != "passed" for _start, status, _done in newest.values()) or "stack-render" not in newest:
+            return False
+        made = newest.pop("stack-render")[2]
+        return bool(made) and all(done <= made for _start, _status, done in newest.values())
+
+    def release_captures(self, episode: str | EpisodeId, *, actor: str, passed: tuple[str, str] | None = None):
         """Delete the captures the plan lists (checked again now) and record it. Returns ``Released``."""
         from fstk.workspace.capture_release import record, release
 
-        plan = self.capture_release(episode)
+        plan = self.capture_release(episode, passed)
         if not plan.ready:
             raise FstkError(f"the captures of {episode} are not deleted: {plan.why_not or 'nothing to delete'}")
         done = release(plan)
@@ -2395,6 +2592,7 @@ class Services:
 
         runner = QueueRunner(self.queue_store(), planner=self.queue_plan, engine_factory=factory,
                              timings=self.timings())
+        runner.dvd_gate = self.dvd_wait
         runner.media_gate = self.media_coming       # a taken-over episode waits for its media to come over
         runner.bytes_hints = self.bytes_hints
         return runner
@@ -2424,6 +2622,8 @@ class Services:
                  "keep_awake": True,          # no sleep while work runs, on mains power only (CP276)
                  "restart_when_idle": False, "lossless_intermediate": False, "copies_default": 5,
                  "developer_mode": False,
+                 "delete_captures": False,    # delete an episode's captures by itself once nothing needs them (CP301)
+                 "dvd_copy": False,           # copy a chosen DVD into the episode's working folder (CP301)
                  # Orc's Dropout Correction: "all" = every episode, stacked ones too (the default since 2026-12-22);
                  # "single" = only one capture and discs that are not Star Trek; "auto" = saved before that, reads as on
                  "dropout_correction": "all",
@@ -2467,6 +2667,8 @@ class Services:
             raise FstkError("dropout correction is single (one capture and other discs) or all (every episode)")
         if not isinstance(merged["keep_awake"], bool):
             raise FstkError("keeping the computer awake is on or off")
+        if not isinstance(merged["delete_captures"], bool) or not isinstance(merged["dvd_copy"], bool):
+            raise FstkError("deleting captures and copying the DVD are on or off")
         if not isinstance(merged["developer_mode"], bool):
             raise FstkError("developer mode is on or off")
         if type(merged["copies_default"]) is not int or not (1 <= merged["copies_default"] <= 12):

@@ -144,16 +144,27 @@ def record_dvd(store, actor: str, file: str | Path | None) -> str | None:
         if current["state"] != "none":
             with store.transaction(by=actor, reason="operator: no DVD reference for this episode") as m:
                 m.set("mode.dvd_reference_available", False, by=actor, note="operator: no DVD")
+            _forget_copy(store, actor)
         approve_no_dvd(store, actor, chosen=True)        # already recorded: only the missing approval, if any
         return None
     dvd = Path(file).absolute()
     if not dvd.is_file():
         raise FstkError(f"DVD file not found: {dvd}")
-    if current == {"state": "set", "path": str(dvd)}:
-        return str(dvd)
+    from .dvdcopy import original_of
+
+    if current["state"] == "set" and (str(dvd) == current["path"] or (
+            str(dvd) == original_of(store.load()) and Path(current["path"]).is_file())):
+        return current["path"]                           # the same DVD, or the one this episode has a copy of
     with store.transaction(by=actor, reason=f"operator: DVD reference {dvd.name}") as m:
         m.set_artifact("dvd", path=str(dvd))
         m.set("mode.dvd_reference_available", True, by=actor, note=f"operator: {dvd}")
         if m.get("mode.no_dvd_proceed_approved") is True:     # the LD-only approval no longer applies
             m.set("mode.no_dvd_proceed_approved", False, by=actor, note=f"a DVD was chosen: {dvd.name}")
+    _forget_copy(store, actor)
     return str(dvd)
+
+
+def _forget_copy(store, actor: str) -> None:
+    from .dvdcopy import forget
+
+    forget(store, actor=actor, reason="the copied DVD is no longer this episode's")

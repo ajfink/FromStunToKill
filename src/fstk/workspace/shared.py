@@ -887,6 +887,7 @@ class SharedTree:
     def _check_media(self, episode: EpisodeId, inventory: list[dict], manifest: Manifest) -> list[dict]:
         """Compare the sender's media inventory (artifacts and captures) with what exists at this device's paths."""
         from . import media_transfer as mt
+        from .dvdcopy import in_episode_folder, is_copy
 
         rows = []
         listed = {row["artifact"]: row for row in inventory}
@@ -911,7 +912,10 @@ class SharedTree:
                 if sent.get(k) is not None:
                     row[k] = sent[k]
             spec = manifest.doc["artifacts"].get(key) or {}
-            if "path" in spec and path is not None and not (path.is_absolute() and path.is_file()):
+            # a DVD copied into the sender's working folder comes along even when this machine could read it there:
+            # the sender's working files go once the hand-off is complete (owner 2026-12-23)
+            theirs = key == "dvd" and is_copy(manifest) and not in_episode_folder(self.profile, episode, path)
+            if "path" in spec and path is not None and (theirs or not (path.is_absolute() and path.is_file())):
                 # recorded by the sender's own path (the DVD the person chose there, Flex 2026-11-30): it comes into
                 # this machine's working folder for the episode, and the episode is pointed at it once it is here
                 path = self.profile.episode_media_dir(episode) / mt.BROUGHT_DIR / mt.own_name(spec["path"])
@@ -988,14 +992,19 @@ class SharedTree:
         moved = {r["artifact"]: r["local_path"] for r in rows if r.get("repoint") and r.get("status") == "present"}
         if not moved:
             return
+        from .dvdcopy import KEY, is_copy, record_of
+
         store = ManifestStore(self.profile.episode_state_dir(episode) / "manifest")
         m = store.load()
         moved = {k: v for k, v in moved.items() if (m.artifact(k) or {}).get("path") != v}
         if not moved:
             return
         with store.transaction(by="fstk", reason="brought over with the hand-off: " + ", ".join(sorted(moved))) as w:
+            copied = is_copy(w)
             for key, path in moved.items():
                 w.set_artifact(key, path=path)
+            if copied and "dvd" in moved:                 # still the copy of the DVD chosen there, now this one
+                w.set_sources({**w.doc["sources"], KEY: {**record_of(w), "path": moved["dvd"]}})
 
     def _drop_foreign_download_choices(self, doc: dict, raw_manifest: bytes) -> dict[str, str]:
         """The sender's own capture-folder choices (``sources.downloads_base`` / ``downloads_override``) are paths of

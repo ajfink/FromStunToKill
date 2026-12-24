@@ -505,6 +505,8 @@ class QueueRunner:
         #: episode → why its items may not start yet ('' = they may): a taken-over episode whose media are still
         #: coming over from another machine waits for them rather than planning an Archive download of them
         self.media_gate: Callable[[str], str] | None = None
+        #: a finished-file run waits while its DVD is copied into the working folder ('' = it need not)
+        self.dvd_gate: Callable[[str], str] | None = None
         #: plan → {step id: bytes it will move}, for the estimate of a download not yet started (owner 2026-12-14)
         self.bytes_hints: Callable[[dict], dict[str, int]] | None = None
         self._gate_seen: dict[str, tuple[float, str]] = {}
@@ -534,6 +536,13 @@ class QueueRunner:
             why = ""
         self._gate_seen[episode] = (now, why)
         return why
+
+    def _dvd_wait(self, episode: str) -> str:
+        try:
+            return (self.dvd_gate(episode) or "") if self.dvd_gate is not None else ""
+        except Exception:                      # unknown: the run can read the DVD where it is
+            LOG.exception("DVD check of %s failed", episode)
+            return ""
 
     def downloading(self, item_id: str) -> bool:
         """The item is an intake whose download has not finished (or one just starting, whose plan begins with it):
@@ -803,7 +812,7 @@ class QueueRunner:
                         continue
                     if it.episode in active_eps or (paired(it) and it.group in active_eps):
                         continue
-                    why = self.gate(it.episode)
+                    why = self.gate(it.episode) or (self._dvd_wait(it.episode) if it.kind == "delivery" else "")
                     if why:                          # its media are on their way here: it starts once they are
                         if it.detail != why:
                             it.detail = why

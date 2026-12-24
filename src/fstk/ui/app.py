@@ -599,6 +599,10 @@ class MainWindow(QMainWindow):
         self.watch = QTimer(self)                         # follows a run that another window/process is doing
         self.watch.setInterval(3000)
         self.watch.timeout.connect(lambda: self.episode and self.thread is None and self.show_episode(self.episode))
+        self._dvd_timer = QTimer(self)                    # DVD files on their way into working folders
+        self._dvd_timer.setInterval(1000)
+        self._dvd_timer.timeout.connect(self._follow_dvd_copies)
+        self._dvd_timer.start()
         self.tick = QTimer(self)
         self.tick.setInterval(1000)
         self.tick.timeout.connect(self._tick)
@@ -1746,6 +1750,37 @@ class MainWindow(QMainWindow):
         except Exception:      # unknown: treat as real work
             return False
 
+    def _follow_dvd_copies(self) -> None:
+        """Say how each DVD copy goes: its percentage in the banner it started with, then how it ended."""
+        for episode, job in list(self.services.dvd_copies.items()):
+            text = job.line()[:1].upper() + job.line()[1:] + "."
+            shown = getattr(self, "_dvd_banner", "")
+            if job.active:
+                if episode == self.episode and (not self.banner.isVisible() or self.banner.text() in (shown, "")):
+                    self._dvd_banner = text
+                    self.set_banner(text, "info")
+                continue
+            if job.told:
+                continue
+            job.told = True
+            self._dvd_banner = ""
+            short = episode.split(":")[-1]
+            if shown and self.banner.text() == shown:
+                self.banner.setVisible(False)
+            if job.state == "done":
+                self.append_log(f"{short}: the DVD is in the working folder: {job.path}")
+                if episode == self.episode:
+                    self.set_banner(f"{short}: the DVD is in the working folder and is used from there.", "good")
+            elif job.state == "failed":
+                self.append_log(f"{short}: the DVD was not copied: {job.error}", "warn")
+                if episode == self.episode:
+                    self.set_banner(f"{short}: the DVD was not copied into the working folder: {job.error}. The run reads it "
+                                    "where it is.", "warn", [("Try again", lambda *_, e=episode: self.copy_dvd(e))])
+
+    def copy_dvd(self, episode: str) -> None:
+        with contextlib.suppress(FstkError, OSError):
+            self.services.start_dvd_copy(episode, actor=self.actor)
+
     def transfers_here(self) -> list[str]:
         """Files being copied by this app right now, one line each: a hand-off's media being brought over or sent
         into the shared folder, and files another machine is fetching from this one (a direct hand-off)."""
@@ -1759,6 +1794,7 @@ class MainWindow(QMainWindow):
 
                 size = f" ({line(p['rate'])})"
             lines.append(f"{way} {episode}'s media{size}")
+        lines += [job.line() for job in list(self.services.dvd_copies.values()) if job.active]
         with contextlib.suppress(Exception):
             for s in self.services.media_server_sending():
                 total = int(s.get("total") or 0)
@@ -3149,6 +3185,12 @@ class MainWindow(QMainWindow):
             offered = self._release_offered = set()
         if episode in offered:
             return False
+        with contextlib.suppress(FstkError, OSError, ValueError):
+            if self.services.captures_auto_release(episode, passed):
+                offered.add(episode)
+                LOG.info("captures deleted by themselves (Settings > Folders) episode=%s", episode)
+                self.release_captures(episode, passed, by_itself=True)
+                return False
         prompt = self._capture_prompt(episode, passed)
         if prompt is None:
             return False
@@ -3171,15 +3213,16 @@ class MainWindow(QMainWindow):
             return
         self.start_plan(str(path))
 
-    def release_captures(self, episode: str) -> None:
+    def release_captures(self, episode: str, passed: tuple[str, str] | None = None, *, by_itself: bool = False) -> None:
         LOG.info("action release-captures episode=%s", episode)
         short = episode.split(":")[-1]
         try:
-            done = self.services.release_captures(episode, actor=self.actor)
+            done = self.services.release_captures(episode, actor=self.actor, passed=passed)
         except (FstkError, OSError) as exc:
             self.set_banner(f"{short}: the captures were not deleted: {exc}", "warn")
             return
-        text = f"{short}: deleted {len(done.files)} capture file(s), {done.bytes / 2**30:,.1f} GiB freed."
+        text = (f"{short}: deleted {len(done.files)} capture file(s), {done.bytes / 2**30:,.1f} GiB freed"
+                + (" (Settings › Folders: automatically)." if by_itself else "."))
         if done.left:
             text += (f" {len(done.left)} could not be deleted (open in another program?): "
                      + "; ".join(f"{p.name}: {why}" for p, why in done.left[:3]))
@@ -4197,7 +4240,8 @@ class MainWindow(QMainWindow):
             box.setText("Files are being transferred:\n\n" + "\n".join(f"• {m}" for m in moving[:6])
                         + ("\n…" if len(moving) > 6 else "")
                         + "\n\nClosing the app stops these transfers. What was copied is kept and the copy picks "
-                        "up from there next time, but the other machine waits until this app is open again.")
+                        "up from there next time, but the other machine waits until this app is open again. A DVD "
+                        "being copied into a working folder starts over.")
             keep = box.addButton("Keep the app open", QMessageBox.RejectRole)
             close = box.addButton("Close anyway", QMessageBox.AcceptRole)
             box.setDefaultButton(keep)
@@ -4711,7 +4755,8 @@ class MainWindow(QMainWindow):
             return                                       # the Progress tab shows these; the log keeps the steps
         if kind == "step-passed" and ep == self.episode and self.progress_panel.tracker is self.tracker:
             self.progress_panel.update_final_file()
-        if kind == "step-passed" and event.get("step") in ("stack-render", "video-quality") and ep:
+        # qc: once more for the setting that deletes them by itself, when the app was closed at the earlier ones
+        if kind == "step-passed" and event.get("step") in ("stack-render", "video-quality", "qc") and ep:
             # the engine saves the step's state only after announcing it: say which step just passed, so the offer
             # does not read it as still running (CP153). video-quality: the lossless intermediate is made.
             done = (str(event.get("job") or ""), str(event.get("step") or ""))

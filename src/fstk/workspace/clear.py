@@ -7,7 +7,8 @@ scripts, probes and previews. Kept, always:
 * the finished file, everything that shares its name (its quality report), and whatever else is in the folder for
   finished files (joined pairs, episodes cut from one side), except the encoded picture that was written there
   before CP297;
-* the captures and the DVD, wherever they are;
+* the captures and the DVD, wherever they are (a copy of the DVD in the working folder goes when the file it was
+  made from can still be read);
 * the project: decisions, approvals, reports, logs.
 
 Offered only once the finished file is approved; refused while a job of the episode runs, while its files are handed
@@ -91,6 +92,11 @@ def plan_clear(profile, episode: EpisodeId, manifest) -> ClearPlan:
     final = plan.final.resolve(strict=False)
     keep_files = {final} | {p.resolve(strict=False) for k in ("dvd",)
                             if (p := _artifact(profile, episode, artifacts.get(k))) is not None}
+    from .dvdcopy import is_copy, original_there
+
+    copy = _artifact(profile, episode, artifacts.get("dvd")) if is_copy(manifest) and original_there(manifest) else None
+    if copy is not None:                           # the DVD itself is kept where it came from
+        keep_files.discard(copy.resolve(strict=False))
     keep_dirs = []
     with contextlib.suppress(FstkError):
         keep_dirs.append(profile.episode_downloads(episode, sources))

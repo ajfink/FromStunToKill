@@ -96,6 +96,7 @@ def test_a_dvd_of_other_content_blocks(env):
     assert not EpisodeWorkspace(prof, EP).store.load().is_set("video.dvd_alignment")
 
 
+@pytest.mark.usefixtures("reviews_wait")
 def test_ld_only_material_mid_programme_is_held_for_review(env):
     prof, master_dir, dvd_dir = env
     dvd, master = dvd_dir / "dvd.mkv", master_dir / "S01E20-stack-master.mkv"

@@ -10,8 +10,8 @@ for all of them. What is made here is what those steps would make, by the same c
 decode is saved like one of an interrupted ``efm-decode``, a frame map in the map store of ``stack-reference``. The
 steps then find them done. Nothing here can fail the download: whatever goes wrong is logged, and the step does it.
 
-The heavy slot (one stack, line-up or encode at a time on this computer) is taken only when nobody else holds or waits
-for it, and given back after each piece of work.
+It runs beside another episode's heavy step (``engine.PREPARING``, ADR 0033), one episode at a time, and lines nothing up
+from a drive another episode is being combined from.
 """
 from __future__ import annotations
 
@@ -135,8 +135,9 @@ class EarlyWork:
         return self._closing.is_set() or self._stop.is_set()
 
     def _work(self) -> None:
-        from fstk.workflow.engine import HEAVY
+        from fstk.workflow.engine import COMBINING, PREPARING, capture_drive
 
+        ep = self.ctx.episode
         try:
             while True:
                 with self._changed:
@@ -146,7 +147,10 @@ class EarlyWork:
                         return
                     cap = self._ready.popleft()
                 for what, run in (("decoding the sound of", self._sound), ("lining up", self._frame_map)):
-                    while not HEAVY.try_acquire(self, LAST_IN_LINE, f"{self.ctx.episode} {what} {cap.label}"):
+                    # lining up reads this drive hard, as does combining another episode from it (ADR 0033)
+                    drive = capture_drive(self.ctx.profile, ep, self.ctx.manifest.doc["sources"])
+                    while (run == self._frame_map and COMBINING.on(drive)) or \
+                            not PREPARING.try_acquire(self, LAST_IN_LINE, f"{ep} {what} {cap.label}"):
                         if self._closing.wait(SLOT_POLL_S) or self._over():
                             return
                     try:
@@ -154,11 +158,11 @@ class EarlyWork:
                             return
                         self._one(cap, what, run)
                     finally:
-                        HEAVY.release(self)
+                        PREPARING.release(self)
         except Exception:
             LOG.exception("early work of %s stopped", self.ctx.episode)
         finally:
-            HEAVY.forget(self)
+            PREPARING.forget(self)
 
     def _one(self, cap: Capture, what: str, run) -> None:
         title = f"{what[:1].upper()}{what[1:]} capture {cap.label}"

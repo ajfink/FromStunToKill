@@ -327,7 +327,7 @@ class EfmDecode(Stage):
                    "records verified provenance and quality metrics.")
     requires = (Custom("efm-sources", _has_efm),)
     writes = ("audio.efm_provenance", "audio.efm_provenance_required", "audio.efm_decode_failures")
-    resource = "compute"
+    resource = "lineup"
 
     def plan(self, ctx, params):
         m = ctx.manifest
@@ -595,6 +595,8 @@ class EfmDecode(Stage):
                 how[label] = "MD5 being checked alongside the decodes"
         width = 1 if any(it.get("extract_to") for it in todo) else \
             int(plan.params.get("parallel") or min(len(todo), 5, max(1, (os.cpu_count() or 2) // 2)))
+        if ctx.beside_heavy():
+            width = min(width, 2)                   # about 1.5 cores each: another episode is encoding (ADR 0033)
         results: dict[str, Any] = {}
 
         def one(n: int, it: dict):

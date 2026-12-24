@@ -281,9 +281,9 @@ def current_os() -> str:
 @dataclass
 class Limits:
     min_free_gb: float = 80.0
-    #: Concurrent steps per resource class (network, prep, compute, gpu).
-    resources: dict[str, int] = field(default_factory=lambda: {"network": 1, "prep": 1,
-                                                                "compute": 1, "gpu": 1})
+    #: Concurrent steps per resource class (network, prep, lineup, side, compute, gpu).
+    resources: dict[str, int] = field(default_factory=lambda: {"network": 1, "prep": 1, "lineup": 1,
+                                                                "side": 1, "compute": 1, "gpu": 1})
 
     def __post_init__(self) -> None:
         if not (self.min_free_gb > 0):

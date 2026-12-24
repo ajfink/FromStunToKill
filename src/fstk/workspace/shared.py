@@ -684,7 +684,7 @@ class SharedTree:
         return set(vols) if isinstance(vols, list) else None
 
     def handoff(self, episode: EpisodeId, *, to: str, actor: str, note: str = "", send_media: bool = False,
-                via: str = "share") -> dict:
+                via: str = "share", auto: dict | None = None) -> dict:
         """``send_media`` with ``via``: "share" (copied into the shared folder, ADR 0010) or "direct" (the receiver
         downloads them from this app over the network, ADR 0014; the record carries the random token it needs)."""
         if via not in ("share", "direct"):
@@ -707,6 +707,8 @@ class SharedTree:
             from . import media_transfer as mt
 
             handoff["transfer"] = mt.transfer_folder(Path(""), episode, handoff["utc"]).as_posix()
+        if auto is not None:                      # made by the app: the receiver answers by itself too (ADR 0036)
+            handoff["auto"] = auto
         atomic_write_json(marker, {"schema": "fstk-handoff-v1", "from": self.device, **handoff}, exclusive=True)
         atomic_write_json(self._own(episode) / "status.json", {**status, "state": "handed-off",
                                                                "updated_utc": utc_now_iso(), "handoff": handoff})

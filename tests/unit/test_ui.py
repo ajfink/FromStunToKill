@@ -46,6 +46,7 @@ def review_plan(tmp_path) -> Path:
     return p
 
 
+@pytest.mark.usefixtures("reviews_wait")
 def test_services_browse_and_review_flow(services, tmp_path):
     assert services.episodes() == [EP]
     rows = {r.key: r for r in services.manifest_rows("S01E20")}
@@ -61,6 +62,7 @@ def test_services_browse_and_review_flow(services, tmp_path):
     assert services.pending_reviews("S01E20") == []
 
 
+@pytest.mark.usefixtures("reviews_wait")
 @pytest.mark.gui
 def test_main_window_smoke(services, tmp_path, qtbot):
     from fstk.ui.app import MainWindow
@@ -81,6 +83,7 @@ def test_main_window_smoke(services, tmp_path, qtbot):
     assert "step-awaiting-review" in w.log.toPlainText()
 
 
+@pytest.mark.usefixtures("reviews_wait")
 @pytest.mark.gui
 def test_progress_panel_follows_a_run_and_persists(services, tmp_path, qtbot):
     from fstk.ui.app import MainWindow
@@ -450,6 +453,7 @@ def test_approving_a_review_carries_the_job_on(services, tmp_path, qtbot, monkey
     w.thread = None
 
 
+@pytest.mark.usefixtures("reviews_wait")
 @pytest.mark.gui
 def test_work_started_from_the_episode_view_goes_through_the_queue_once(services, tmp_path, qtbot):
     """ADR 0009 (Flex 2026-11-30): a run started in the episode view takes its place in the queue and starts at once
@@ -565,6 +569,7 @@ def test_only_the_newest_job_s_review_is_offered(services, tmp_path):
     assert [p.job for p in pending] == ["rw"]
 
 
+@pytest.mark.usefixtures("reviews_wait")
 def test_a_newer_job_that_passed_a_review_settles_the_older_job_s(services, tmp_path):
     """Mac 2026-11-28: the new delivery passed DVD alignment, but the old job's review was still offered; approving
     it tried to resume a job made by an older app and died with "unknown stage". A settled newer stage hides it."""
@@ -838,6 +843,7 @@ def test_restart_from_here_icon_confirms_then_reruns(services, tmp_path, qtbot, 
 
 
 
+@pytest.mark.usefixtures("reviews_wait")
 @pytest.mark.gui
 def test_run_starts_the_queue_after_a_restart_with_its_running_flag_saved(services, tmp_path, qtbot):
     """Mac/Flex 2026-11-30: the queue's saved "running" flag survived the restart, nothing was waiting, so the window
@@ -1450,6 +1456,7 @@ def test_a_banner_button_calls_its_action_with_its_own_values(services, qtbot):
     assert got == ["qc", "plain"]
 
 
+@pytest.mark.usefixtures("reviews_wait")
 def test_a_decided_review_is_not_offered_again_before_its_run_applies_it(services, tmp_path):
     """Mac 2026-12-02: DVD alignment stayed in the Reviews list after it was approved (the queue had not applied it
     yet); later, with Retimed 5.1 waiting unseen, Approve recorded a second DVD alignment approval."""
@@ -1501,6 +1508,7 @@ def test_the_app_icon_comes_from_its_file_and_falls_back_to_the_drawn_one(servic
     assert appmod.set_windows_app_id() is (sys.platform == "win32")
 
 
+@pytest.mark.usefixtures("reviews_wait")
 @pytest.mark.gui
 def test_an_approved_delivery_continues_its_job_without_it_still_being_listed(services, tmp_path, qtbot,
                                                                             monkeypatch):
@@ -1523,6 +1531,7 @@ def test_an_approved_delivery_continues_its_job_without_it_still_being_listed(se
     assert len(started) == 1 and started[0].endswith("plan.json")
 
 
+@pytest.mark.usefixtures("reviews_wait")
 @pytest.mark.gui
 def test_an_approval_whose_run_never_carried_on_offers_continue(services, tmp_path, qtbot, monkeypatch):
     """S02E11 2026-12-02 (stuck at QC after its delivery was approved): the episode says so and offers Continue."""

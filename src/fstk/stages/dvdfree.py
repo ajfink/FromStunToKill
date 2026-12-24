@@ -100,7 +100,7 @@ class DvdFreeAudio(Stage):
               "audio.absolute_av_reference_available", "audio.dvd_free_approved", "audio.corrected_duration_s",
               "deliverable.ld_audio_source", "deliverable.tracks", "deliverable.mux_tracks")
     writes_artifacts = ("ld_corrected", "ld_synced", "ld2_synced", "audio_timing_report")
-    resource = "compute"
+    resource = "side"
 
     def reads_artifacts(self, manifest):
         return tuple(s["key"] for s in sound_sources(manifest))

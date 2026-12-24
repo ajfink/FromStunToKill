@@ -3,8 +3,8 @@
 Every running app writes ``devices/<DEVICE>-<ID>/machine.json`` in the shared folder about once a minute: idle or
 running (which episode, which step, until about when), what is waiting in its queue, and the median time each stage
 has taken on that machine (its own ``timings.json``). The picker, the Queue tab and the hand-off window read every
-machine's file, so the person can see which machines are free and what a hand-off would cost. Nothing is scheduled
-automatically: the person decides.
+machine's file, so the person can see which machines are free and what a hand-off would cost. The person decides,
+unless both machines have automatic sending on (``auto_share``, ADR 0036).
 
 A machine that has not written for ``STALE_S`` is shown as not heard from (asleep, app closed, share unreachable).
 Estimates count only stages that machine has measured; a stage it has never run is named, never guessed.
@@ -26,6 +26,7 @@ EVERY_S = 60              # how often a running app writes its status
 STALE_S = 5 * 60          # older than this: "not heard from since …"
 RECEIVING = "receiving hand-off"   # Job.kind while a hand-off's media are brought over to this machine
 SENDING = "sending hand-off"       # Job.kind while an episode's media are copied into the shared folder
+DOWNLOADING = "download"           # Job.step of an intake whose captures are still coming: no work for the processor
 TRANSFER_STATES = {RECEIVING: "receiving", SENDING: "sending"}
 
 
@@ -52,6 +53,18 @@ class MachineStatus:
     build: dict = field(default_factory=dict)                # {"checkpoint": "CP102", "commit": "..."} ({} = older app)
     awaiting: list[dict] = field(default_factory=list)        # [{"episode": .., "review": .., "title": ..}] waiting for a person
     rates: dict[str, float] = field(default_factory=dict)     # route → usual bytes/s there (fstk.core.rate.ROUTES)
+    space: list[dict] = field(default_factory=list)           # its drives: see ``publish``
+    auto_share: bool = False                                  # sends and takes episodes by itself (ADR 0036)
+
+    @property
+    def work_space(self) -> dict:
+        """The drive its working folder is on ({} from an app that does not report it)."""
+        return next((s for s in self.space if "work" in s["holds"]), {})
+
+    def space_text(self) -> str:
+        """"1,204 of 1,863 GiB free" on the drive of the working folder."""
+        s = self.work_space
+        return f"{s['free_gib']:,.0f} of {s['total_gib']:,.0f} GiB free" if s else ""
 
     @property
     def state(self) -> str:
@@ -134,9 +147,13 @@ def status_path(devices_dir: Path, device: str) -> Path:
 
 def publish(devices_dir: Path, *, device: str, machine: str, os_name: str, running: list[Job], queued: list[Job],
             medians: dict[str, float], awaiting: list[dict] | None = None,
-            volumes: list[str] | None = None, rates: dict[str, float] | None = None) -> dict[str, Any]:
+            volumes: list[str] | None = None, rates: dict[str, float] | None = None,
+            space: list[dict] | None = None, auto_share: bool = False) -> dict[str, Any]:
     """Write this machine's status into its own device folder (never a peer's). ``awaiting``: reviews on this machine
-    that wait for a person (shown on the other machines, so a review waiting here is seen from there)."""
+    that wait for a person (shown on the other machines, so a review waiting here is seen from there). ``space``: one
+    entry per drive the working and the capture folder are on: ``holds`` ("work", "captures"), ``free_gib``,
+    ``total_gib`` and ``left_gib``, what is left when the work running and waiting there is done and the reserve is
+    kept."""
     from fstk.build import RUNNING
 
     doc = {"schema": SCHEMA, "device": device, "machine": machine, "os": os_name, "updated_utc": utc_now_iso(),
@@ -145,7 +162,8 @@ def publish(devices_dir: Path, *, device: str, machine: str, os_name: str, runni
            "running": [vars(j) for j in running], "queued": [vars(j) for j in queued],
            "awaiting": [{k: str(a.get(k) or "") for k in ("episode", "review", "title")} for a in awaiting or []],
            "medians": {k: round(float(v), 1) for k, v in sorted(medians.items())},
-           "rates": {k: round(float(v), 1) for k, v in sorted((rates or {}).items())}}   # route → usual bytes/s
+           "rates": {k: round(float(v), 1) for k, v in sorted((rates or {}).items())},   # route → usual bytes/s
+           "space": list(space or []), "auto_share": bool(auto_share)}
     atomic_write_json(status_path(devices_dir, device), doc)
     return doc
 
@@ -173,12 +191,17 @@ def read_all(devices_dir: Path, *, me: str, now: datetime | None = None) -> list
                 queued=[Job(**_job(j)) for j in d.get("queued") or []],
                 medians={str(k): float(v) for k, v in (d.get("medians") or {}).items()},
                 rates={str(k): float(v) for k, v in (d.get("rates") or {}).items()},
+                space=[_space(s) for s in d.get("space") or []], auto_share=d.get("auto_share") is True,
                 mine=folder.name == me,
                 build=dict(d.get("build") or {}) if isinstance(d.get("build"), dict) else {},
                 awaiting=[{k: str(a.get(k) or "") for k in ("episode", "review", "title")}
                           for a in d.get("awaiting") or [] if isinstance(a, dict)],
                 stale=updated is None or now - updated > timedelta(seconds=STALE_S)))
     return out
+
+
+def _space(d: dict) -> dict:
+    return {"holds": [str(x) for x in d["holds"]], **{k: float(d[k]) for k in ("free_gib", "total_gib", "left_gib")}}
 
 
 def _job(d: dict) -> dict:
@@ -220,9 +243,13 @@ def media_move_text(nbytes: int | float, here: dict[str, float], there: dict[str
 
 
 def estimate(stages: list[str], medians: dict[str, float]) -> Estimate:
-    """Time for ``stages`` (the episode's remaining work) on a machine with these stage medians."""
-    measured = [s for s in stages if medians.get(s)]
-    return Estimate(sum(medians[s] for s in measured), measured, [s for s in stages if not medians.get(s)])
+    """Time for ``stages`` (the episode's remaining work) on a machine with these stage medians. The sound steps run
+    beside the picture (ADR 0033), so only the longer of the two counts."""
+    from fstk.stages.base import REGISTRY
+
+    measured = [s for s in stages if medians.get(s) is not None]
+    side = [s for s in measured if s in REGISTRY and REGISTRY[s].resource == "side"]
+    return Estimate(max(sum(medians[s] for s in measured if s not in side), sum(medians[s] for s in side)), measured, [s for s in stages if medians.get(s) is None])
 
 
 # ------------------------------------------------------------------------ idle machines and waiting work

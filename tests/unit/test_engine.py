@@ -146,7 +146,7 @@ def env(tmp_path):
     CALLS.clear()
     prof = Profile.from_dict({"schema": PROFILE_SCHEMA, "machine": "T", "os": "linux",
                               "data_root": str(tmp_path / "data"), "media_root": str(tmp_path / "media"),
-                              "limits": {"min_free_gb": 10}})
+                              "limits": {"min_free_gb": 10}, "ui": {"carry_on": False}})
     ws = EpisodeWorkspace(prof, EP)
     ws.store.create(Manifest.new(EP, title="t"), by="test", reason="setup")
     src = tmp_path / "src.txt"
@@ -638,3 +638,64 @@ def test_the_engine_reports_its_start_phases_and_ends_ended(env, monkeypatch):
     assert seen[:3] == ["checking shared status", "checking tools", "taking the episode lock"]
     assert seen[3:7] == ["taking the job lock", "reading its saved state", "recording tool versions", "verifying"]
     assert "running" in seen and seen[-1] == "ended" and engine.phase == "ended"
+
+
+# ------------------------------------------------------------------------------ steps beside each other (ADR 0033)
+TOGETHER: dict[str, threading.Event] = {}
+
+
+class _Meets(Stage):
+    """Passes only when another step runs at the same time."""
+    me = other = ""
+
+    def plan(self, ctx, params):
+        return StepPlan(self.id, params, outputs=[ctx.root("reports") / f"{self.id}.txt"])
+
+    def run(self, ctx, plan):
+        TOGETHER[self.me].set()
+        met = TOGETHER[self.other].wait(10)
+        plan.outputs[0].parent.mkdir(parents=True, exist_ok=True)
+        plan.outputs[0].write_text(str(met))
+        return StepOutput(report=plan.outputs[0], data={"met": met})
+
+    def verify(self, ctx, plan, output):
+        return [] if output.data["met"] else ["ran alone"]
+
+
+@register
+class TSide(_Meets):
+    id, resource, me, other = "t-side", "side", "side", "heavy"
+
+
+@register
+class THeavy(_Meets):
+    id, resource, me, other = "t-heavy", "compute", "heavy", "side"
+
+
+@register
+class TLineup(_Meets):
+    id, resource, me, other = "t-lineup", "lineup", "side", "heavy"
+
+
+def test_the_sound_runs_beside_the_picture_of_the_same_episode(env):
+    TOGETHER.update(side=threading.Event(), heavy=threading.Event())
+    state = run(env, plan("s2", step("a", "t-heavy"), step("b", "t-side")))
+    assert [s["status"] for s in state["steps"].values()] == ["passed", "passed"], state["steps"]
+
+
+def test_captures_are_prepared_beside_another_episodes_heavy_step(env):
+    from fstk.workflow.engine import HEAVY, PREPARING
+
+    prof, _ws, _src, ledger = env
+    TOGETHER.update(side=threading.Event(), heavy=threading.Event())
+    other = {**plan("s1b", step("b", "t-lineup")), "episode": "DS9:S02E01"}
+    EpisodeWorkspace(prof, EpisodeId.parse("DS9:S02E01")).store.create(
+        Manifest.new(EpisodeId.parse("DS9:S02E01"), title="t"), by="t", reason="test")
+    out = {}
+    engines = {"a": Engine(prof, plan("s1a", step("a", "t-heavy")), actor="t", ledger=ledger, priority=1),
+               "b": Engine(prof, other, actor="t", ledger=ledger, priority=2)}
+    threads = [threading.Thread(target=lambda k=k, e=e: out.__setitem__(k, e.run())) for k, e in engines.items()]
+    [t.start() for t in threads]
+    [t.join(20) for t in threads]
+    assert [s["status"] for st in out.values() for s in st["steps"].values()] == ["passed", "passed"], out
+    assert HEAVY.holder_label == "" and PREPARING.holder_label == ""

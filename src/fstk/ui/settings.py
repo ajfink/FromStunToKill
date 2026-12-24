@@ -64,6 +64,13 @@ DVD_COPY_TIP = ("The finished-file run waits for the copy and then reads only th
                 "never changed or deleted.\n\nAn episode whose DVD was chosen before is copied when its finished file "
                 "is started. One that already began keeps reading the DVD where it is. If a copy fails, the run reads "
                 "the DVD where it is.\n\nThe copy goes along when the episode is handed to another machine.")
+AUTO_SHARE_TIP = (
+    "When a slower computer has combined an episode's captures, the combined picture, the sound and the DVD go to a "
+    "faster computer, which finishes the episode. Its work joins the queue there and starts when the files have arrived.\n\n"
+    "The other computer must have this on too, have nothing of its own to work on (downloads do not count), have the "
+    "room for the whole episode, and be done sooner with the copying counted in. If it does not answer, the episode "
+    "carries on here.\n\nNot sent: an episode with a review still open, one whose captures you chose to keep, and the "
+    "two parts of a pair.")
 DELETE_CAPTURES_TIP = ("Without asking, once an episode's captures are combined and its digital sound is chosen. Only captures "
                        "downloaded from the Archive: they can be downloaded again. Files you brought yourself are never "
                        "deleted.\n\nYou are still asked when a capture's sound could not be decoded. Episodes combined "
@@ -621,6 +628,17 @@ class SettingsDialog(QDialog):
         self.delete_captures.setToolTip(DELETE_CAPTURES_TIP)
         box.addWidget(self.delete_captures)
         lay.addWidget(files)
+        several = QGroupBox("Several computers")
+        box = QVBoxLayout(several)
+        self.auto_share = QCheckBox("Send episodes to a faster computer, and take them from slower ones, automatically")
+        self.auto_share.setObjectName("auto_share")
+        self.auto_share.setChecked(bool(prefs["auto_share"]))
+        self.auto_share.setToolTip(AUTO_SHARE_TIP)
+        box.addWidget(self.auto_share)
+        box.addWidget(_note("Turn it on on every computer that should take part. The computer that sends an episode "
+                            "deletes its own copy, captures included, once the other has every file, checked."))
+        several.setVisible(bool(p.shared_root))
+        lay.addWidget(several)
         lay.addStretch(1)
         return w
 
@@ -687,7 +705,16 @@ class SettingsDialog(QDialog):
         form.addRow("Tool priority:", self.priority)
         form.addRow("", _note("Below normal keeps the computer responsive while Orc, VapourSynth and the encoder "
                               "use every core. Takes effect for tools started from now on."))
-        form.addRow("Heavy jobs at once:", QLabel("1 (one stack/encode at a time; downloads run alongside, limited only by free space)"))
+        form.addRow("Heavy jobs at once:", QLabel("1 (one stack/encode at a time; downloads run alongside)"))
+        self.one_download = QCheckBox("Download one episode at a time")
+        self.one_download.setObjectName("one_download")
+        self.one_download.setChecked(bool(self.services.app_prefs()["one_download"]))
+        self.one_download.setToolTip("Two episodes downloading together share the connection, so both finish late. One "
+                                     "after the other, the first is ready for its next steps sooner. The others wait "
+                                     "in the queue; Start anyway on the Queue tab starts one beside it.\n\nWithin an "
+                                     "episode the app tries three and four files at once and keeps that only while it "
+                                     "is faster.")
+        form.addRow("Downloads:", self.one_download)
         # moved here from General (UI plan #20): they decide how an episode is processed
         form.addRow("Captures to download and stack:", self.copies)
         form.addRow("Dropout correction:", self.dropouts_all)
@@ -697,7 +724,16 @@ class SettingsDialog(QDialog):
         self.skip_reviews.setChecked(bool(self.services.app_prefs()["skip_reviews"]))
         self.skip_reviews.setToolTip(SKIP_REVIEWS_TIP)
         self.skip_reviews.clicked.connect(self._confirm_skip_reviews)
-        form.addRow("Reviews:", self.skip_reviews)
+        self.carry_on = QCheckBox("Carry on while a review waits")
+        self.carry_on.setObjectName("carry_on")
+        self.carry_on.setChecked(bool(self.services.app_prefs()["carry_on"]))
+        self.carry_on.setToolTip("When a step asks you to look at something, the run works on with the result it measured. "
+                                 "Approve it whenever you like. If you reject it, that step and everything made from it "
+                                 "are done again.\n\nThe finished file still waits for your check, and it can be "
+                                 "approved only when the earlier reviews are decided. Where you have to choose something "
+                                 "(where the program starts, NTSC or PAL), the run still waits.")
+        form.addRow("Reviews:", self.carry_on)
+        form.addRow("", self.skip_reviews)
         form.addRow("", _note("With reviews skipped, a wrong match or bad timing is not caught until the end, and a whole "
                               "run can be wasted. Errors, failures and blocked steps still stop a run. The final check "
                               "stays available after the episode is finished."))
@@ -864,6 +900,9 @@ class SettingsDialog(QDialog):
                                               "dropout_correction": "all" if self.dropouts_all.isChecked() else "single",
                                               "developer_mode": self.developer.isChecked(),
                                               "skip_reviews": self.skip_reviews.isChecked(),
+                                              "carry_on": self.carry_on.isChecked(),
+                                              "one_download": self.one_download.isChecked(),
+                                              "auto_share": self.auto_share.isChecked(),
                                               "dvd_copy": self.dvd_copy.isChecked(),
                                               "delete_captures": self.delete_captures.isChecked(),
                                               "log_level": self.log_level.currentData(),

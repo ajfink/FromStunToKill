@@ -28,12 +28,21 @@ from fstk.workspace.machines import MachineStatus, local_time, short_name
 TONES = {"idle": "#2e7d32", "running": "#1565c0", "receiving": "#00838f", "sending": "#00838f",
          "not heard from": "#9e9e9e"}
 COLUMNS = ["Machine", "State", "Doing", "Until about", "Waiting in its queue", "Needs a person", "Version",
-           "Last heard"]
+           "Free space", "Last heard"]
 
 
 def awaiting_text(ms: MachineStatus) -> str:
     """"S02E07 A/V check; S02E09 DVD alignment" (reviews waiting on that machine)."""
     return "; ".join(f"{a['episode'].split(':')[-1]} {a.get('title') or a.get('review')}" for a in ms.awaiting)
+
+
+def space_tip(ms: MachineStatus) -> str:
+    lines = [f"{' and '.join({'work': 'Working folder', 'captures': 'Captures'}[h] for h in s['holds'] if h in ('work', 'captures'))}"
+             f": {s['free_gib']:,.0f} of {s['total_gib']:,.0f} GiB free, {max(0.0, s['left_gib']):,.0f} GiB to spare once "
+             "the work running and waiting there is done" for s in ms.space]
+    if lines:
+        lines.append("Sends and takes episodes automatically" if ms.auto_share else "Automatic sending is off there")
+    return "\n".join(lines)
 
 
 def version_text(ms: MachineStatus, mine) -> tuple[str, str]:
@@ -188,7 +197,9 @@ class MachinesView(QWidget):
             version, vtone = version_text(ms, RUNNING)
             row = QTreeWidgetItem([short_name(ms.machine) + (" (this one)" if ms.mine else ""), ms.state, doing(ms),
                                    until(ms), str(len(ms.queued) or ""), awaiting_text(ms), version,
-                                   local_time(_when(ms))])
+                                   ms.space_text(), local_time(_when(ms))])
+            if (tip := space_tip(ms)):
+                row.setToolTip(COLUMNS.index("Free space"), tip)
             row.setForeground(1, readable(TONES.get(ms.state, "#616161")))
             if ms.awaiting:
                 row.setForeground(5, readable("#1565c0"))
@@ -244,7 +255,7 @@ class HandoffDialog(QDialog):
         from fstk.workspace.machines import media_move_text
 
         self.tree.setHeaderLabels(["Machine", "Now", "Free", f"The rest of the {kind} would take",
-                                   "Moving the media would take"])
+                                   "Moving the media would take", "Free space"])
         self.tree.setRootIsDecorated(False)
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.tree.header().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
@@ -253,7 +264,7 @@ class HandoffDialog(QDialog):
             free = "now" if ms.state == "idle" else until(ms) or ms.state
             move = "" if ms.mine else media_move_text((media_gib or 0) * 2**30, rates or {}, ms.rates)
             item = QTreeWidgetItem([short_name(ms.machine) + (" (this one)" if ms.mine else ""),
-                                    ms.state + (f": {doing(ms)}" if ms.running else ""), free, est.text(), move])
+                                    ms.state + (f": {doing(ms)}" if ms.running else ""), free, est.text(), move, ms.space_text()])
             item.setData(0, Qt.ItemDataRole.UserRole, "" if ms.mine else ms.device)
             item.setForeground(1, readable(TONES.get(ms.state, "#616161")))
             if ms.mine:

@@ -13,10 +13,14 @@ waiting for all of them?", then "Go ahead and build this")
    one by one, then only aligns.
 4. It never fails the download. What goes wrong is logged and the step does the work. If aligning with these frame maps
    fails, all captures are measured together, as before.
-5. It uses the one heavy slot, behind every run of the queue, and gives it back after each piece. Another episode's heavy
-   step can wait for one piece (minutes), never for more.
+5. It runs beside another episode's heavy step, in the slot for preparing captures, behind every run of the queue (since
+   CP305, ADR 0033; in CP303 it used the one heavy slot and did not start on a computer that was encoding).
 6. When the download ends, a piece under way is finished and no other is started. Not used when less than 5 GiB is left
    to download, or for an episode with one capture.
 
 ## Cost
 Orc reads the capture's TBC while the next one is written to the same drive. On a slow drive this can slow the download.
+
+## Seen on real episodes (2026-12-24)
+S02E01 on the Flex: three captures were decoded and measured during the download; `stack-reference` took all their frame
+maps over, and 83,103 of about 83,110 frames have three or more sources. S02E06 on the Legion did the same.

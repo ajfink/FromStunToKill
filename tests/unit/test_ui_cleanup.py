@@ -528,10 +528,10 @@ def test_approval_messages_name_the_next_steps_in_order_without_the_approved_one
     assert MainWindow._next_steps(fake, "j", skip="dvd-alignment") == \
         "Set start, end and frame map, Sync LaserDisc stereo and 2 more steps"
     title, label, text = MainWindow.decision_prompt(fake, SimpleNamespace(review="dvd-alignment", job="j",
-                                                                          step="dvd-alignment"), "APPROVED")
+                                                                          step="dvd-alignment", going_on=False), "APPROVED")
     assert title == "Approve LaserDisc-to-DVD match" and "continues with Set start, end and frame map" in label
     assert text.startswith("Checked the flagged spots")
-    title, label, text = MainWindow.decision_prompt(fake, SimpleNamespace(review="cadence-review", job="j",
+    title, label, text = MainWindow.decision_prompt(fake, SimpleNamespace(review="cadence-review", job="j", going_on=False,
                                                                           step="cadence"), "REJECTED")
     assert title == "Reject Film frames" and label.startswith("What was wrong?") and text == ""
 
@@ -948,3 +948,29 @@ def test_the_sound_choice_of_an_earlier_run_can_be_restarted_in_the_finished_fil
     assert {state["steps"][k]["status"] for k in ("efm-select", "ld-audio", "retime")} == {"stale"}
     # "Make the finished file" carries on with this run: the added step does not make it look like another plan
     assert services.resumable_job(EP, {**plan, "job": "delivery-ds9-s01e20-20261216t000000"}) is not None
+
+
+def test_the_download_row_says_what_is_done_after_the_last_file(qtbot):
+    """Owner 2026-12-24: the row read "(stalled)" and "1 file downloading" while the last sound was decoded."""
+    from fstk.ui.progress_panel import ProgressPanel
+    from fstk.workflow.progress import ProgressTracker
+
+    t = [0.0]
+    tr = ProgressTracker({"job": "intake-x", "episode": "DS9:S02E06",
+                          "steps": [{"id": "d", "stage": "archive-download", "after": []}]}, clock=lambda: t[0])
+    panel = ProgressPanel()
+    qtbot.addWidget(panel)
+    panel.set_tracker(tr)
+    tr.on_event({"kind": "step-start", "step": "d"})
+    for done in (10 ** 9, 5 * 10 ** 9):
+        t[0] += 30
+        tr.on_event({"kind": "progress", "step": "d", "fraction": done / (5 * 10 ** 9), "bytes_done": done,
+                     "bytes_total": 5 * 10 ** 9})
+    tr.on_event({"kind": "progress", "step": "d", "fraction": 1.0, "file_progress": {
+        "name": "Decoding the sound of capture P2", "done": 0, "total": 1000, "state": "preparing"}})
+    t[0] += 114
+    panel.refresh()
+    texts = [panel.table.item(r, c).text() for r in range(panel.table.rowCount())
+             for c in range(panel.table.columnCount()) if panel.table.item(r, c)]
+    assert not any("stalled" in x or "downloading" in x for x in texts), texts
+    assert any("are here · Decoding the sound of capture P2" in x for x in texts), texts

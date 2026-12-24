@@ -136,6 +136,7 @@ def test_services_offer_the_choice_with_rates(tmp_path):
     assert step["params"]["choice"] == "interlaced" and step["params"]["chosen_utc"]
 
 
+@pytest.mark.usefixtures("reviews_wait")
 @pytest.mark.parametrize("series_held", [("DS9:S01E20", True), ("FILM:CONCERT-1985", False)])
 def test_the_cadence_review_is_held_for_star_trek_only(tmp_path, monkeypatch, series_held):
     """Outside the Star Trek ranges: Star Trek waits for the cadence review; another disc goes on to the picture step."""

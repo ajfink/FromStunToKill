@@ -36,7 +36,12 @@ from fstk.manifest.model import Manifest
 from fstk.manifest.registry import field_def
 from fstk.manifest.store import ManifestStore
 
-RESOURCES = ("network", "prep", "compute", "gpu")
+#: What a step mainly uses; each has its own limit per run (``limits.resources``, 1 unless set).
+#: ``compute`` and ``gpu`` are heavy: one run at a time holds them (``engine.HEAVY``).
+#: ``lineup`` (ADR 0033): getting captures ready takes 1–2 processor cores, so it runs beside another episode's heavy
+#: step; one run at a time (``engine.PREPARING``).
+#: ``side`` (ADR 0033): an episode's sound steps and check clips, beside its own picture steps.
+RESOURCES = ("network", "prep", "lineup", "side", "compute", "gpu")
 
 
 # ------------------------------------------------------------------------------ context
@@ -56,6 +61,8 @@ class StageContext:
     #: The step's previous run as the engine recorded it (status, inputs, plan_summary, started/finished), when it
     #: failed, was canceled or interrupted: lets a stage recognize and re-verify work that run already finished.
     previous: dict | None = None
+    #: another episode is doing heavy work on this computer now: a step that may run beside it holds back
+    beside_heavy: Callable[[], bool] = lambda: False
     #: frames per second for progress messages that count frames and give no speed of their own
     frame_rate: Any = None
 
@@ -316,6 +323,11 @@ def skips_reviews(profile) -> bool:
     return (getattr(profile, "ui", None) or {}).get("skip_reviews") is True
 
 
+def carries_on(profile) -> bool:
+    """The setting "Carry on while a review waits" (ADR 0034; on unless unticked)."""
+    return (getattr(profile, "ui", None) or {}).get("carry_on", True) is not False
+
+
 #: who made a choice the app took by itself because reviews are skipped
 SKIPPED_BY = "FromStunToKill (reviews are skipped)"
 
@@ -330,6 +342,8 @@ class Stage:
     writes_artifacts: ClassVar[tuple[str, ...]] = ()
     resource: ClassVar[str | None] = None
     review: ClassVar[str | None] = None  # review id; None = no human review required
+    #: The run may work on from this stage's result while its review waits (ADR 0034).
+    goes_on: ClassVar[bool] = True
     #: When the review applies, if not always (shown in the stage reference).
     review_when: ClassVar[str] = ""
     writes_sources: ClassVar[tuple[str, ...]] = ()  # manifest ``sources`` keys this stage may set

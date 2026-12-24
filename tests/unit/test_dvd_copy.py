@@ -182,3 +182,34 @@ def test_both_settings_are_on_the_folders_page_and_the_window_says_how_the_copy_
     env.svc.dvd_copies[str(EP)].moved(2**30, 4 * 2**30)
     assert "copying the DVD of DS9:S01E20 into its working folder (25%, 1.0 of 4.0 GiB)" in w.transfers_here()[0]
     env.svc.dvd_copies.clear()
+
+
+def test_the_window_says_where_the_local_copy_is(env, qtbot, monkeypatch):
+    """Owner 2026-12-24: note the local copy, and its location, when the Choose DVD window is opened again."""
+    from fstk.ui.dvd import DvdDialog
+
+    def words():
+        dlg = DvdDialog(env.svc, str(EP), "op")
+        qtbot.addWidget(dlg)
+        return dlg.facts.text()
+
+    env.svc.save_app_prefs({"dvd_copy": False})
+    env.svc.set_dvd(EP, env.dvd, "op")
+    assert "Local copy" not in words()                                         # the setting is off
+    env.svc.save_app_prefs({"dvd_copy": True})
+    with monkeypatch.context() as mp:                                           # turned on later: it starts now
+        mp.setattr(env.svc, "start_dvd_copy", lambda *a, **k: None)
+        assert "not made yet" in words() and str(env.here) in words()
+    text = words()
+    assert "Local copy" in text and str(env.here) in text
+    settle(env.svc)
+    text = words()
+    assert f"<b>Local copy:</b> {env.here}" in text and f"Copied from {env.dvd}" in text
+
+
+def test_the_window_says_when_there_will_be_no_copy(env, monkeypatch):
+    env.svc.save_app_prefs({"dvd_copy": False})
+    env.svc.set_dvd(EP, env.dvd, "op")
+    env.svc.save_app_prefs({"dvd_copy": True})
+    monkeypatch.setattr(env.svc, "dvd_copy_due", lambda ep: False)              # a run has read the original
+    assert env.svc.dvd_local_copy(EP)["state"] == "late"

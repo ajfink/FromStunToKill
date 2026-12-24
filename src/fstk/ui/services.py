@@ -79,6 +79,7 @@ class PendingReview:
     evidence: tuple[str, ...]
     detail: str
     after: bool = False          # the run finished without it ("Skip human reviews"): open to look at, holding nothing
+    going_on: bool = False       # the run works on meanwhile ("Carry on while a review waits", ADR 0034)
 
 
 def _pair_join_step(manifest) -> list[tuple[str, str]]:
@@ -389,7 +390,7 @@ class Services:
         return tree.adopt(EpisodeId.parse(str(episode)), source=source, actor=actor, fork=fork)
 
     def handoff(self, episode: str | EpisodeId, *, to: str, actor: str, note: str = "",
-                send_media: bool = False, via: str = "share") -> dict:
+                send_media: bool = False, via: str = "share", auto: dict | None = None) -> dict:
         from fstk.workflow.queue import RUNNING
         from fstk.workspace.removal import running_jobs
 
@@ -409,7 +410,7 @@ class Services:
                             "on from where it stopped on the machine that takes it over.")
         if (copy := self.dvd_copies.get(ep.canonical)) is not None:
             copy.stop.set()                                 # not here yet: the DVD goes from where it is
-        out = tree.handoff(ep, to=to, actor=actor, note=note, send_media=send_media, via=via)
+        out = tree.handoff(ep, to=to, actor=actor, note=note, send_media=send_media, via=via, auto=auto)
         if send_media and via == "direct":
             out["serving"] = self.start_media_server()
         dropped = store.drop_episode(ep.canonical)          # its waiting items would only stop at "handed off"
@@ -1489,6 +1490,37 @@ class Services:
         m = self.workspace(episode).store.load()
         return original_of(m) if is_copy(m) else ""
 
+    def start_due_dvd_copy(self, episode: str | EpisodeId, *, actor: str) -> None:
+        """The Choose DVD window was opened with the setting on: a copy still to come starts now."""
+        with contextlib.suppress(FstkError, OSError, ValueError):
+            if self.dvd_copy_due(episode):
+                self.start_dvd_copy(episode, actor=actor)
+
+    def dvd_local_copy(self, episode: str | EpisodeId) -> dict[str, str]:
+        """The episode's DVD copy for the Choose DVD window: ``state`` ("" = nothing to say: the setting is off and
+        there is no copy), ``path`` (where it is or goes), ``original``, ``line`` (how far, or why not)."""
+        from fstk.workspace.dvdcopy import FOLDER, dvd_path, in_episode_folder, is_copy, original_of
+
+        out = {"state": "", "path": "", "original": "", "line": ""}
+        ws = self.workspace(episode)
+        m = ws.store.load()
+        now = dvd_path(m)
+        if not now:
+            return out
+        if is_copy(m):
+            return {**out, "state": "here", "path": now, "original": original_of(m)}
+        out["path"] = str(self.profile.root("work", ws.episode) / FOLDER / Path(now).name)
+        job = self.dvd_copies.get(ws.episode.canonical)
+        if job is not None and job.active:
+            return {**out, "state": "copying", "line": job.line()}
+        if job is not None and job.state == "failed":
+            return {**out, "state": "failed", "line": job.error}
+        if not self.app_prefs()["dvd_copy"] or self.frozen_reason(ws.episode):
+            return out
+        if in_episode_folder(self.profile, ws.episode, now):
+            return {**out, "state": "own"}
+        return {**out, "state": "due" if self.dvd_copy_due(episode) else "late"}
+
     def dvd_copy_due(self, episode: str | EpisodeId) -> bool:
         """The setting is on and the episode's DVD should come into the working folder but is not here yet: chosen
         with the setting on and cut off by closing the app, or chosen before the setting was on and not read by any
@@ -1836,6 +1868,8 @@ class Services:
         if self.frozen_reason(episode):
             return "handed off", "quiet"
         pending = [p for p in self.pending_reviews(episode) if not p.after]
+        if all(p.going_on for p in pending) and (q := self.queue_item(episode)) is not None and q.status == "running":
+            pending = []                     # the run works on meanwhile: say what it is doing (the tab has the count)
         if pending:
             from fstk.ui.step_help import REVIEW_NAMES
 
@@ -1969,6 +2003,11 @@ class Services:
                     review = PendingReview(job, sid, stage_id, stage.review,
                                            tuple(fp["path"] for fp in st.get("outputs", [])),
                                            "the run finished without this check", after=True)
+                if st.get("status") == "passed" and st.get("review_open") and \
+                        not self._decided_since(episode, stage.review, job, sid, st.get("finished_utc")):
+                    review = PendingReview(job, sid, stage_id, stage.review,
+                                           tuple(fp["path"] for fp in st.get("outputs", [])),
+                                           st.get("review_detail", ""), going_on=True)
                 if st.get("status") == "awaiting-review" and (
                         self._decided_since(episode, stage.review, job, sid, st.get("finished_utc"))
                         or self._waived(stage, st)):
@@ -2102,6 +2141,13 @@ class Services:
         """Record APPROVED/REJECTED for exactly the evidence the reviewer was shown."""
         ws = self.workspace(episode)
         evidence = [Path(p) for p in review.evidence]
+        if review.review == "delivery" and decision == "APPROVED" and \
+                (first := [p for p in self.pending_reviews(episode) if p.going_on]):
+            from fstk.ui.step_help import REVIEW_NAMES, step_name
+
+            names = ", ".join(REVIEW_NAMES.get(p.review) or step_name(p.stage) for p in first)
+            raise FstkError(f"Decide this first (Reviews tab): {names}. The run went on without your answer, and if you "
+                            "reject it, this file is made again.")
         if not evidence:
             raise FstkError("this step produced no evidence files to review")
         path = ws.approvals.record(review=review.review, decision=decision, note=note, actor=actor,
@@ -2571,7 +2617,6 @@ class Services:
     # ---------------------------------------------------------------- queue
     def space_forecast(self):
         """Does the waiting queue fit on its drives? (``workspace.forecast.Forecast``; measured figures only)."""
-        from fstk.workflow.plans import delivery_plan
         from fstk.workflow.queue import QUEUED
         from fstk.workspace.forecast import Need, download_need, forecast
         from fstk.workspace.space import SpaceLedger
@@ -2605,20 +2650,11 @@ class Services:
                     unknown.append(label)                      # its master size is measured by that intake
                     continue
                 try:
-                    plan = delivery_plan(m, dropouts_every_episode=self.dropouts_every_episode())
+                    writes = self._delivery_writes(m, combined=it.kind == "reencode" or bool(m.artifact("stack_master")))
                 except FstkError:
                     unknown.append(label)
                     continue
-                for step in plan["steps"]:
-                    gib = (step.get("params") or {}).get("planned_gib")
-                    if not gib:
-                        continue
-                    if step["stage"] == "stack-render" and (it.kind == "reencode" or m.artifact("stack_master")):
-                        continue                               # the master is already there
-                    root = "prores" if step["stage"] == "stack-render" else "work"
-                    needs.append(Need(f"{label} ({step['id']})", self.profile.root(root, ep), float(gib)))
-                    if step["stage"] == "encode-final":        # and once more inside the finished file
-                        needs.append(Need(f"{label} (remux)", self.profile.root("out", ep), float(gib)))
+                needs += [Need(f"{label} ({step})", self.profile.root(root, ep), gib) for step, root, gib in writes]
         ledger = SpaceLedger.for_profile(self.profile)
         try:
             reservations = ledger.reservations()
@@ -2685,7 +2721,23 @@ class Services:
         runner.dvd_gate = self.dvd_wait
         runner.media_gate = self.media_coming       # a taken-over episode waits for its media to come over
         runner.bytes_hints = self.bytes_hints
+        runner.download_queues = self.download_queues
         return runner
+
+    def download_queues(self, episode: str) -> bool:
+        """Must this episode's download wait while another episode's runs here (Settings › Processing)? Not when it
+        has nothing left to fetch: a local capture folder, or a run whose download is done."""
+        if not self.app_prefs()["one_download"]:
+            return False
+        ep = EpisodeId.parse(str(episode))
+        if not self.workspace(ep).store.load().doc["sources"].get("archive_item"):
+            return False
+        jobs = [j for j in self.jobs(ep) if j.startswith("intake-")]
+        if jobs:
+            with contextlib.suppress(OSError, ValueError):
+                step = (self.job_state(ep, jobs[-1]).get("steps") or {}).get("download") or {}
+                return step.get("status") not in ("passed", "skipped")
+        return True
 
     @staticmethod
     def sleep_command(os_name: str | None = None) -> list[str]:
@@ -2713,6 +2765,9 @@ class Services:
                  "restart_when_idle": False, "lossless_intermediate": False, "copies_default": 5,
                  "developer_mode": False,
                  "skip_reviews": False,       # no step waits for a person's judgment (ADR 0031)
+                 "auto_share": False,         # send episodes to faster computers, take them from slower ones (ADR 0036)
+                 "one_download": True,        # one episode's captures download at a time (ADR 0035)
+                 "carry_on": True,            # the run works on while a review waits, and redoes it if rejected (ADR 0034)
                  "delete_captures": False,    # delete an episode's captures by itself once nothing needs them (CP301)
                  "dvd_copy": False,           # copy a chosen DVD into the episode's working folder (CP301)
                  # Orc's Dropout Correction: "all" = every episode, stacked ones too (the default since 2026-12-22);
@@ -2758,6 +2813,12 @@ class Services:
             raise FstkError("dropout correction is single (one capture and other discs) or all (every episode)")
         if not isinstance(merged["keep_awake"], bool):
             raise FstkError("keeping the computer awake is on or off")
+        if not isinstance(merged["auto_share"], bool):
+            raise FstkError("auto_share must be true or false")
+        if not isinstance(merged["one_download"], bool):
+            raise FstkError("one_download must be true or false")
+        if not isinstance(merged["carry_on"], bool):
+            raise FstkError("carrying on while a review waits is on or off")
         if not isinstance(merged["skip_reviews"], bool):
             raise FstkError("skipping human reviews is on or off")
         if not isinstance(merged["delete_captures"], bool) or not isinstance(merged["dvd_copy"], bool):
@@ -3271,10 +3332,11 @@ class Services:
 
     def usual_rates(self) -> dict[str, float]:
         """This machine's usual speed per route (bytes/s), measured ones only."""
-        from fstk.core.rate import ROUTES
+        from fstk.core.rate import DIRECT, ROUTES
 
         t = self.timings()
-        return {r: v for r in ROUTES if (v := t.usual_rate(r))}
+        pairs = [r for r in t.rates if r.startswith(f"{DIRECT}@")]          # what came directly from each computer
+        return {r: v for r in [*ROUTES, *pairs] if (v := t.usual_rate(r))}
 
     # ---------------------------------------------------------------- start-up
     #: lock files the app takes while it works; each names the process that holds it
@@ -3312,14 +3374,118 @@ class Services:
         if tree is None:
             return False
         t = self.timings()
-        medians = {stage: t.median(stage) for stage in t.data if t.median(stage)}
+        medians = {stage: t.median(stage) for stage in t.data if t.median(stage) is not None}
         try:
             machines.publish(tree.devices, device=tree.device, machine=self.profile.machine, os_name=self.profile.os,
                              running=running, queued=queued, medians=medians, awaiting=self.awaiting_here(),
-                             volumes=list(self.profile.volumes), rates=self.usual_rates())
+                             volumes=list(self.profile.volumes), rates=self.usual_rates(),
+                             space=self.drive_space(), auto_share=bool(self.app_prefs()["auto_share"]))
         except OSError:
             return False
         return True
+
+    def drive_space(self) -> list[dict]:
+        """The drives the working folder and the capture folder are on, for the shared status: free, total, and what
+        is left once the running and waiting work here is done and the reserve is kept (owner 2026-12-24, S4)."""
+        import shutil
+
+        from fstk.config.profile import default_downloads_root
+        from fstk.workspace.space import GIB, SpaceLedger, nearest_existing_dir, volume_key
+
+        captures = self.profile.sources.get("downloads_root")
+        drives: dict[str, dict] = {}
+        planned: dict[str, float] = {}
+        with contextlib.suppress(Exception):               # what waits here needs its room first
+            for d in self.space_forecast().drives:
+                planned[volume_key(nearest_existing_dir(d.folder))] = d.need_gib
+        for what, folder in (("work", self.profile.media_root),
+                             ("captures", Path(captures) if captures else default_downloads_root())):
+            with contextlib.suppress(OSError, FstkError):
+                at = nearest_existing_dir(folder)
+                key = volume_key(at)
+                if key in drives:
+                    drives[key]["holds"].append(what)
+                    continue
+                now = SpaceLedger.for_profile(self.profile).check(at, 1e-6)       # free, less running steps' writes
+                usage = shutil.disk_usage(at)
+                drives[key] = {"holds": [what], "free_gib": round(usage.free / GIB, 1),
+                               "total_gib": round(usage.total / GIB, 1),
+                               "left_gib": round((now.projected_bytes - now.reserve_bytes) / GIB
+                                                 - planned.get(key, 0.0), 1)}
+        return list(drives.values())
+
+    # ---------------------------------------------------------------- episodes sent by themselves (ADR 0036)
+    def auto_share_offer(self, episode: str | EpisodeId, *, just_combined: bool = False):
+        """(``auto_share.Offer`` or None, why not): the computer this episode's remaining work should go to now that
+        its captures are combined. ``just_combined``: asked by the run at that very moment."""
+        from fstk.workspace.auto_share import choose
+        from fstk.workspace.capture_release import decision
+        from fstk.workspace.space import GIB
+
+        if not self.app_prefs()["auto_share"]:
+            return None, ["the setting is off"]
+        ep = EpisodeId.parse(str(episode))
+        ws = self.workspace(ep)
+        m = ws.store.load()
+        tree = self.shared_tree()
+        if tree is None:
+            return None, [self.shared_problem or "no shared folder"]
+        if self.frozen_reason(ep):
+            return None, ["it is handed off already"]
+        if self.pair_parts(ep):
+            return None, ["it is one part of a pair"]
+        if [p for p in self.pending_reviews(ep) if not p.after]:
+            return None, ["a review of it is still open here"]        # rejected, it would need the captures again
+        if decision(ws.state_dir):
+            return None, ["you chose to keep its captures here"]
+        kind, stages = self.remaining_stages(ep)
+        if just_combined:
+            stages = [s for s in stages if s != "stack-render"]
+        if kind != "delivery" or "stack-render" in stages or not stages:
+            return None, ["its captures are not combined yet" if stages else "nothing is left to do"]
+        rows = [r for r in tree.media_inventory(ep) if r.get("needed", True)]
+        if not any(r["artifact"] == "stack_master" and r.get("present") for r in rows):
+            return None, ["its captures are not combined yet"]
+        nbytes = sum(int(r.get("bytes") or 0) for r in rows if r.get("present"))
+        need = nbytes / GIB + sum(gib for _step, _root, gib in self._delivery_writes(m))
+        offer, why = choose(self.machines(), ep.canonical, stages, nbytes=nbytes, need_gib=round(need, 1))
+        return offer, why
+
+    def auto_share_refusal(self, handoff: dict, running: list, queued: list) -> str:
+        """The receiver's own look at an offer made by another computer ("" = take it)."""
+        from fstk.workspace.auto_share import refusal
+        from fstk.workspace.machines import MachineStatus
+
+        me = MachineStatus(device="", machine=self.profile.machine, running=running, queued=queued, mine=True,
+                           space=self.drive_space(), auto_share=bool(self.app_prefs()["auto_share"]))
+        return refusal(me, float((handoff.get("auto") or {}).get("need_gib") or 0.0))
+
+    def auto_handoffs(self) -> list[dict]:
+        """This computer's own automatic hand-offs that nobody has taken yet: {"episode", "to", "age_s"}."""
+        from datetime import UTC, datetime
+
+        out = []
+        for ep in self.standing_direct_handoffs():
+            with contextlib.suppress(OSError, ValueError, FstkError):
+                rec = self.handoff_record(ep)
+                if rec and rec.get("auto") is not None and not rec["taken_by"]:
+                    age = (datetime.now(UTC) - datetime.fromisoformat(rec["utc"])).total_seconds()
+                    out.append({"episode": ep.canonical, "to": rec["to"], "age_s": age})
+        return out
+
+    def _delivery_writes(self, m, *, combined: bool = True) -> list[tuple[str, str, float]]:
+        """(step, root, GiB) a finished-file run still writes; ``combined``: the master is there already."""
+        from fstk.workflow.plans import delivery_plan
+
+        out = []
+        for step in delivery_plan(m, dropouts_every_episode=self.dropouts_every_episode())["steps"]:
+            gib = (step.get("params") or {}).get("planned_gib")
+            if not gib or (step["stage"] == "stack-render" and combined):
+                continue
+            out.append((step["id"], "prores" if step["stage"] == "stack-render" else "work", float(gib)))
+            if step["stage"] == "encode-final":            # and once more inside the finished file
+                out.append(("remux", "out", float(gib)))
+        return out
 
     def overview_rows(self) -> list:
         """The overview board: this machine's episodes (from their own job states) and every peer's published

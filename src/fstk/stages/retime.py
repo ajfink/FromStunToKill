@@ -95,8 +95,10 @@ class DvdRetime(Stage):
                 ArtifactExists("ld_native"), ArtifactExists("ld_synced"))
     writes = ("retime.srt_cues", "retime.srt_source_shift_s", "deliverable.mux_tracks", "deliverable.tracks")
     writes_artifacts = ("retimed_51", "retimed_srt", "retime_map")
-    resource = "compute"
+    resource = "side"
     review = "retime-audio"
+    #: the check of the finished file reads this approval; the picture is encoded meanwhile anyway (ADR 0033)
+    goes_on = False
     def reads_artifacts(self, manifest):
         return ("ld_native",)
 

@@ -126,9 +126,45 @@ def test_the_first_capture_is_decoded_and_lined_up_while_the_last_one_downloads(
     assert HEAVY.holder_label == ""
 
 
-def test_the_heavy_slot_of_another_run_is_never_taken(profile, store):
+def test_it_runs_beside_the_heavy_work_of_another_episode(profile, store):
+    """ADR 0033: with the heavy slot needed, nothing would be prepared on a computer that is encoding."""
     other = object()
     assert HEAVY.try_acquire(other, 1, "another episode")
+    try:
+        state, _, client = run(profile, Orc(), lambda: bool(saved_maps(profile)))
+        assert client.waited and {v["status"] for v in state["steps"].values()} == {"passed"}, state["steps"]
+        assert HEAVY.holder_label == "another episode"
+    finally:
+        HEAVY.forget(other)
+
+
+def test_nothing_is_lined_up_from_a_drive_being_combined_from(profile, store):
+    from fstk.workflow.engine import COMBINING, capture_drive
+
+    other, drive = object(), capture_drive(profile, EP, store.load().doc["sources"])
+    COMBINING.begin(other, drive, "DS9:S01E01")
+    try:
+        start, orc, before = time.monotonic(), Orc(), []
+
+        def a_second_later() -> bool:
+            if time.monotonic() - start < 1.0:
+                return False
+            before.append((len(orc.calls), len(orc.refreshed)))
+            COMBINING.end(other)
+            return True
+
+        state, _, _ = run(profile, orc, a_second_later)
+        assert before[0] == (1, 0)                                  # the sound of L1 only
+        assert {v["status"] for v in state["steps"].values()} == {"passed"}, state["steps"]
+    finally:
+        COMBINING.end(other)
+
+
+def test_one_episode_is_prepared_at_a_time(profile, store):
+    from fstk.workflow.engine import PREPARING
+
+    other = object()
+    assert PREPARING.try_acquire(other, 1, "another episode")
     try:
         start, orc, before = time.monotonic(), Orc(), []
 
@@ -136,13 +172,13 @@ def test_the_heavy_slot_of_another_run_is_never_taken(profile, store):
             if time.monotonic() - start < 1.0:
                 return False
             before.append((list(orc.calls), list(orc.refreshed)))
-            HEAVY.forget(other)                                     # the other run is done
+            PREPARING.forget(other)                                 # the other run is done
             return True
 
         state, _, _ = run(profile, orc, a_second_later, include_stack_reference=False)
         assert state["steps"]["download"]["status"] == "passed" and before[0] == ([], [])
     finally:
-        HEAVY.forget(other)
+        PREPARING.forget(other)
 
 
 def test_a_failure_here_never_fails_the_download_and_the_step_does_the_work(profile, store):

@@ -34,6 +34,7 @@ class DriveForecast:
     reserve_gib: float             # the profile's minimum free space
     need_gib: float = 0.0
     items: list[tuple[str, float]] = field(default_factory=list)
+    folder: Path = Path()          # one of the folders on it that will be written
     first_short: str = ""          # the first item that would not fit ("" = everything fits)
 
     @property
@@ -84,7 +85,7 @@ def forecast(needs: list[Need], unknown: list[str], *, reserve_gib: float, reser
             with contextlib.suppress(OSError):
                 free = disk_usage(folder).free / GIB
             reserved = sum(int(r.get("bytes") or 0) for r in reservations or [] if r.get("volume") == key) / GIB
-            d = drives[key] = DriveForecast(_drive_name(folder), free, reserved, reserve_gib)
+            d = drives[key] = DriveForecast(_drive_name(folder), free, reserved, reserve_gib, folder=folder)
         d.need_gib += need.gib
         d.items.append((need.item, need.gib))
         if not d.first_short and d.left_gib < 0:

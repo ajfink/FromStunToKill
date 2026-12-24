@@ -92,7 +92,7 @@ class StretchPreview(Stage):
                 ValueSet("video.frames"), ValueSet("video.field_order"))
     writes = ()
     writes_artifacts = ("stretch_previews",)
-    resource = "compute"
+    resource = "side"
 
     def plan(self, ctx, params):
         m = ctx.manifest

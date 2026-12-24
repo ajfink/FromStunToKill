@@ -52,6 +52,7 @@ from fstk.stages.base import (
     StageContext,
     StepOutput,
     StepPlan,
+    carries_on,
     get_stage,
     input_scope_for,
     output_scope_for,
@@ -240,6 +241,73 @@ class HeavyGate:
 
 
 HEAVY = HeavyGate()
+#: Line-up and sound decoding of newly downloaded captures (resource ``lineup``, ADR 0033): one run at a time, beside
+#: whatever holds ``HEAVY``. The Legion's episodes waited 10 hours for the heavy slot to do work of 1–2 cores.
+PREPARING = HeavyGate()
+
+
+class Combining:
+    """The drives captures are being combined from right now. Lining captures up reads their drive as fast as it goes
+    (886 MB/s on the Legion), and so does combining: a line-up on the same drive waits until the combine is done.
+    The combine itself never waits: it is the nearer to a finished file."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._on: dict[object, tuple[object, str]] = {}
+
+    def begin(self, owner: object, drive: object, label: str) -> None:
+        with self._lock:
+            self._on[owner] = (drive, label)
+
+    def end(self, owner: object) -> None:
+        with self._lock:
+            self._on.pop(owner, None)
+
+    def on(self, drive: object) -> str:
+        """The episode being combined from ``drive`` ("" = none)."""
+        with self._lock:
+            return next((label for d, label in self._on.values() if d == drive), "")
+
+
+COMBINING = Combining()
+
+
+def capture_drive(profile, episode, sources: dict | None) -> object:
+    """What tells the drive of an episode's captures from another (the nearest folder that is there); None when it
+    cannot be told, which counts as one drive."""
+    try:
+        folder = profile.episode_downloads(episode, sources)
+        while not folder.exists() and folder != folder.parent:
+            folder = folder.parent
+        return os.stat(folder).st_dev
+    except (OSError, FstkError, KeyError, ValueError):
+        return None
+
+
+def _gate(resource: str | None) -> HeavyGate | None:
+    return HEAVY if resource in HEAVY_RESOURCES else PREPARING if resource == "lineup" else None
+
+
+class _Either:
+    """The run's cancel or this step's own (a review of what it works from was rejected): set when either is."""
+
+    def __init__(self, run: threading.Event):
+        self.run, self.own = run, threading.Event()
+
+    def is_set(self) -> bool:
+        return self.run.is_set() or self.own.is_set()
+
+    def set(self) -> None:
+        self.own.set()
+
+    def wait(self, timeout: float | None = None) -> bool:
+        end = None if timeout is None else time.monotonic() + timeout
+        while not self.is_set():
+            left = 0.25 if end is None else min(0.25, end - time.monotonic())
+            if left <= 0:
+                break
+            self.run.wait(left)
+        return self.is_set()
 
 
 class Engine:
@@ -267,6 +335,7 @@ class Engine:
         self._progress_logged: dict[str, float] = {}
         self._state_lock = threading.Lock()
         self.state: dict[str, Any] = {}
+        self._stops: dict[str, _Either] = {}       # running step → its own cancel (ADR 0034)
         self._looking = False                      # ``look_ahead``: nothing is saved, no event goes out
         #: where the run is before its steps start (the queue's watchdog reads it): these phases take seconds; one
         #: that lasts minutes is a stuck start (Legion 2026-12-03: after a restart S02E15's run stopped between
@@ -505,7 +574,7 @@ class Engine:
                 stage = get_stage(s["stage"])
                 if not stage.carry_over or stage.still_current(st) or stage.input_replaced(st, m):
                     continue
-                if stage.review and _review_was_needed(st):
+                if stage.review and _review_was_needed(st) and not st.get("review_open"):
                     outputs = [Path(fp["path"]) for fp in st.get("outputs", [])]
                     if not self.ws.approvals.status(stage.review, manifest=m, expected_evidence=outputs).satisfied:
                         continue
@@ -619,6 +688,9 @@ class Engine:
         outputs = [Path(fp["path"]) for fp in self.state["steps"][sid].get("outputs", [])]
         status = self.ws.approvals.status(stage.review, manifest=self.ws.store.load(),
                                           expected_evidence=outputs)
+        if stage.review == "delivery" and status.satisfied and (still := self._open_reviews()):
+            names = ", ".join(get_stage(self._step(x)["stage"]).title or x for x in still)
+            return False, f"review {stage.review}: approved; it counts once this is decided too: {names}"
         if not status.satisfied and self.state["steps"][sid].get("status") == "awaiting-review":
             waived = stage.review_waived(outputs)
             if waived:
@@ -635,6 +707,63 @@ class Engine:
                 return True, f"review {stage.review}: skipped (Settings › Processing)"
             return False, f"review {stage.review}: {why}"
         return status.satisfied, f"review {stage.review}: {status.state} {'; '.join(status.reasons)}"
+
+    def _open_reviews(self) -> list[str]:
+        """Steps the run went on from while their review still waits (ADR 0034), in plan order."""
+        return [s["id"] for s in self.plan["steps"] if self.state["steps"][s["id"]].get("review_open")
+                and self.state["steps"][s["id"]].get("status") == "passed"]
+
+    def _may_go_on(self, sid: str) -> bool:
+        """The run may work on from this unreviewed result. Not the finished file's own check, not a result the
+        person rejected (a redo of it waits), and not one that needs a choice nobody has made."""
+        stage = get_stage(self._step(sid)["stage"])
+        if not stage.review or stage.review == "delivery" or not stage.goes_on or not carries_on(self.profile):
+            return False
+        outputs = [Path(fp["path"]) for fp in self.state["steps"][sid].get("outputs", [])]
+        status = self.ws.approvals.status(stage.review, manifest=self.ws.store.load(), expected_evidence=outputs)
+        return status.state != "rejected" and stage.must_be_reviewed(outputs) is None
+
+    def _go_on(self, sid: str) -> None:
+        """Commit the result and carry on; its review stays open until the person decides."""
+        st = self.state["steps"][sid]
+        self._commit_pending(sid)
+        st.update(status="passed", review_open=utc_now_iso())
+        LOG.info("review left open, the run goes on job=%s step=%s", self.job, sid)
+        self._emit("step-passed", step=sid, detail=st.get("result_note") or "")
+        self._emit("step-review-open", step=sid, detail=st.get("review_detail") or "")
+
+    def _look_at_open_reviews(self, running: dict[Future, tuple[str, str | None]]) -> None:
+        """Take in what the person decided about results the run went on from: approved, the review is closed;
+        rejected, everything made from that result stops and is done again."""
+        for sid in self._open_reviews():
+            st = self.state["steps"][sid]
+            ok, why = self._review_ok(sid)
+            if ok:
+                st.pop("review_open", None)
+                st["review_detail"] = why
+                self._emit("review-closed", step=sid)
+                self._save()
+                continue
+            if not self._rejected_here(sid):
+                continue
+            after = _descendants(self.plan, sid)
+            busy = [f for f, (s, _res) in running.items() if s in after]
+            for f in busy:
+                self._stops[running[f][0]].set()
+            if busy:
+                return                                   # they stop first; the next look goes on from here
+            restart_from(self.plan, self.state, sid, self.ws.store.load(), actor=self.actor)
+            st.pop("review_open", None)
+            for x in (sid, *after):
+                xs = self.state["steps"][x]
+                xs.update(previous_status=xs["status"], status="pending", issues=[])
+                xs.pop("finished_utc" if x == sid else "blocked_by", None)
+            st["previous_status"] = "rejected"
+            self._emit("review-rejected-redo", step=sid)
+            for x in after:
+                self._emit("step-unblocked", step=x, detail="done again: a result it was made from was rejected")
+            self._save()
+            return
 
     def _rejected_here(self, sid: str) -> bool:
         """The latest decision on this step's review rejected the result this step is holding (recorded after
@@ -850,6 +979,8 @@ class Engine:
                     self._emit("review-satisfied", step=s["id"])
                     continue
                 if not self._rejected_here(s["id"]):
+                    if self._may_go_on(s["id"]):          # it waited when the setting was off
+                        self._go_on(s["id"])
                     continue
                 # a person rejected exactly this result: do the step again (its values were never committed)
                 st.pop("pending_commit", None)
@@ -898,7 +1029,7 @@ class Engine:
         why = stage.still_current(held) or stage.input_replaced(held, m)
         if why:
             return why
-        if stage.review and _review_was_needed(held):
+        if stage.review and _review_was_needed(held) and not held.get("review_open"):
             outputs = [Path(fp["path"]) for fp in held.get("outputs", [])]
             if not self.ws.approvals.status(stage.review, manifest=m, expected_evidence=outputs).satisfied:
                 return "its review no longer matches"
@@ -915,6 +1046,7 @@ class Engine:
                 while True:
                     if self.cancel.is_set():
                         break
+                    self._look_at_open_reviews(running)
                     launched = False
                     winding = self.wind_down.is_set()
                     held_back = PAUSE.is_paused and not winding and bool(self._ready())
@@ -925,24 +1057,34 @@ class Engine:
                         # an hour-long stack render because a restart was pending)
                         ready = [r for r in ready if get_stage(self._step(r)["stage"]).resource == "network"]
                     for sid in ready:
-                        if any(sid == v[0] for v in running.values()):
+                        if any(sid == v[0] for v in running.values()) or self._being_redone(sid):
                             continue
                         res = get_stage(self._step(sid)["stage"]).resource
                         if res and busy[res] >= limits[res]:
                             continue
-                        if res in HEAVY_RESOURCES and not HEAVY.try_acquire(self, self.priority,
-                                                                             f"{self.episode} {sid}"):
+                        stage_id = self._step(sid)["stage"]
+                        gate = _gate(res)
+                        drive = self._capture_drive() if stage_id in ("stack-reference", "stack-render") else None
+                        wait_for = ""
+                        if stage_id == "stack-reference" and (other := COMBINING.on(drive)):
+                            wait_for = f"waiting until {other} is combined (it reads the same drive)"
+                        elif gate is not None and not gate.try_acquire(self, self.priority, f"{self.episode} {sid}"):
+                            wait_for = (f"waiting for {gate.holder_label or 'another run'} "
+                                        + ("(one heavy job at a time)" if gate is HEAVY else
+                                           "(one episode's captures are prepared at a time)"))
+                        if wait_for:
                             held_back = True
                             if sid not in self._waiting_heavy:
                                 self._waiting_heavy.add(sid)
-                                self._emit("step-waiting", step=sid,
-                                           detail=f"waiting for {HEAVY.holder_label or 'another run'} "
-                                                  "(one heavy job at a time)")
+                                self._emit("step-waiting", step=sid, detail=wait_for)
                             continue
+                        if stage_id == "stack-render":
+                            COMBINING.begin(self, drive, str(self.episode))
                         self._waiting_heavy.discard(sid)
                         if res:
                             busy[res] += 1
-                        for gone in ("carried_from", "kept_utc", "not_kept", "review_skipped", "review_needed"):   # this run makes its own result
+                        for gone in ("carried_from", "kept_utc", "not_kept", "review_skipped", "review_needed",
+                                     "review_open"):     # this run makes its own result
                             self.state["steps"][sid].pop(gone, None)
                         prior = _prior_attempt(self.state["steps"][sid])
                         self.state["steps"][sid].pop("restart_outcome", None)
@@ -968,16 +1110,15 @@ class Engine:
                         sid, res = running.pop(fut)
                         if res:
                             busy[res] -= 1
-                        if res in HEAVY_RESOURCES:
-                            HEAVY.release(self)
+                        self._let_go(sid, res)
                         fut.result()  # _execute never raises
                 for fut in running:
                     fut.result()
-                    sid, res = running[fut]
-                    if res in HEAVY_RESOURCES:
-                        HEAVY.release(self)
+                    self._let_go(*running[fut])
             finally:
                 HEAVY.forget(self)
+                PREPARING.forget(self)
+                COMBINING.end(self)
         # mark unreachable steps
         winding = self.wind_down.is_set() and not self.cancel.is_set()
         for s in self.plan["steps"]:
@@ -990,15 +1131,32 @@ class Engine:
                 st.update(status="blocked" if not self.cancel.is_set() else "cancelled",
                           blocked_by=blockers)
 
+    def _being_redone(self, sid: str) -> bool:
+        """A result this step works from was rejected, and steps made from it are still stopping."""
+        return any(sid in _descendants(self.plan, s) and self._rejected_here(s) for s in self._open_reviews())
+
+    def _let_go(self, sid: str, res: str | None) -> None:
+        if (gate := _gate(res)) is not None:
+            gate.release(self)
+        if self._step(sid)["stage"] == "stack-render":
+            COMBINING.end(self)
+
+    def _capture_drive(self) -> object:
+        if not hasattr(self, "_drive"):                       # asked again every half second while a step waits
+            self._drive = capture_drive(self.profile, self.episode, self.ws.store.load().doc.get("sources"))
+        return self._drive
+
     def _execute(self, sid: str) -> None:
         step = self._step(sid)
         stage = get_stage(step["stage"])
         st = self.state["steps"][sid]
         log_dir = self.ws.log_dir(self.job) / sid
-        ctx = StageContext(self.profile, self.episode, self.ws.store, self.actor, cancel=self.cancel,
+        stop = self._stops[sid] = _Either(self.cancel)
+        ctx = StageContext(self.profile, self.episode, self.ws.store, self.actor, cancel=stop,
                            progress=lambda msg, frac, start=None, **extra: self._emit(
                                "progress", step=sid, message=msg, fraction=frac, start_fraction=start, **extra),
-                           log_dir=log_dir, tool_overrides=self.tool_overrides, previous=st.get("prior_attempt"))
+                           log_dir=log_dir, tool_overrides=self.tool_overrides, previous=st.get("prior_attempt"),
+                           beside_heavy=lambda: bool(HEAVY.holder_label))
         try:
             stage.assert_gates(ctx)
             plan = stage.plan(ctx, dict(step.get("params") or {}))
@@ -1043,6 +1201,8 @@ class Engine:
                     self._commit_pending(sid)
                     st["status"] = "passed"
                     self._emit("step-passed", step=sid, detail=st["result_note"])
+                elif self._may_go_on(sid):
+                    self._go_on(sid)
                 else:
                     st["status"] = "awaiting-review"
                     self._emit("step-awaiting-review", step=sid, detail=why)
@@ -1059,7 +1219,7 @@ class Engine:
             st.update(status="blocked", finished_utc=utc_now_iso(), issues=[str(exc)])
             self._emit("step-blocked", step=sid, issues=[str(exc)])
         except FstkError as exc:
-            status = "cancelled" if self.cancel.is_set() else "failed"
+            status = "cancelled" if stop.is_set() else "failed"
             st.update(status=status, finished_utc=utc_now_iso(), issues=[str(exc)])
             self._emit(f"step-{status}", step=sid, issues=[str(exc)])
         except Exception as exc:  # unexpected: keep the traceback in state for diagnosis
@@ -1115,7 +1275,7 @@ class Engine:
 
 
 _HELD_KEYS = ("inputs", "outputs", "committed", "committed_artifacts", "report", "finished_utc", "review_detail",
-              "review_needed", "review_skipped")
+              "review_needed", "review_skipped", "review_open")
 #: the standard plans (workflow/plans.py); a new one keeps still-valid finished steps of an earlier one of its kind
 CARRY_OVER_KINDS = ("intake", "delivery")
 

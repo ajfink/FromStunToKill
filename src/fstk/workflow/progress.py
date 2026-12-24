@@ -138,13 +138,15 @@ class FileRow:
     detail: str             # "28.33 of 74.23 GiB · 2.9 MB/s"
 
 
-def file_row(item: FileTransferSnapshot) -> FileRow:
+def file_row(item: FileTransferSnapshot, *, last: bool = False) -> FileRow:
+    """``last``: every capture is here, and only this piece of work is still going."""
     from fstk.core.rate import speed
 
     gib = 1024 ** 3
     total = max(1, item.total)
     if item.state == "preparing":           # work on a capture that is here already (ADR 0032): a share, not bytes
         return FileRow(item.name, "running", min(max(item.done / total, 0.0), 1.0), None,
+                       "every capture is here; the download step ends when this is done" if last else
                        "done now, while the other captures are still downloading")
     status = FILE_STATE_WORDS.get(item.state, item.state)
     if item.state == "checking":
@@ -244,16 +246,21 @@ class Timings:
         return statistics.median(vals) if vals else None
 
     def expected(self, stage: str) -> float:
-        return self.median(stage) or DEFAULT_SECONDS.get(stage, FALLBACK_SECONDS)
+        known = self.median(stage)
+        return known if known is not None else DEFAULT_SECONDS.get(stage, FALLBACK_SECONDS)
 
     def has_history(self, stage: str) -> bool:
         return bool(self.data.get(stage))
 
     def record(self, stage: str, seconds: float) -> None:
-        if seconds < 1.0:
-            return                              # reused/instant steps say nothing about how long work takes
         self._load()                              # keep what another window or the queue wrote since
         vals = self.data.setdefault(stage, [])
+        if seconds < 1.0 and any(v >= 1.0 for v in vals):
+            return                              # reused/instant steps say nothing about how long work takes
+        if seconds >= 1.0:
+            vals[:] = [v for v in vals if v >= 1.0]
+        # a step that has only ever been instant ("Apply your frame fixes" with none chosen) counts as that: left out,
+        # it kept the whole run's time unknown on every computer (2026-12-24)
         vals.append(round(float(seconds), 1))
         del vals[:-KEEP_SAMPLES]
         self._save()
@@ -295,6 +302,7 @@ class StepProgress:
     rate: Any = None                             # fstk.core.rate.RateEstimator: a step that moves bytes
     check_rate: Any = None                       # reading files already here (its own speed, not the download's)
     files: dict[str, FileTransfer] = field(default_factory=dict)
+    review_open: str | None = None               # done, its review still open: what to look at (ADR 0034)
 
     @property
     def shown_status(self) -> str:
@@ -355,8 +363,15 @@ class Snapshot:
             return f"Running {name(self.current[0])}"
         turn = [s for s in self.steps if s.status == TURN]
         if turn:
-            return f"Waiting to start {name(turn[0])} (one heavy job at a time)"
+            return f"Waiting to start {name(turn[0])}" + (f": {turn[0].detail}" if turn[0].detail else "")
         return f"{self.done} of {self.total} steps done"
+
+
+def _lanes() -> dict[str, str]:
+    """Stage → the kind of work it does; two steps of one kind never run at once (``engine`` limits of 1)."""
+    from fstk.stages.base import REGISTRY
+
+    return {k: ("compute" if v.resource == "gpu" else v.resource) or k for k, v in REGISTRY.items()}
 
 
 @dataclass
@@ -401,6 +416,7 @@ class ProgressTracker:
             step.took = _duration(st) if step.status != RUNNING else None
             if step.status in SETTLED or step.status == WAITING:
                 step.detail = "; ".join(st.get("issues") or []) or str(st.get("result_note") or "")
+            step.review_open = str(st.get("review_detail") or "") if status == "passed" and st.get("review_open") else None
 
     def on_event(self, event: Mapping[str, Any]) -> None:
         kind, sid = event.get("kind", ""), event.get("step")
@@ -443,6 +459,7 @@ class ProgressTracker:
             step.start_fraction = 0.0
             step.rate = step.check_rate = None
             step.message, step.detail, step.took, step.ran = "", "", None, True
+            step.review_open = None
             with self._files_lock:
                 step.files.clear()
         elif kind == "progress":
@@ -470,6 +487,10 @@ class ProgressTracker:
                 step.files.clear()
             if kind == "step-passed":
                 step.detail = str(event.get("detail") or "")
+        elif kind == "step-review-open":
+            step.review_open = str(event.get("detail") or "")
+        elif kind == "review-closed":
+            step.review_open = None
         elif kind == "step-awaiting-review":
             if step.started is not None:
                 self.timings.record(step.stage, now - step.started)
@@ -503,7 +524,7 @@ class ProgressTracker:
             return
         if not name or total <= 0:
             return
-        if state in ("verified", "failed", "cancelled"):
+        if state in ("verified", "failed", "cancelled", "queued"):      # queued: it gave way and waits (ADR 0035)
             with self._files_lock:
                 step.files.pop(name, None)
             return
@@ -570,6 +591,20 @@ class ProgressTracker:
         with self._files_lock:
             return any(f.state in ("downloading", "starting", "waiting") for f in step.files.values())
 
+    def finishing(self, sid: str) -> str:
+        """What is still being done with a capture once every file is here ("Decoding the sound of capture P2 (40%)"),
+        or "". Nothing moves then, and nothing is meant to: it is not a stall (owner 2026-12-24)."""
+        step = self.steps.get(sid)
+        if step is None:
+            return ""
+        files = self.file_transfers(sid)
+        if step.status != RUNNING or not files or any(f.state != "preparing" for f in files):
+            return ""
+        if (step.fraction or 0.0) < 1.0 and step.rate is not None and step.rate.total \
+                and (step.rate.done or 0) < step.rate.total:
+            return ""                                     # between two files: more is to come
+        return "; ".join(f"{f.name} ({percent(f.done / f.total if f.total else 0.0)})" for f in files)
+
     def files_speed(self, sid: str) -> tuple[float | None, bool]:
         """(the step's speed as the sum of its downloading files' own speeds, every downloading file stalled) when it
         has files downloading; (None, False) otherwise. One source for the summary row and the files' rows, so the
@@ -590,6 +625,9 @@ class ProgressTracker:
         step = self.steps[sid]
         if step.status != RUNNING:
             return ""
+        if doing := self.finishing(sid):
+            return f"All {step.rate.total / 1024 ** 3:.1f} GiB are here · {doing}" if step.rate is not None and \
+                step.rate.total else f"Every file is here · {doing}"
         if step.files:
             from fstk.core.rate import sizes, speed
 
@@ -604,7 +642,7 @@ class ProgressTracker:
 
     # ------------------------------------------------------------- outputs
     def _eta_step(self, step: StepProgress, now: float) -> float | None:
-        if step.status != RUNNING:
+        if step.status != RUNNING or self.finishing(step.id):
             return None
         if step.files and step.rate is not None and step.rate.total is not None and step.rate.done is not None:
             rate, stalled = self.files_speed(step.id)
@@ -696,29 +734,49 @@ class ProgressTracker:
         of earlier runs of that stage on this machine. A step with neither makes the whole estimate unknown, and so
         does a failed or blocked step (the run cannot finish as it stands). The time a person spends reviewing is
         not counted. Defaults and other stages' speeds are deliberately NOT used: a fast stage says nothing about a
-        slow one (an inventory that takes seconds would make a multi-hour render look nearly done)."""
+        slow one (an inventory that takes seconds would make a multi-hour render look nearly done).
+
+        Steps that run beside each other (the sound beside the picture, ADR 0033) are not added up: the figure is when
+        the last one ends, each kind of work doing one step at a time, in plan order, as the engine runs them."""
         if any(s.status in ("failed", "blocked", "stale", "interrupted") for s in steps):
             return None
         todo = [s for s in steps if not s.done and s.status != WAITING]
         if not todo:
             return 0.0
-        remaining = 0.0
+        left: dict[str, float] = {}
         for s in todo:
             own = self._eta_step(s, now)
             if own is not None:
-                remaining += own
+                left[s.id] = own
                 continue
             if s.status != RUNNING and (by_rate := self.usual_time(s.id)) is not None:
-                remaining += by_rate                   # bytes to move at this machine's usual speed
+                left[s.id] = by_rate                   # bytes to move at this machine's usual speed
                 continue
             median = self.timings.median(s.stage)
             if median is None:
                 return None
             elapsed = s.elapsed(now) or 0.0 if s.status == RUNNING else 0.0
             if s.status == RUNNING and s.fraction is not None:
-                remaining += median * (1.0 - s.credit())
+                left[s.id] = median * (1.0 - s.credit())
             elif elapsed >= median:
                 return None                              # already slower than ever before: no honest figure
             else:
-                remaining += median - elapsed
-        return remaining
+                left[s.id] = median - elapsed
+        return self._end_of(left)
+
+    def _end_of(self, left: dict[str, float]) -> float:
+        """When the last of these steps ends (seconds from now), one step per kind of work at a time."""
+        lanes, ends, order = _lanes(), {}, [sid for sid in self.steps if sid in left]
+        free: dict[str, float] = {}
+        order.sort(key=lambda sid: self.steps[sid].status != RUNNING)         # what runs now has its lane already
+        todo = list(order)
+        while todo:
+            ready = [sid for sid in todo if not any(d in todo for d in self.dependencies.get(sid, ()))] or todo[:1]
+            def start(sid: str) -> float:
+                after = max((ends.get(d, 0.0) for d in self.dependencies.get(sid, ())), default=0.0)
+                return max(after, free.get(lanes.get(self.steps[sid].stage, sid), 0.0))
+            sid = min(ready, key=lambda x: (self.steps[x].status != RUNNING, start(x), order.index(x)))
+            ends[sid] = start(sid) + left[sid]
+            free[lanes.get(self.steps[sid].stage, sid)] = ends[sid]
+            todo.remove(sid)
+        return max(ends.values(), default=0.0)

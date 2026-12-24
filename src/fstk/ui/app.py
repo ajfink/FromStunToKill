@@ -57,6 +57,7 @@ from PySide6.QtWidgets import (
 from fstk.core.errors import FstkError
 from fstk.core.identity import EpisodeId
 from fstk.media import convert470m
+from fstk.ui.auto_share import AutoShare
 from fstk.ui.colours import quiet_css, tone
 from fstk.ui.details import DetailsPanel
 from fstk.ui.progress_panel import ProgressPanel
@@ -525,6 +526,8 @@ class MainWindow(QMainWindow):
         from fstk.ui.queue_panel import QueuePanel
 
         self.queue_runner = services.queue_runner(actor=self.actor)
+        self.auto_share = AutoShare(self)
+        self.queue_runner.leave_after, self.queue_runner.share_gate = self.auto_share.decide, self.auto_share.gate
         self.queue_panel = QueuePanel(self.queue_runner, current_episode=lambda: self.episode,
                                       episodes=lambda: [str(e) for e in self.services.episodes()],
                                       notify=self.notify, sleep=self.services.sleep_computer,
@@ -1088,6 +1091,7 @@ class MainWindow(QMainWindow):
             self.show_episode(episode)                  # its final state, and Restart is offered again
         self._announce_queue_end(episode)
         self._save_finished_log(episode, status)
+        self.auto_share.tick()                         # it may have ended here to go to another computer
 
     def _save_finished_log(self, episode: str, status: str) -> None:
         """Developer mode: keep a debug bundle of each completed episode, made off the window's thread."""
@@ -1347,7 +1351,7 @@ class MainWindow(QMainWindow):
         self.reviews.blockSignals(True)
         self.reviews.clear()
         for p in self._pending:
-            item = QListWidgetItem(f"{self.REVIEW_NAMES.get(p.review, p.review)} — {'open to check' if p.after else 'waiting for you'}")
+            item = QListWidgetItem(f"{self.REVIEW_NAMES.get(p.review, p.review)} — {'open to check' if p.after else 'look when you can' if p.going_on else 'waiting for you'}")
             item.setToolTip(f"{p.review} · job {p.job} · step {p.step}")
             self.reviews.addItem(item)
         row = next((i for i, p in enumerate(self._pending) if keep is not None and (p.job, p.step) ==
@@ -1562,7 +1566,12 @@ class MainWindow(QMainWindow):
         self.append_log(f"{decision} recorded: {path}")
         self._log_cleanup(getattr(self.services, "last_cleanup", None))
         self.show_episode(self.episode)
-        if decision == "APPROVED":
+        if decision == "APPROVED" and p.going_on and self._queue_runs_episode(self.episode):
+            self.set_banner(f"{name} approved. The run is already past it.", "good")
+        elif decision == "REJECTED" and p.going_on and self._queue_runs_episode(self.episode):
+            self.set_banner(f"{name} rejected: what was made from it stops and is done again, then it waits for you.",
+                            "warn")
+        elif decision == "APPROVED":
             self.continue_job(p.job, what=f"{name} approved", step=p.step)
         elif self.ask_redo(name):
             self.continue_job(p.job, what=f"{name} rejected — redoing it")
@@ -1623,6 +1632,9 @@ class MainWindow(QMainWindow):
         name = self.REVIEW_NAMES.get(p.review, p.review)
         if decision == "APPROVED":
             nxt = self._next_steps(p.job, skip=p.step)
+            if p.going_on:
+                return (f"Approve {name}", "Your note is kept with the decision. The run has already gone on with this "
+                        "result.", self.APPROVE_NOTES.get(p.review, ""))
             return (f"Approve {name}",
                     f"Your note is kept with the decision. After this, the run continues with {nxt}.",
                     self.APPROVE_NOTES.get(p.review, ""))
@@ -2048,6 +2060,9 @@ class MainWindow(QMainWindow):
             name = self.REVIEW_NAMES.get(p.review, p.review)
             more = f" (and {len(pending) - 1} more)" if len(pending) > 1 else ""
             msg, tn = f"{name} is waiting for your review{more}.", "info"
+            if p.going_on:
+                msg = (f"{name}: look at it when you can{more}. The run works on with this result; if you reject it, "
+                       "what was made from it is done again.")
             actions = [("Review now", self.open_first_review)]
         elif self.thread is None and not self._queue_runs_episode(episode) and \
                 (stuck := self.services.approved_not_continued(episode)):
@@ -2788,7 +2803,7 @@ class MainWindow(QMainWindow):
         state = {"last": 0.0}
         if getattr(self, "_media_progress", None) is None:
             self._media_progress = {}
-        from fstk.core.rate import CHECK, MOVE, RateEstimator
+        from fstk.core.rate import CHECK, DIRECT, MOVE, RateEstimator
 
         rate = RateEstimator(clock=lambda: media_clock())     # speed and time left (owner 2026-12-14)
         moved = self._media_progress[episode] = {"how": how, "done": 0, "total": 0, "rate": rate}
@@ -2820,7 +2835,10 @@ class MainWindow(QMainWindow):
                 with contextlib.suppress(Exception):           # this machine's usual speed for the route
                     way = transfer_route(how, result)
                     if way:
-                        self.services.timings().record_rate(way, rate.moved, rate.moving_s)
+                        timings = self.services.timings()
+                        timings.record_rate(way, rate.moved, rate.moving_s)
+                        if way == DIRECT and result.get("from"):       # and between these two (ADR 0036)
+                            timings.record_rate(f"{DIRECT}@{result['from']}", rate.moved, rate.moving_s)
             LOG.info("%s %s: ended after %.1f of %.1f GiB: %s", how, episode, int(p.get("done") or 0) / 2**30,
                      int(p.get("total") or 0) / 2**30,
                      result if isinstance(result, Exception) else "cancelled" if cancel.is_set() else "finished")
@@ -3921,6 +3939,7 @@ class MainWindow(QMainWindow):
         load_async(self.services.incoming_handoffs, self._incoming_loaded, self)
         load_async(self.services.declined_handoffs, self._declines_loaded, self)
         load_async(self.services.completed_handoffs, self._completed_loaded, self)
+        self.auto_share.tick()
         if not getattr(self, "_after_bring_seeded", False):        # kept across a restart: read from the records
             self._after_bring_seeded = True
             load_async(self.services.awaiting_media, self._awaiting_media_loaded, self)
@@ -3983,6 +4002,8 @@ class MainWindow(QMainWindow):
             if key in asked:
                 continue
             asked.add(key)
+            if self.auto_share.incoming(item):           # sent by the other app itself: answered without asking
+                continue
             self._handoff_asking = True
             try:
                 self.ask_incoming_handoff(item)
@@ -4105,6 +4126,9 @@ class MainWindow(QMainWindow):
                 continue
             told.add(key)
             to = str(d["to"]).rsplit("-", 1)[0]
+            if self.auto_share.is_mine(d["episode"]):
+                self.auto_share.take_back(d["episode"], f"{to} did not take it" + (f": {d['why']}" if d.get("why") else ""))
+                continue
             text = f"{to} declined the hand-off of {d['episode']}" + (f": {d['why']}" if d.get("why") else "") + "."
             self.append_log(text, "warn")
             self.notify("Hand-off declined", text)
@@ -4901,8 +4925,9 @@ class MainWindow(QMainWindow):
                               if self.episode == e and self.banner.text() == t else None)
         name = self._name_of(event.get("step"))
         short = ep.split(":")[-1]
-        if kind == "step-awaiting-review":
-            self.notify("Needs your review", f"{short}: {name} is ready for you")
+        if kind in ("step-awaiting-review", "step-review-open"):
+            self.notify("Needs your review", f"{short}: {name} is ready for you"
+                        + ("; the run works on meanwhile" if kind == "step-review-open" else ""))
         elif kind in ("step-failed", "step-blocked"):
             self.notify(f"{name} {STATUS_WORDS[kind.removeprefix('step-')]}",
                         f"{short}: {'; '.join(event.get('issues') or [])}"[:200])
@@ -4915,7 +4940,8 @@ class MainWindow(QMainWindow):
                 # Queue runs do not pass through on_event(); refresh the selected episode's overview strip from its
                 # saved state after each step event, just as a run in this window does.
                 QTimer.singleShot(0, lambda e=ep: self.update_stage_strip(e) if self.episode == e else None)
-        if ep == self.episode and kind in ("step-awaiting-review", "step-passed", "step-start"):
+        if ep == self.episode and kind in ("step-awaiting-review", "step-review-open", "review-closed",
+                                           "step-passed", "step-start"):
             self.refresh_reviews(ep)                     # a review appeared, or an approved one was applied
 
     def on_event(self, event: dict) -> None:
@@ -4933,13 +4959,15 @@ class MainWindow(QMainWindow):
         if kind == "step-passed" and passed is not None and passed.stage == "remux" \
                 and self.progress_panel.tracker is self.tracker:
             self.progress_panel.update_final_file()              # the "Finished file" row gets its link
-        if kind in ("step-awaiting-review", "step-passed", "step-start") and run_ep and run_ep == self.episode:
+        if kind in ("step-awaiting-review", "step-review-open", "review-closed", "step-passed",
+                    "step-start") and run_ep and run_ep == self.episode:
             self.refresh_reviews(run_ep)
             self.update_stage_strip(run_ep)
         name = self._name_of(event.get("step"))
         ep = (self.run_episode or self.episode or "").split(":")[-1]
-        if kind == "step-awaiting-review":
-            self.notify("Needs your review", f"{ep}: {name} is ready for you")
+        if kind in ("step-awaiting-review", "step-review-open"):
+            self.notify("Needs your review", f"{ep}: {name} is ready for you"
+                        + ("; the run works on meanwhile" if kind == "step-review-open" else ""))
         elif kind in ("step-failed", "step-blocked"):
             self.notify(f"{name} {STATUS_WORDS[kind.removeprefix('step-')]}",
                         f"{ep}: {'; '.join(event.get('issues') or [])}"[:200])

@@ -61,7 +61,7 @@ class AudioQuality(Stage):
     writes = ("quality.audio_events_found", "quality.audio_repaired", "quality.ld_lufs", "quality.ld_lra",
               "quality.ld_true_peak", "quality.fiveone_lufs", "quality.subtitle_offset_s")
     writes_artifacts = ("ld_audio_finished", "audio_quality_report")
-    resource = "compute"
+    resource = "side"
 
     def plan(self, ctx, params):
         m = ctx.manifest

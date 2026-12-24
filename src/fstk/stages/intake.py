@@ -363,6 +363,7 @@ class ArchiveDownload(Stage):
                     "waiting": f"Retrying {name}",
                     "downloading": f"Connection back: {name}",
                     "verified": f"Verified {name}",
+                    "queued": f"{name} waits its turn and carries on later",
                     "failed": f"Stopped {name}",
                 }.get(state, f"{state.title()} {name}")
                 ctx.report(got / total, message, start=start, bytes_done=got, bytes_total=total,
@@ -381,6 +382,12 @@ class ArchiveDownload(Stage):
                     ctx.report(got / total, "Connection back; downloading again", start=start, bytes_done=got,
                                bytes_total=total, phase="move")
 
+        def files_at_once(text: str) -> None:             # ADR 0035: one file more or fewer, and why
+            with progress_lock:
+                got = sum(done.values())
+                ctx.report(got / total, text[:1].upper() + text[1:], start=start, bytes_done=got, bytes_total=total,
+                           phase="move")
+
         # ADR 0032: each capture's sound and frame map are made as soon as that capture is here
         def beside(title: str, fraction: float, state: str) -> None:
             ctx.report(sum(done.values()) / total, start=start,
@@ -397,7 +404,8 @@ class ArchiveDownload(Stage):
         try:
             manifest = client.download_item(
                 sel, dest, source_url=f"https://archive.org/details/{d['identifier']}", progress=progress,
-                checking=checking, cancel=ctx.cancel, notice=notice, file_state=state_and_work)
+                checking=checking, cancel=ctx.cancel, notice=notice, file_state=state_and_work,
+                at_once=files_at_once)
             made = early.finish(lambda doing: ctx.report(
                 1.0, "Everything is downloaded" + (f"; finishing {doing}" if doing else ""), start=start))
         except BaseException:

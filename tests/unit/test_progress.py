@@ -6,6 +6,7 @@ from fstk.workflow.progress import (
     DEFAULT_SECONDS,
     ProgressTracker,
     Timings,
+    file_row,
     file_transfer_line,
     format_duration,
 )
@@ -65,7 +66,9 @@ def test_overall_eta_needs_history_and_ignores_other_stages_speed(tmp_path):
     for stage in ("capture-inventory", "stack-render", "encode-final", "efm-select"):
         tm.record(stage, 1000)
     t = ProgressTracker(plan(), timings=tm, clock=clk)
-    assert t.snapshot().overall_eta == 4000             # history for every unfinished step
+    assert t.snapshot().overall_eta == 2000             # three kinds of work, two steps of one kind (ADR 0033)
+    chain = {"steps": [{**s, "after": ["abcd"[i - 1]] if i else []} for i, s in enumerate(plan()["steps"])]}
+    assert ProgressTracker(chain, timings=tm, clock=clk).snapshot().overall_eta == 4000
     # no history: unknown, and a fast finished step must not make the rest look quick
     t2 = ProgressTracker(plan(), clock=clk)
     assert t2.snapshot().overall_eta is None
@@ -165,7 +168,7 @@ def test_a_step_waiting_for_the_heavy_slot_is_waiting_not_interrupted():
     snap = t.snapshot()
     assert t.steps["b"].status == "queued" and STATUS_WORDS["queued"] == "waiting"
     assert not snap.failed and not snap.current and snap.state != "failed"
-    assert snap.headline() == "Waiting to start b (one heavy job at a time)"
+    assert snap.headline() == "Waiting to start b: waiting for DS9:S02E12 encode (one heavy job at a time)"
     t.on_event({"kind": "step-start", "step": "b"})
     assert t.snapshot().current and t.snapshot().headline() == "Running b"
 
@@ -423,3 +426,35 @@ def test_summary_speed_and_time_left_agree_with_the_files_rows():
     row = file_row(only)
     assert "2.6 MB/s" in row.detail and tr.transfer_line("d").endswith("2.6 MB/s")
     assert tr.step_eta("d") == pytest.approx(row.left_s, rel=0.01)       # one file left: the same time left
+
+
+def test_the_last_captures_sound_after_the_download_is_said_and_never_called_stalled():
+    """Owner 2026-12-24 (S02E06): "382.3 of 382.3 GiB · stalled 114 s · 1 file downloading" while the last capture's
+    sound was being decoded. ""Stalled" is a poor label for this … just say that.\""""
+    gib = 1024 ** 3
+    t = [0.0]
+    tr = ProgressTracker({"job": "intake-x", "episode": "DS9:S02E06",
+                          "steps": [{"id": "d", "stage": "archive-download", "after": []}]}, clock=lambda: t[0])
+    tr.on_event({"kind": "step-start", "step": "d"})
+
+    def ev(done, name, had, total, state):
+        tr.on_event({"kind": "progress", "step": "d", "fraction": done / (100 * gib), "bytes_done": done,
+                     "bytes_total": 100 * gib, "file_progress": {"name": name, "done": had, "total": total,
+                                                                 "state": state}})
+
+    title = "Decoding the sound of capture P2"
+    for i in range(100):
+        t[0] += 5
+        ev(i * gib, "P1.tbc", i * gib, 100 * gib, "downloading")
+        ev(i * gib, title, 0, 1000, "preparing")
+    assert tr.finishing("d") == "" and "MB/s" in tr.transfer_line("d")
+    other = next(f for f in tr.file_transfers("d") if f.name == title)
+    assert "still downloading" in file_row(other).detail
+    ev(100 * gib, "P1.tbc", 100 * gib, 100 * gib, "verified")
+    t[0] += 114
+    ev(100 * gib, title, 400, 1000, "preparing")
+    t[0] += 114
+    line = tr.transfer_line("d")
+    assert line == "All 100.0 GiB are here · Decoding the sound of capture P2 (40%)" and tr.step_eta("d") is None
+    (only,) = tr.file_transfers("d")
+    assert file_row(only, last=True).detail == "every capture is here; the download step ends when this is done"

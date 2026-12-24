@@ -2,7 +2,7 @@
 
 Owner decisions (2026-11-23):
 * one heavy job (stack, decode, encode) at a time — enforced across every run by ``engine.HEAVY`` — while
-  queued episodes may already be downloading; downloads are limited only by free space (2026-12-01), not by
+  queued episodes may already be downloading; downloads run one episode at a time (ADR 0035; the setting can turn that off) and within free space, not by
   ``max_active``;
 * the queue never stalls: an item that needs a review, is blocked (e.g. disk space) or fails is flagged and
   the queue moves on; **Retry** resumes that item's own job where it stopped;
@@ -477,7 +477,7 @@ EngineFactory = Callable[..., Any]                          # (plan_path, events
 
 class QueueRunner:
     """Starts queued items in order. Up to ``max_active`` items run at once (default 2), not counting intake items
-    that are still downloading: downloads are limited only by disk space. One item per episode."""
+    that are still downloading: those run one episode at a time (``download_queues``). One item per episode."""
 
     def __init__(self, store: QueueStore, *, planner: Planner, engine_factory: EngineFactory,
                  timings=None, max_active: int = 2, on_change: Callable[[str], None] | None = None,
@@ -507,6 +507,14 @@ class QueueRunner:
         self.media_gate: Callable[[str], str] | None = None
         #: a finished-file run waits while its DVD is copied into the working folder ('' = it need not)
         self.dvd_gate: Callable[[str], str] | None = None
+        #: (episode, stage) → stop this run here, asked in the run's own thread as a step passes: another computer takes
+        #: the rest (ADR 0036). ``share_gate`` then keeps the item from starting again meanwhile ('' = it may start)
+        self.leave_after: Callable[[str, str], bool] | None = None
+        self.share_gate: Callable[[str], str] | None = None
+        #: episode → does it still have something to download, and may only one episode download at a time (ADR 0035)
+        self.download_queues: Callable[[str], bool] | None = None
+        self._download_seen: dict[str, tuple[float, bool]] = {}
+        self._download_beside: set[str] = set()      # started anyway beside another episode's download
         #: plan → {step id: bytes it will move}, for the estimate of a download not yet started (owner 2026-12-14)
         self.bytes_hints: Callable[[dict], dict[str, int]] | None = None
         self._gate_seen: dict[str, tuple[float, str]] = {}
@@ -537,6 +545,19 @@ class QueueRunner:
         self._gate_seen[episode] = (now, why)
         return why
 
+    def _share_wait(self, episode: str) -> str:
+        return (self.share_gate(episode) or "") if self.share_gate is not None else ""
+
+    def _leaves(self, it: Item, tracker: Any, ev: dict) -> bool:
+        step = tracker.steps.get(ev.get("step"))
+        if self.leave_after is None or step is None or it.kind != "delivery":
+            return False
+        try:
+            return bool(self.leave_after(it.episode, step.stage))
+        except Exception:                      # it simply goes on here
+            LOG.exception("could not ask whether %s goes to another computer", it.episode)
+            return False
+
     def _dvd_wait(self, episode: str) -> str:
         try:
             return (self.dvd_gate(episode) or "") if self.dvd_gate is not None else ""
@@ -559,6 +580,35 @@ class QueueRunner:
             return True
         dl = (state.get("steps") or {}).get("download")
         return dl is not None and dl.get("status") not in ("passed", "skipped")
+
+    def download_wait(self, item: Item) -> str:
+        """Why this download does not start yet ("" = it may): another episode's is running, and one after the other
+        each is here sooner than two sharing the line (ADR 0035)."""
+        if item.kind != "intake" or item.status != QUEUED or self.download_queues is None \
+                or item.id in self._download_beside:
+            return ""
+        other = next((i for i in list(self.active) if i != item.id and self.downloading(i)), None)
+        if other is None:
+            return ""
+        now = time.monotonic()
+        seen = self._download_seen.get(item.episode)
+        if seen is None or now - seen[0] >= self.gate_ttl:
+            try:
+                seen = (now, bool(self.download_queues(item.episode)))
+            except Exception:                  # unknown: do not hold work back on a failed check
+                LOG.exception("download check of %s failed", item.episode)
+                seen = (now, False)
+            self._download_seen[item.episode] = seen
+        if not seen[1]:
+            return ""
+        with contextlib.suppress(FstkError):
+            return f"waits until {self.store.get(other).episode} is downloaded: one episode at a time"
+        return ""
+
+    def start_beside(self, item_id: str) -> None:
+        """Download this item now, beside the one that is downloading."""
+        self._download_beside.add(item_id)
+        LOG.info("queue item %s downloads beside another", item_id)
 
     def slots_used(self) -> int:
         """Running items that count against ``max_active``: all but the ones still downloading."""
@@ -812,7 +862,8 @@ class QueueRunner:
                         continue
                     if it.episode in active_eps or (paired(it) and it.group in active_eps):
                         continue
-                    why = self.gate(it.episode) or (self._dvd_wait(it.episode) if it.kind == "delivery" else "")
+                    why = (self._share_wait(it.episode) or self.gate(it.episode) or (self._dvd_wait(it.episode) if it.kind == "delivery" else "")
+                           or self.download_wait(it))
                     if why:                          # its media are on their way here: it starts once they are
                         if it.detail != why:
                             it.detail = why
@@ -874,6 +925,8 @@ class QueueRunner:
 
             def events(ev: dict, _it=it, _tr=tracker) -> None:
                 _tr.on_event(ev)
+                if ev.get("kind") == "step-passed" and engine is not None and self._leaves(_it, _tr, ev):
+                    engine.wind_down.set()             # before any other step starts: this one is still "running"
                 snap = _tr.snapshot()
                 _it.progress = snap.overall
                 cur = snap.current[0] if snap.current else None

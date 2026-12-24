@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP304 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP305 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP296 (CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -25,7 +25,7 @@ Push only when the owner says so.
 | O11 | Emissary (S01E01/E02) join refused: parts cropped 748 and 746 wide | owner (Flex) | fixed in CP225 | Update the Flex, then press Run to delivery on S01E02 (or retry pair-join): its message names the part whose Video quality to run again ("Restart from here" on that step); that part takes the crop covering both, re-encodes, and the join follows. |
 | O5 | Mac: one-time manual step after CP211 | owner (Mac) | open | Start once with `FromStunToKill.command` on the share, or delete `~/Library/Application Support/FromStunToKill/app.new` and `app.old`. |
 | O7 | Check other S04-era sidecars: two S04 L1 captures read about 2 dB below earlier L captures | unassigned | idea | Score the S04 items' sidecars (`fstk.workspace.copies.score_sidecar`) when they are downloaded. |
-| O8 | Speeding up video-quality option 2 (merge nearby repair spots) | unassigned | open since 2026-11-24 | See project doc OPEN-DECISIONS. |
+| O8 | Speeding up video-quality option 2 (merge nearby repair spots) | owner | explained 2026-12-24, recommended to drop | On 13 episodes, joining spots up to 10 frames apart repairs 22-80 % more frames, and the pictures QTGMC has to look at stay the same. |
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
 | O36 | BT.470M color option (ADR 0026, CP284) | owner | **built**; not yet run on a full episode | Tick it on one episode (Episode › Disc setup), Make the finished file, and compare. |
 | O12 | Optional "Upscale with Topaz": a second `… - LD Upscale.mkv` from Topaz Video AI's CLI (project doc `claude/TOPAZ-UPSCALE-SPEC.md`) | owner | **parked** (owner 2026-12-16: "save this for later"); spec drafted; Legion has the perpetual Video AI 7.1.5 (CLI allowed) | When picked up: owner's stills test of candidates A/B (spec §6.1), then decisions T2–T7, then build. |
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP305 (Claude): lighter steps run beside heavy ones; the run goes on while a review waits; one episode downloads at a time, with three or four files when faster; combined episodes can go to a faster computer by themselves (ADR 0033-0036).
 - CP304 (Claude): a combined master handed over from another computer is used as it is, also when the captures are deleted.
 - CP303 (Claude): captures are decoded and lined up while the others still download (ADR 0032); Make the finished file asks before replacing finished work.
 - CP302 (Claude): the caption band S03E17 kept is cut (also S03E16, S04E03-E06, E15); Skip human reviews (ADR 0031); a debug log of each finished episode in developer mode.
@@ -5668,3 +5669,16 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Fix** (`stages/stack.py`): without the render project, the value the render recorded (`stack.dropout_correction`, in the manifest, which does travel) decides. And a finished master made the other way is kept, with a note in the report, when the captures to make it again are not on this computer.
 - To carry on: Retry on the Queue tab.
 - Full suite on Linux: 1590 passed, 3 skipped; ruff passed.
+
+## CP305 — less waiting: steps side by side, reviews, downloads, and work between computers (2026-12-24)
+
+- **Owner:** S1, S2, S3, S5, S8 of the deep analysis: proceed; S4: proceed, automatically; S6 and S7: explain first (not built).
+- **Steps beside each other (ADR 0033):** lining up captures and decoding their sound no longer wait for another episode's heavy step; the sound steps after the match run beside the picture; the encode is decoded once instead of twice for its two checks.
+- **Reviews (ADR 0034):** the run goes on with its own result and does the work again if it is rejected. The Progress tab says "done, review open".
+- **Downloads (ADR 0035):** `tools/lanes.py` tries three and four files at once and keeps them only while faster; one episode at a time.
+- **Between computers (ADR 0036):** free space in the shared status and the Computers table; automatic sending and taking (`workspace/auto_share.py` decides, `ui/auto_share.py` acts), off by default. **Not yet run between two real computers**: tested with two profiles and a shared folder on one.
+- **"Stalled"** (owner, S02E06: "just say that"): when every file is here and the last capture is still being worked on, the download row says "All 382.3 GiB are here · Decoding the sound of capture P2 (40%)". "Stalled" is left for a file that receives nothing.
+- **Choose DVD** says where the copy in the working folder is, that it is being made, or why there is none.
+- **Time left (T1 of the analysis):** a step that takes less than a second no longer hides the total; steps that run beside each other are not added up.
+- Tests of the reviews themselves run with "Carry on while a review waits" off (`reviews_wait` in conftest).
+- Full suite on Linux: 1638 passed, 3 skipped; ruff passed.

@@ -188,7 +188,7 @@ class StackReference(Stage):
     writes = ("stack.reference", "stack.alignment_map", "stack.frames", "stack.fit_trusted",
               "stack.fell_back_to_mean", "stack.stack_sigma", "stack.best_single_sigma")
     writes_artifacts = ("stack_project", "stack_master")
-    resource = "compute"
+    resource = "lineup"
 
     def plan(self, ctx, params):
         m = ctx.manifest

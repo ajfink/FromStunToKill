@@ -87,6 +87,7 @@ def test_store_edits_persist_and_running_items_resume_after_restart(tmp_path):
     assert [i.id for i in QueueStore(tmp_path / "queue.json").items] == [a.id]
 
 
+@pytest.mark.usefixtures("reviews_wait")
 def test_queue_runs_in_order_holds_later_items_and_never_stalls(env):
     prof, tmp = env
     store = QueueStore(tmp / "queue.json")
@@ -770,3 +771,94 @@ def test_a_blocked_item_gives_way_to_newer_work_of_its_kind(tmp_path):
     new.status = FAILED                                              # a failed one stays: it can be restarted
     store.add_plan("DS9:S01E19", tmp_path / "d.json", "intake-ds9-s01e19-20261222t070000")
     assert new in store.items
+
+
+def test_one_episode_downloads_at_a_time_unless_started_anyway(tmp_path, monkeypatch):
+    """ADR 0035 (owner 2026-12-24, S3). An intake with nothing to download is never held, nor is a finished-file run."""
+    import threading
+
+    from fstk.workflow.queue import RUNNING
+
+    store = QueueStore(tmp_path / "queue.json")
+    runner = QueueRunner(store, planner=lambda e, k: None, engine_factory=lambda *a: None, max_active=3)
+    first, second, third = (store.add(e, "intake") for e in ("DS9:S02E04", "DS9:S02E09", "DS9:S02E10"))
+    local, deliver = store.add("DS9:S02E11", "intake"), store.add("DS9:S01E01", "delivery")
+    runner.download_queues = lambda ep: ep != "DS9:S02E11"             # that one's captures are in a local folder
+    store.running = True
+    started, over = [], threading.Event()
+
+    def run(it):
+        started.append(it.episode)
+        over.wait(10)
+
+    monkeypatch.setattr(runner, "_run_item", run)
+    runner._dispatch()
+    assert sorted(started) == ["DS9:S01E01", "DS9:S02E04", "DS9:S02E11"]
+    assert store.get(second.id).detail == "waits until DS9:S02E04 is downloaded: one episode at a time"
+    assert store.get(second.id).status == QUEUED and store.get(first.id).status == RUNNING
+    runner.start_beside(third.id)
+    runner._dispatch()
+    assert "DS9:S02E10" in started and "DS9:S02E09" not in started
+    assert local and deliver
+    monkeypatch.setattr(runner, "downloading", lambda i: False)         # their downloads are done, the runs go on
+    runner._dispatch()
+    assert store.get(second.id).status == RUNNING or runner.slots_used() >= runner.max_active
+    over.set()
+
+
+def test_what_still_downloads_is_told_from_the_newest_run(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from fstk.ui.services import Services
+
+    doc, state, prefs = {"archive_item": "x"}, {}, {"one_download": True}
+    svc = SimpleNamespace(app_prefs=lambda: prefs, jobs=lambda ep: ["delivery-1", "intake-1", "intake-2"],
+                          workspace=lambda ep: SimpleNamespace(store=SimpleNamespace(load=lambda: SimpleNamespace(
+                              doc={"sources": doc}))),
+                          job_state=lambda ep, job: state[job])
+    state.update({"intake-1": {"steps": {"download": {"status": "passed"}}},
+                  "intake-2": {"steps": {"download": {"status": "interrupted"}}}})
+    assert Services.download_queues(svc, "DS9:S02E04") is True
+    state["intake-2"]["steps"]["download"]["status"] = "passed"
+    assert Services.download_queues(svc, "DS9:S02E04") is False
+    prefs["one_download"] = False
+    state["intake-2"]["steps"]["download"]["status"] = "interrupted"
+    assert Services.download_queues(svc, "DS9:S02E04") is False
+    prefs["one_download"] = True
+    doc.clear()
+    assert Services.download_queues(svc, "DS9:S02E04") is False
+
+
+def test_a_run_that_goes_to_another_computer_ends_right_after_that_step(env):
+    """ADR 0036: asked as the step passes, before the next one starts; the item then waits, and does not start here
+    again while it is on its way."""
+    prof, tmp = env
+    store = QueueStore(tmp / "queue.json")
+    runner = make_runner(env, store)
+
+    def planner(episode, kind):
+        path = tmp / "delivery-x.plan.json"
+        path.write_text(json.dumps({"schema": PLAN_SCHEMA, "episode": episode, "job": "delivery-x", "steps": [
+            {"id": "a", "stage": "t-compute", "params": {}, "after": []},
+            {"id": "b", "stage": "t-compute", "params": {}, "after": ["a"]}]}))
+        return path
+
+    runner.planner = planner
+    asked, away = [], {"on": False}
+
+    def leave(episode, stage):
+        asked.append((episode, stage))
+        away["on"] = True
+        return True
+
+    runner.leave_after, runner.share_gate = leave, lambda ep: "goes to the Mac" if away["on"] else ""
+    it = store.add(EPS[0], "delivery")
+    runner.start()
+    assert wait_for(lambda: store.get(it.id).detail == "goes to the Mac")
+    steps = json.loads((EpisodeWorkspace(prof, EpisodeId.parse(EPS[0])).state_dir / "plans" / "delivery-x" /
+                        "state.json").read_text())["steps"]
+    assert asked == [(EPS[0], "t-compute")] and steps["a"]["status"] == "passed"
+    assert steps["b"]["status"] == "interrupted" and store.get(it.id).status == QUEUED
+    away["on"], runner.leave_after = False, None                       # nobody took it: it carries on here
+    assert wait_for(lambda: store.get(it.id).status == DONE)
+    runner.stop()

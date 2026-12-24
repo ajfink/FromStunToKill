@@ -140,6 +140,7 @@ def _evidence(st):
     return [Path(fp["path"]) for fp in st["outputs"]]
 
 
+@pytest.mark.usefixtures("reviews_wait")
 def test_a_borderline_clock_waits_for_a_review_and_is_used_once_approved(env, monkeypatch):
     prof, ws = env
     monkeypatch.setitem(dvdaudio.ACCEPT, "max_intercept_stderr_ms", 1e-9)     # every real fit is "a little past it"
@@ -186,6 +187,7 @@ def test_a_clock_past_the_limits_but_under_a_frame_at_worst_is_accepted_without_
     assert rep["worst_case_ms"] < dvdaudio.WORST_CASE["max_worst_ms"]
 
 
+@pytest.mark.usefixtures("reviews_wait")
 def test_a_clock_already_waiting_carries_on_once_the_rule_no_longer_asks_for_review(env, monkeypatch):
     """S01E15 was held under the CP265 rule; the next run of its job goes on without a decision."""
     prof, ws = env

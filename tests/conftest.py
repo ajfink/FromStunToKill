@@ -84,3 +84,15 @@ def _stand_in_masters_are_bottom_field_first(monkeypatch, request):
 
     monkeypatch.setattr(fieldorder, "measure", lambda ff, master, frames, cancel=None: {
         "order": fieldorder.BFF, "tag": "bb", "idet": {"tff": 0, "bff": 1200, "progressive": 0, "undetermined": 0}})
+
+
+@pytest.fixture
+def reviews_wait(monkeypatch):
+    """Settings › Processing › "Carry on while a review waits" off: a run stops at a review until it is decided. For
+    tests of the reviews themselves; ``test_carry_on.py`` has the default (ADR 0034)."""
+    monkeypatch.setattr("fstk.workflow.engine.carries_on", lambda profile: False)
+    try:
+        from fstk.ui.services import Services
+    except ImportError:                                   # no Qt in this environment
+        return
+    monkeypatch.setattr(Services, "APP_PREFS", {**Services.APP_PREFS, "carry_on": False})

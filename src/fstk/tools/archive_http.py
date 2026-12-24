@@ -43,6 +43,8 @@ from fstk.core.fsio import atomic_write_json
 from fstk.core.timeutil import utc_now_iso
 from fstk.core.tls import ssl_context
 
+from .lanes import MOST, Lanes
+
 ARCHIVE_HOSTS = ("archive.org", "www.archive.org")
 IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")  # leading alnum: rejects ".." (v38 relied on .NET Uri normalization)
 SELECT_RE = re.compile(r"\.tbc(?:\.json)?$|\.efm(?:\.7z)?$", re.IGNORECASE)
@@ -50,7 +52,7 @@ CHUNK = 4 * 1024 * 1024
 MANIFEST_FIELDS = ("Name", "Bytes", "MD5", "ArchiveId", "Status")
 VERIFIED_FIELDS = ("Name", "Bytes", "MD5", "ArchiveId")
 RETRIES = 8
-MAX_PARALLEL_DOWNLOADS = 2  # bounded per item; each file still resumes and verifies independently
+MAX_PARALLEL_DOWNLOADS = MOST  # per item, reached only while it pays (``lanes``); each file resumes and verifies alone
 SLOW_DOWNLOAD_BPS = 10_000_000       # decimal bits/s: 10 Mbps = 1.25 MB/s
 SLOW_SPEED_GRACE_S = 30.0
 SLOW_SPEED_WINDOW_S = 30.0
@@ -178,6 +180,7 @@ class _SlowSpeedMonitor:
         self.awaiting_improvement = False
         self.last_reconnect: float | None = None
         self.disabled = False
+        self.sharing: Callable[[], int] = lambda: 1      # files downloading beside it, which share the line
         self.begin_response()
 
     def begin_response(self) -> None:
@@ -208,7 +211,8 @@ class _SlowSpeedMonitor:
         rate_mbps = (self.window_bytes * 8 / self.window_elapsed) / 1_000_000
         self.window_elapsed = 0.0
         self.window_bytes = 0
-        if rate_mbps >= SLOW_DOWNLOAD_BPS / 1_000_000:
+        # with more than two files at once each may be slower without anything being wrong
+        if rate_mbps >= SLOW_DOWNLOAD_BPS / 1_000_000 * min(1.0, 2 / max(1, self.sharing())):
             recovered = self.awaiting_improvement
             self.low_windows = 0
             if recovered:
@@ -297,7 +301,8 @@ class ArchiveClient:
               progress: Callable[[str, int, int], None] | None = None, cancel=None,
               checking: Callable[[str, int, int], None] | None = None,
               verified_before: float | None = None,
-              notice: Callable[[str], None] | None = None) -> str:
+              notice: Callable[[str], None] | None = None,
+              lanes: Lanes | None = None, gave_way: Callable[[int], None] | None = None) -> str:
         """Download/resume/verify one file. Returns "verified", "already-verified" or "previously-verified".
 
         A lost connection is retried with growing pauses (at most a minute) for as long as bytes arrived within
@@ -350,7 +355,11 @@ class ArchiveClient:
         attempts = 0
         lost_since: float | None = None              # when the connection was lost (no byte since), or None
         speed = _SlowSpeedMonitor(self.monotonic)
+        if lanes is not None:
+            speed.sharing = lambda: lanes.active
         while have < f.size:
+            if lanes is not None:
+                lanes.acquire(f.name, cancel)
             if cancel is not None and cancel.is_set():
                 raise ToolError(f"download canceled; partial data retained for resume: {path}")
             headers = {"User-Agent": "fstk"}
@@ -364,6 +373,7 @@ class ArchiveClient:
                         raise ToolError(f"server ignored the resume request for {f.name} (HTTP {status}); "
                                         "partial data retained")
                     speed.begin_response()
+                    give_way = False
                     reconnect_slow = False
                     with path.open("ab") as out:
                         while True:
@@ -388,6 +398,11 @@ class ArchiveClient:
                                     notice("")
                             if progress:
                                 progress(f.name, have, f.size)
+                            if lanes is not None and have < f.size:
+                                lanes.moved(f.name, len(block))
+                                if lanes.must_yield(f.name):
+                                    give_way = True
+                                    break
                             if have < f.size:
                                 decision = speed.observe(len(block), read_elapsed)
                                 if decision:
@@ -408,6 +423,13 @@ class ArchiveClient:
                                             "continuing without further speed-triggered reconnects file=%s "
                                             "rate=%.2f Mbps",
                                             MAX_INEFFECTIVE_SLOW_RECONNECTS, f.name, rate_mbps)
+                if give_way and lanes is not None:
+                    # one file at once fewer: this one waits with its bytes and its checksum, and carries on later
+                    lanes.release(f.name, paused=True)
+                    if gave_way:
+                        gave_way(have)
+                    attempts = 0
+                    continue
                 if reconnect_slow:
                     # The response and output stream are closed/flushed. Keep the partial bytes and digest,
                     # then let the next iteration resume at exactly the current file size.
@@ -418,6 +440,16 @@ class ArchiveClient:
                     raise ToolError(f"Archive {f.name} cannot be verified: {CERT_HINT}") from None
                 if isinstance(exc, urllib.error.HTTPError) and exc.code < 500 and exc.code != 429:
                     raise ToolError(f"Archive refused {f.name} (HTTP {exc.code}); partial data retained") from None
+                if lanes is not None:
+                    if isinstance(exc, urllib.error.HTTPError) and exc.code in (429, 503):
+                        lanes.refused(f.name)
+                        if lanes.must_yield(f.name):
+                            lanes.release(f.name, paused=True)
+                            if gave_way:
+                                gave_way(have)
+                            continue
+                    else:
+                        lanes.lost(f.name)
                 attempts += 1
                 now = self.monotonic()
                 if lost_since is None:
@@ -463,7 +495,8 @@ class ArchiveClient:
                       progress: Callable[[str, int, int], None] | None = None, cancel=None,
                       checking: Callable[[str, int, int], None] | None = None,
                       notice: Callable[[str], None] | None = None,
-                      file_state: Callable[[str, int, int, str], None] | None = None) -> Path:
+                      file_state: Callable[[str, int, int, str], None] | None = None,
+                      at_once: Callable[[str], None] | None = None) -> Path:
         dest_dir.mkdir(parents=True, exist_ok=True)
         status_path = dest_dir / "download-status.json"
         verified_path = dest_dir / "download-verified.csv"
@@ -515,7 +548,7 @@ class ArchiveClient:
                     callback(notice, text)
 
                 try:
-                    if stop.is_set():
+                    if not lanes.acquire(f.name, stop) or stop.is_set():
                         raise ToolError(f"download canceled; partial data retained for resume: {path}")
                     current_have[0] = min(path.stat().st_size, f.size) if path.is_file() else 0
                     report_file_state("starting")
@@ -525,8 +558,9 @@ class ArchiveClient:
                         cancel=stop,
                         checking=lambda *args: callback(checking, *args),
                         verified_before=prior_ok.get((f.name, f.size, f.md5.lower())),
-                        notice=on_notice,
+                        notice=on_notice, lanes=lanes, gave_way=lambda have: report_file_state("queued", have),
                     )
+                    lanes.release(f.name)
                     # Record each verified file immediately, so resume only re-reads unfinished files.
                     if how in ("verified", "already-verified") or not verified_before(path, f.md5):
                         with contextlib.suppress(OSError, ValueError):
@@ -548,11 +582,13 @@ class ArchiveClient:
                     with failure_lock:
                         failures.append(exc)
                     stop.abort()
+                    lanes.release(f.name)
                     raise
 
+            lanes = Lanes(self.max_parallel_downloads, clock=self.monotonic, changed=at_once)
             if sel.files:
                 workers = min(self.max_parallel_downloads, len(sel.files))
-                LOG.info("Archive item download files=%d max_parallel=%d", len(sel.files), workers)
+                LOG.info("Archive item download files=%d at once: %d, at most %d", len(sel.files), lanes.limit, workers)
                 if workers == 1:
                     fetch_one(sel.files[0])
                 else:

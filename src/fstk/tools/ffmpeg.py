@@ -272,6 +272,51 @@ class FFmpeg:
                           on_line=on_line, log_path=self._log("null-decode"), cancel=cancel)
         return DecodeResult(frames[-1] if frames else None, errors, res.returncode)
 
+    def null_decode_with_luma(self, path: str | Path, indices: list[int], width: int, height: int, scratch: Path, *,
+                              cancel=None, progress=None) -> tuple[DecodeResult, dict | None]:
+        """``null_decode`` and ``luma_frames`` of the same stream in one decode (owner 2026-12-24: the encode was read
+        twice in a row, 2.6 min on the Legion). The sampled frames are a second output of the command, written to
+        ``scratch`` and read back.
+
+        Anything unusual (an exit code, any decoder message, a short sample) is not judged here: the stream is
+        decoded again by itself, as before, and that answer counts. The luma is then None (read it on its own)."""
+        import numpy as np
+
+        wanted = sorted({int(i) for i in indices if i >= 0})
+        chunks = list(frame_selection_chunks(wanted))
+        if len(chunks) != 1:                               # too many places for one filter: two decodes, as before
+            return self.null_decode(path, cancel=cancel, progress=progress), None
+        errors: list[str] = []
+        frames: list[int] = []
+
+        def on_line(stream: str, line: str) -> None:
+            if progress:
+                progress(stream, line)
+            m = re.fullmatch(r"frame=\s*(\d+)\s*", line)
+            if stream == "stdout" and m:
+                frames.append(int(m.group(1)))
+            elif stream != "stdout" and line.strip():
+                errors.append(line.strip())
+
+        scratch = Path(scratch)
+        try:
+            res = process.run([self.ffmpeg, "-hide_banner", "-nostdin", "-y", "-loglevel", "error",
+                               "-progress", "pipe:1", "-stats_period", "5", "-i", str(path),
+                               "-map", "0:v:0", "-f", "null", "-",
+                               "-map", "0:v:0", "-vf",
+                               f"select='{chunks[0][1]}',setpts=N/TB,extractplanes=y,format=gray10le",
+                               "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray10le", str(scratch)],
+                              on_line=on_line, log_path=self._log("null-decode-luma"), cancel=cancel)
+            data = scratch.read_bytes() if scratch.is_file() else b""
+        finally:
+            scratch.unlink(missing_ok=True)
+        if res.returncode != 0 or errors or not frames or len(data) != width * height * 2 * len(wanted):
+            if cancel is not None and cancel.is_set():
+                return DecodeResult(frames[-1] if frames else None, errors, res.returncode), None
+            return self.null_decode(path, cancel=cancel, progress=progress), None
+        got = np.frombuffer(data, "<u2").reshape(len(wanted), height, width).astype(np.float32) * 0.25
+        return DecodeResult(frames[-1], errors, res.returncode), {i: got[k] for k, i in enumerate(wanted)}
+
     def blackdetect_decode(self, path: str | Path, *, cancel=None,
                            vf: str = "blackdetect=d=0:pix_th=0.10:pic_th=0.98", progress=None) -> BlackScan:
         """One full sequential decode of v:0 with blackdetect (v38 ``scan_padfixed_black``).

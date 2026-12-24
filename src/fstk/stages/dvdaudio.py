@@ -195,7 +195,7 @@ class DvdLdAudio(Stage):
               "audio.wav0_master_frame", "audio.dvd_clock", "audio.corrected_duration_s",
               "deliverable.ld_audio_source")
     writes_artifacts = ("ld_corrected", "ld_synced", "audio_timing_report")
-    resource = "compute"
+    resource = "side"
     review = "ld-clock"
     def reads_artifacts(self, manifest):
         return ("ld_native",)

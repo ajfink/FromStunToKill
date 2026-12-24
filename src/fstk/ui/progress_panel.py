@@ -48,7 +48,7 @@ from fstk.workflow.progress import (
 STATUS_TEXT = STATUS_WORDS                       # kept for older imports
 SCALE = 1000
 #: rows kept under a download step, one per file downloading at once (shown only while a file is)
-FILE_ROWS = 3
+FILE_ROWS = 5
 FILE_STAGES = frozenset({"archive-download"})
 DONE_MARK = "✓ "
 
@@ -497,17 +497,18 @@ class ProgressPanel(QWidget):
         self._file_stage[step_id] = stage_row
 
     def _fill_file_rows(self, step: StepProgress, running: bool) -> int:
-        """Fill the step's file rows from the tracker; returns how many files are shown."""
+        """Fill the step's file rows from the tracker; returns how many of them are files on their way here."""
         rows = self._file_rows.get(step.id)
         if not rows:
             return 0
         files = self.tracker.file_transfers(step.id) if self.tracker is not None and running else []
         folded = self._file_stage.get(step.id) in self._folded
+        last = bool(self.tracker is not None and self.tracker.finishing(step.id))
         for i, (row, bar) in enumerate(rows):
             if i >= len(files):
                 self.table.setRowHidden(row, True)
                 continue
-            fr = file_row(files[i])
+            fr = file_row(files[i], last=last)
             texts = {0: f"    ↳ {fr.label}", 1: fr.status,
                      3: "" if fr.left_s is None else f"≈{format_duration(fr.left_s)} left",
                      5: f"{files[i].name} — {fr.detail}"}
@@ -518,7 +519,7 @@ class ProgressPanel(QWidget):
             bar.setValue(round(fr.fraction * SCALE))
             bar.setFormat(percent(fr.fraction))
             self.table.setRowHidden(row, folded)
-        return min(len(files), len(rows))
+        return sum(f.state != "preparing" for f in files[:len(rows)])
 
     def _add_stage_row(self, row: int, name: str, step_ids: list[str], earlier: list[dict] | None = None) -> None:
         item = QTableWidgetItem(name)
@@ -780,9 +781,14 @@ class ProgressPanel(QWidget):
             text = "paused"
         if shown == "passed":
             text = DONE_MARK + text
+        to_look = shown == "passed" and step.review_open is not None
+        if to_look:
+            text += ", review open"
         status = QTableWidgetItem(text)
         status.setToolTip("Paused: the tools are frozen and resume exactly where they stopped."
-                          if text == "paused" else STATUS_HELP.get(shown, STATUS_HELP.get(step.status, "")))
+                          if text == "paused" else
+                          "Done, and the run works on with its result. Look at it on the Reviews tab when you can: "
+                          "if you reject it, it is done again with everything made from it." if to_look else STATUS_HELP.get(shown, STATUS_HELP.get(step.status, "")))
         if shown != "pending":
             status.setForeground(status_colour(shown))
         self.table.setItem(row, 1, status)
@@ -803,7 +809,7 @@ class ProgressPanel(QWidget):
         eta = self.tracker.step_eta(step.id) if self.tracker else None
         if running and eta is not None and not snap.paused:
             label += f"  (≈{format_duration(eta)} left)"
-        elif running and not snap.paused and step.rate is not None and step.rate.stalled_for() is not None:
+        elif running and not snap.paused and not self.tracker.finishing(step.id) and step.rate is not None and step.rate.stalled_for() is not None:
             label += "  (stalled)"
         when = QTableWidgetItem(label)
         when.setToolTip(("Time taken so far" if running else "How long it took")
@@ -818,7 +824,9 @@ class ProgressPanel(QWidget):
                                                   and self.pack_target is not None)
         msg = self.message_of(step)
         moving = self.tracker.transfer_line(step.id) if self.tracker and running else ""
-        if moving:                                          # bytes and speed first, then the file (owner 2026-12-14)
+        if moving and self.tracker.finishing(step.id):      # every file is here: that says it all
+            msg = moving
+        elif moving:                                        # bytes and speed first, then the file (owner 2026-12-14)
             msg = f"{moving} — {msg}" if msg else moving
         shown_files = self._fill_file_rows(step, running)
         if shown_files:             # the files have rows of their own below: this row is the summary

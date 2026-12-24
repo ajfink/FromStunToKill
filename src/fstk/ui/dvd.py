@@ -167,6 +167,7 @@ class DvdDialog(QDialog):
         from fstk.ui.tips import apply_common
 
         apply_common(self)
+        self.services.start_due_dvd_copy(self.episode, actor=self.actor)
         self._show_state()
         self._update_remember()
         recorded = self.services.dvd_status(self.episode)
@@ -212,16 +213,22 @@ class DvdDialog(QDialog):
         return reach + (f" · {pack}" if pack else "") + self._copy_words()
 
     def _copy_words(self) -> str:
-        """Where the copy in the working folder stands (Settings › Folders)."""
+        """Where the local copy stands and where it is (Settings › Folders; the place: owner 2026-12-24)."""
         from html import escape
 
-        job = self.services.dvd_copies.get(self.episode)
-        if job is not None and job.active:
-            return f"<br>{escape(job.line()[:1].upper() + job.line()[1:])}"
-        if job is not None and job.state == "failed":
-            return f"<br>Not copied into the working folder: {escape(job.error)}. The run reads it where it is."
-        original = self.services.dvd_original(self.episode)
-        return f"<br>Copied into the working folder from {escape(original)}" if original else ""
+        copy = self.services.dvd_local_copy(self.episode)
+        where = escape(copy["path"])
+        words = {
+            "": "",
+            "here": f"<b>Local copy:</b> {where}<br>Copied from {escape(copy['original'])} and checked. Every step reads "
+                    "the copy.",
+            "copying": f"<b>Local copy:</b> {escape(copy['line'])}, to {where}",
+            "due": f"<b>Local copy:</b> not made yet. It goes to {where} before the finished-file run starts.",
+            "failed": f"<b>Local copy:</b> none. {escape(copy['line'])}. The run reads the DVD where it is.",
+            "own": "<b>Local copy:</b> not needed, the file is in this episode's own folder.",
+            "late": "<b>Local copy:</b> none. A run of this episode has already read the DVD where it is, and keeps to it.",
+        }[copy["state"]]
+        return f"<br>{words}" if words else ""
 
     def _refresh_copy(self) -> None:
         job = self.services.dvd_copies.get(self.episode)

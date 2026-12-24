@@ -109,7 +109,8 @@ class QueuePanel(QWidget):
 
         lay = QVBoxLayout(self)
         # how the queue relates to the Run button (UI plan #22)
-        self.explain = QLabel("Episodes run one heavy step at a time, in this order; downloads run beside them. "
+        self.explain = QLabel("Episodes run one heavy step at a time, in this order. Downloads and preparing "
+                              "new captures run beside them. "
                               "<i>Download and prepare</i> or <i>Make the finished file</i> puts the selected "
                               "episode in the queue and starts it; <i>Add to queue</i> lines up one or more episodes "
                               "behind the others.")
@@ -118,8 +119,9 @@ class QueuePanel(QWidget):
         lay.addWidget(self.explain)
         bar = QHBoxLayout()
         self.start_button = QPushButton("Start queue")
-        self.start_button.setToolTip("Run the queued items in order. One heavy job (stack, decode, encode) runs at a "
-                                     "time; the next episode can download meanwhile.")
+        self.start_button.setToolTip("Run the queued items in order. One heavy job (combining, picture, encode) runs at "
+                                     "a time; the next episode can download, and its captures be lined up and their "
+                                     "sound decoded, meanwhile.")
         self.start_button.clicked.connect(self.toggle_running)
         bar.addWidget(self.start_button)
         self.add_button = QToolButton()
@@ -137,7 +139,8 @@ class QueuePanel(QWidget):
                  self._retry),
                 ("stop", "Stop item", "Stop this running item (it can be retried later)", self._stop_item),
                 ("anyway", "Start anyway", "A restart into a newer version is waiting: start this item now (or let it "
-                 "carry on past its current step). The restart then waits until this item has finished.",
+                 "carry on past its current step). The restart then waits until this item has finished.\n\nOr another "
+                 "episode is downloading: download this one beside it.",
                  self._start_anyway),
                 ("remove", "Remove", "Take the item out of the queue (its work so far is kept)", self._remove),
                 ("clear", "Clear finished", "Remove the items that are done", self._clear)):
@@ -391,8 +394,9 @@ class QueuePanel(QWidget):
         self.buttons["down"].setEnabled(it is not None)
         self.buttons["retry"].setEnabled(st is not None and st not in (QUEUED, RUNNING, "held"))
         self.buttons["stop"].setEnabled(st == RUNNING)
-        self.buttons["anyway"].setVisible(bool(self.runner.hold_new))
-        self.buttons["anyway"].setEnabled(it is not None and bool(self.runner.restart_hold(it)))
+        waits = [i for i in self.store.items if self.runner.download_wait(i)]
+        self.buttons["anyway"].setVisible(bool(self.runner.hold_new) or bool(waits))
+        self.buttons["anyway"].setEnabled(it is not None and (it in waits or bool(self.runner.restart_hold(it))))
         self.buttons["remove"].setEnabled(st is not None and st != RUNNING)
         self.buttons["clear"].setEnabled(any(i.status == DONE for i in self.store.items))
 
@@ -456,6 +460,9 @@ class QueuePanel(QWidget):
         it = self._selected()
         if it and self.runner.restart_hold(it):
             self.runner.start_despite_restart(it.id)
+            self.refresh()
+        elif it and self.runner.download_wait(it):
+            self.runner.start_beside(it.id)
             self.refresh()
 
     def _stop_item(self) -> None:

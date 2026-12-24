@@ -53,6 +53,7 @@ def run(env, job, vs):
                   tool_overrides={"vapoursynth": vs, "ffmpeg": FakeFF(), "ffprobe": FakeFF()}).run()
 
 
+@pytest.mark.usefixtures("reviews_wait")
 def test_cadence_outside_the_v38_ranges_waits_for_review(env, monkeypatch):
     from fstk.stages import cadence
 
@@ -174,6 +175,7 @@ class FakeFF:
         return out
 
 
+@pytest.mark.usefixtures("reviews_wait")
 def test_held_cadence_shows_pictures_of_the_flagged_places(env, monkeypatch):
     import numpy as np
     from PIL import Image

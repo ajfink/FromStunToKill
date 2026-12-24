@@ -253,12 +253,20 @@ class EncodeFinal(Stage):
         if d.get("convert_470m"):
             expected["colour"] = convert470m.TAGS[0]
 
+        sampled: dict = {}
+
         def check_stream():
             ctx.report(0.9, "verifying encoded stream (full decode)")
             info_out = ff.probe(tmp)
             stream = info_out.only("video")
-            decode = ff.null_decode(tmp, progress=LineProgress(ctx.report, total_frames=d["frames"], base=0.9,
-                                                               span=0.09, label="verifying"))
+            # the frames ``encode_fidelity`` compares are taken from this same decode
+            wanted = [i for r in fid.sample_frames(int(d["frames"])) for i in r]
+            decode, luma = ff.null_decode_with_luma(
+                tmp, wanted, int(stream.raw["width"]), int(stream.raw["height"]), tmp.with_name(tmp.name + ".luma"),
+                cancel=ctx.cancel, progress=LineProgress(ctx.report, total_frames=d["frames"], base=0.9, span=0.09,
+                                                         label="verifying"))
+            ctx.check_cancel()
+            sampled["luma"] = luma
             # a second, independent count without a second decode (it took 14-15 minutes): the container's packets,
             # one per picture in this output; any other number is settled by decoding as before
             try:
@@ -289,7 +297,7 @@ class EncodeFinal(Stage):
         if not issues:
             ctx.report(0.99, "comparing sampled frames of the encode with its source")
             fidelity = encode_fidelity(vs, ff, Path(d["script"]), tmp, int(d["frames"]), cancel=ctx.cancel,
-                                       convert_470m=bool(d.get("convert_470m")))
+                                       convert_470m=bool(d.get("convert_470m")), encoded_y=sampled.get("luma"))
             issues += fidelity.issues
             if fidelity.not_run:
                 notes.append(f"encode check not run: {fidelity.not_run}. The stream itself was verified above "
@@ -391,9 +399,10 @@ def _read_converted_luma(vs, script: Path, runs, *, cancel=None) -> dict:
 
 
 def encode_fidelity(vs, ff, script: Path, encoded: Path, frames: int, *, cancel=None,
-                    convert_470m: bool = False) -> fid.Fidelity:
+                    convert_470m: bool = False, encoded_y: dict | None = None) -> fid.Fidelity:
     """Sampled luma PSNR/SSIM of the encode against the chain it was fed (``media.fidelity``). The source frames
-    come from the chain itself (one short vspipe read per place); the encode's from one decode per 32 frames.
+    come from the chain itself (one short vspipe read per place); the encode's from the decode that verified the
+    stream (``encoded_y``) or, without it, one decode per 32 frames.
     When the chain's frames cannot be read at all the check is reported as not run (``not_run``) rather than as a
     failed encode: the stream was already verified, and a check that could not look says nothing about it."""
     runs = fid.sample_frames(frames)
@@ -408,7 +417,8 @@ def encode_fidelity(vs, ff, script: Path, encoded: Path, frames: int, *, cancel=
         return fid.compare({}, {})
     h, w = next(iter(source.values())).shape
     try:
-        encoded_y = ff.luma_frames(encoded, [i for r in runs for i in r], w, h, cancel=cancel)
+        if encoded_y is None or any(a.shape != (h, w) for a in encoded_y.values()):
+            encoded_y = ff.luma_frames(encoded, [i for r in runs for i in r], w, h, cancel=cancel)
     except FstkError as exc:
         out = fid.Fidelity()
         out.issues.append(f"encode check: could not read the encode's frames ({exc})")

@@ -61,7 +61,7 @@ STEP_HELP: dict[str, tuple[str, str, str]] = {
         "Every capture's small sidecar (JSON) comes first; the captures are ranked from it and only the best are "
         "downloaded (the episode's captures number, from Settings › General). An interrupted download resumes where it "
         "stopped. As soon as one capture is here, its sound is decoded and it is prepared for lining up while the "
-        "others still download, whenever no other episode is doing heavy work.",
+        "others still download.",
         "The capture files in your downloads folder, and the ranking of the captures (reports/copy-ranking.json).",
         ""),
     "capture-inventory": (

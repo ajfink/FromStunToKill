@@ -57,6 +57,36 @@ def test_null_decode_reports_corruption(ff, clip, tmp_path):
 
 
 @needs_ffmpeg
+def test_one_decode_gives_the_count_and_the_sampled_luma(ff, clip, tmp_path):
+    """Owner 2026-12-24: the encode's two checks read it once. Same answers as the two decodes."""
+    import numpy as np
+
+    v, want = ff.probe(clip).only("video"), [3, 4, 5, 20, 21, 47]
+    w, h, scratch = v.raw["width"], v.raw["height"], tmp_path / "x.luma"
+    said = []
+    res, luma = ff.null_decode_with_luma(clip, want, w, h, scratch, progress=lambda s, line: said.append(line))
+    assert res == ff.null_decode(clip) and sorted(luma) == want and not scratch.exists()
+    apart = ff.luma_frames(clip, want, w, h)
+    assert all(np.array_equal(luma[i], apart[i]) for i in want)
+    assert any(x.startswith("frame=") for x in said)
+
+
+@needs_ffmpeg
+def test_one_decode_leaves_the_verdict_on_a_damaged_file_to_the_plain_one(ff, clip, tmp_path):
+    bad = tmp_path / "bad.mkv"
+    data = bytearray(clip.read_bytes())
+    for off in range(len(data) // 3, len(data) // 3 + 4000, 7):
+        data[off] ^= 0x5A
+    bad.write_bytes(bytes(data))
+    v = ff.probe(clip).only("video")
+    res, luma = ff.null_decode_with_luma(bad, [1, 2], v.raw["width"], v.raw["height"], tmp_path / "x.luma")
+    assert luma is None and not res.clean and res.frames == ff.null_decode(bad).frames
+    # past the end: the sample is short, so it is not used; the count still is
+    res, luma = ff.null_decode_with_luma(clip, [1, 4000], v.raw["width"], v.raw["height"], tmp_path / "x.luma")
+    assert luma is None and res.clean and res.frames == 48
+
+
+@needs_ffmpeg
 def test_seek_requires_monotonic_scan(ff, clip):
     with pytest.raises(ToolError, match="before scan_packets"):
         ff.input_args(clip, start_s=1.0)

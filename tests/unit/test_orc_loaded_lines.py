@@ -32,14 +32,14 @@ def test_a_capture_whose_label_starts_another_labels_is_counted_once():
 def test_the_s03e02_render_log_passes_the_loaded_line_check():
     result = validate_render_evidence(_render_log(LABELS), LABELS, 82952, 82952, [])
     assert result["loaded_per_capture"] == dict.fromkeys(LABELS, 1)
-    assert not any("Loaded line" in issue for issue in result["issues"]), result["issues"]
+    assert not any("every capture was read" in issue for issue in result["issues"]), result["issues"]
     assert result["ok"], result["issues"]
 
 
 def test_a_missing_capture_is_still_caught_when_a_longer_label_names_it():
     result = validate_render_evidence(_render_log([x for x in LABELS if x != "P1"]), LABELS, 82952, 82952, [])
     assert result["loaded_per_capture"]["P1"] == 0
-    assert any("Loaded line" in issue for issue in result["issues"])
+    assert any("every capture was read" in issue for issue in result["issues"])
 
 
 def test_older_orc_lines_without_a_path_count_whole_words_only():

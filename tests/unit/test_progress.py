@@ -178,7 +178,8 @@ def test_steps_left_interrupted_by_a_restart_read_pending_once_the_run_is_going(
     left-over "interrupted" steps to pending: they showed "interrupted" and the banner said "Video trim was
     interrupted" while the run was going. They are pending (not reached yet), and not a problem."""
     t = ProgressTracker(plan(), clock=Clock())
-    t.load_state({"steps": {"a": {"status": "passed"}, "b": {"status": "interrupted"},
+    t.load_state({"steps": {"a": {"status": "passed"},
+                            "b": {"status": "interrupted", "started_utc": "2026-12-02T10:00:00+00:00"},
                             "c": {"status": "interrupted"}, "d": {"status": "interrupted"}}})
     assert t.snapshot().failed                                  # a stopped run: interrupted is worth a look
     t.on_event({"kind": "verified", "step": ""})               # the first word from the run going now

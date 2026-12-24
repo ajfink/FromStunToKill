@@ -55,6 +55,7 @@ class MachineStatus:
     rates: dict[str, float] = field(default_factory=dict)     # route → usual bytes/s there (fstk.core.rate.ROUTES)
     space: list[dict] = field(default_factory=list)           # its drives: see ``publish``
     auto_share: bool = False                                  # sends and takes episodes by itself (ADR 0036)
+    auto_share_captures: bool = False                         # … also ones not combined yet, with their captures
 
     @property
     def work_space(self) -> dict:
@@ -86,7 +87,7 @@ class MachineStatus:
         etas = [_parse(j.eta_utc) for j in self.running]
         return None if any(e is None for e in etas) else max(etas)   # type: ignore[type-var]
 
-    def describe(self, *, now: datetime | None = None) -> str:
+    def describe(self, *, now: datetime | None = None, step_text=str) -> str:
         """One line: "Flex — running DS9:S02E05 delivery (video-quality) until about 14:30; 2 waiting"."""
         now = now or datetime.now(UTC)
         name = short_name(self.machine)
@@ -100,7 +101,7 @@ class MachineStatus:
             for j in self.running:
                 eta = _parse(j.eta_utc)
                 until = f" until about {local_time(eta, now)}" if eta else ""
-                parts.append(f"{j.episode} {j.kind}" + (f" ({j.step})" if j.step else "") + until)
+                parts.append(f"{j.episode} {j.kind}" + (f" ({step_text(j.step)})" if j.step else "") + until)
             text = f"{name} — {self.state} " + "; ".join(parts)
         if self.queued:
             text += f"; {len(self.queued)} waiting in its queue"
@@ -148,7 +149,8 @@ def status_path(devices_dir: Path, device: str) -> Path:
 def publish(devices_dir: Path, *, device: str, machine: str, os_name: str, running: list[Job], queued: list[Job],
             medians: dict[str, float], awaiting: list[dict] | None = None,
             volumes: list[str] | None = None, rates: dict[str, float] | None = None,
-            space: list[dict] | None = None, auto_share: bool = False) -> dict[str, Any]:
+            space: list[dict] | None = None, auto_share: bool = False,
+            auto_share_captures: bool = False) -> dict[str, Any]:
     """Write this machine's status into its own device folder (never a peer's). ``awaiting``: reviews on this machine
     that wait for a person (shown on the other machines, so a review waiting here is seen from there). ``space``: one
     entry per drive the working and the capture folder are on: ``holds`` ("work", "captures"), ``free_gib``,
@@ -163,7 +165,8 @@ def publish(devices_dir: Path, *, device: str, machine: str, os_name: str, runni
            "awaiting": [{k: str(a.get(k) or "") for k in ("episode", "review", "title")} for a in awaiting or []],
            "medians": {k: round(float(v), 1) for k, v in sorted(medians.items())},
            "rates": {k: round(float(v), 1) for k, v in sorted((rates or {}).items())},   # route → usual bytes/s
-           "space": list(space or []), "auto_share": bool(auto_share)}
+           "space": list(space or []), "auto_share": bool(auto_share),
+           "auto_share_captures": bool(auto_share and auto_share_captures)}
     atomic_write_json(status_path(devices_dir, device), doc)
     return doc
 
@@ -192,6 +195,7 @@ def read_all(devices_dir: Path, *, me: str, now: datetime | None = None) -> list
                 medians={str(k): float(v) for k, v in (d.get("medians") or {}).items()},
                 rates={str(k): float(v) for k, v in (d.get("rates") or {}).items()},
                 space=[_space(s) for s in d.get("space") or []], auto_share=d.get("auto_share") is True,
+                auto_share_captures=d.get("auto_share_captures") is True,
                 mine=folder.name == me,
                 build=dict(d.get("build") or {}) if isinstance(d.get("build"), dict) else {},
                 awaiting=[{k: str(a.get(k) or "") for k in ("episode", "review", "title")}

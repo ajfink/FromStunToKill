@@ -3,12 +3,13 @@
 The decisions are ``workspace.auto_share``'s; the hand-off, the copying, the checks, the receipt and the removal of the
 sender's copy are the ordinary hand-off's. This is only what a person would do by hand:
 
-* sending: at the moment a run has combined the captures, or for an episode that waits here already combined, ask where
-  it should go; let the run end there; hand it over;
+* sending: at the moment a run has combined the captures, or for an episode that waits here (with the second setting also
+  one not combined yet, asked just before its run would start), ask where it should go; let the run end there; hand it
+  over;
 * taking: answer such a hand-off at once, yes or no, from what is true here now;
 * nobody took it, or it was refused: take it back and carry on here.
 
-``decide`` runs in the run's own thread; everything else on the window's thread, reading the shared folder in the
+``decide`` runs in the run's own thread and ``gate`` in the queue's; everything else on the window's thread, reading the shared folder in the
 background.
 """
 from __future__ import annotations
@@ -18,6 +19,8 @@ import logging
 import threading
 import time
 
+from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
+
 from fstk.core.errors import FstkError
 from fstk.ui.machines_view import load_async
 from fstk.workspace.auto_share import AGAIN_S, TAKE_WITHIN_S, WITHDRAW_AFTER_S, Offer
@@ -26,13 +29,34 @@ from fstk.workspace.machines import short_name
 LOG = logging.getLogger("fstk.ui")
 
 
+LOOKING = "looking whether a faster computer finishes it sooner"
+LOOK_AGAIN_S = 10 * 60            # a run about to start is held for one look, not for one every time it is asked about
+
+
+class _Bell(QObject):
+    """A look made in another thread has found a computer: the window's thread hands the episode over."""
+    rang = Signal()
+
+    def __init__(self, answer):
+        super().__init__()
+        self._answer = answer
+        self.rang.connect(self._ring, Qt.ConnectionType.QueuedConnection)
+
+    @Slot()
+    def _ring(self) -> None:
+        self._answer()
+
+
 class AutoShare:
     def __init__(self, window):
         self.w = window
+        self._bell = _Bell(self.tick)
+        self._looked: dict[str, float] = {}          # episode → when it was last asked about before its run started
+        self._looking: set[str] = set()
         self._lock = threading.Lock()
         self._chosen: dict[str, Offer] = {}          # to be handed over as soon as its run has ended
         self._again_at: dict[str, float] = {}        # episode → not offered again before this
-        self._busy = False                           # one look at a time
+        self._busy = self._once_more = False         # one look at a time
         self._said: dict[str, str] = {}              # episode → why it stays, as last written in the log
 
     @property
@@ -54,11 +78,39 @@ class AutoShare:
             self._chosen[episode] = offer
         return True
 
-    def gate(self, episode: str) -> str:
-        """Why the queue does not start this episode now ("" = it may)."""
+    def gate(self, episode: str, kind: str = "delivery") -> str:
+        """Why the queue does not start this episode now ("" = it may). Asked by the queue twice a second: reading the
+        shared folder is left to a thread."""
         with self._lock:
             offer = self._chosen.get(episode)
-        return f"goes to {short_name(offer.machine)}, which finishes it sooner" if offer else ""
+            if offer is not None:
+                return f"goes to {short_name(offer.machine)}, which finishes it sooner"
+            if kind != "delivery" or episode in self._looking:
+                return LOOKING if episode in self._looking else ""
+            if time.monotonic() - self._looked.get(episode, -1e9) < LOOK_AGAIN_S:
+                return ""
+        if not self.w.profile_has_shared() or not self.services.shares_captures() or not self._may_offer(episode):
+            return ""
+        with self._lock:
+            self._looking.add(episode)
+        threading.Thread(target=self._look_before, args=(episode,), name="auto-share-look", daemon=True).start()
+        return LOOKING
+
+    def _look_before(self, episode: str) -> None:
+        offer = None
+        try:
+            offer = self._look(episode)
+        except Exception:
+            LOG.exception("automatic sending: could not look for %s", episode)
+        finally:
+            with self._lock:
+                if offer is not None and not self._chosen:
+                    self._chosen[episode] = offer
+                self._looked[episode] = time.monotonic()
+                self._looking.discard(episode)
+        if offer is not None:
+            with contextlib.suppress(RuntimeError):          # the window has closed meanwhile
+                self._bell.rang.emit()
 
     def _may_offer(self, episode: str) -> bool:
         with self._lock:
@@ -78,7 +130,10 @@ class AutoShare:
 
     def tick(self) -> None:
         """About once a minute, and when another computer rings."""
-        if not self.w.profile_has_shared() or self._busy:
+        if not self.w.profile_has_shared():
+            return
+        if self._busy:
+            self._once_more = True
             return
         self._busy = True
         load_async(self._work, self._worked, self.w)
@@ -102,20 +157,31 @@ class AutoShare:
                 out.append(("send", episode, offer) if item is not None else ("drop", episode, ""))
             if chosen or not self.on():
                 return out
-            for episode, item in items.items():                 # combined earlier, waiting its turn here
-                if item.status == QUEUED and item.kind == "delivery" and self._may_offer(episode):
-                    offer = self._look(episode)
-                    if offer is not None:
-                        with self._lock:
-                            self._chosen[episode] = offer
-                        out.append(("send", episode, offer))
-                        break
+            for episode, item in items.items():
+                # waiting its turn here: in the queue, or started and behind another episode's heavy step
+                waits = item.status == QUEUED or (item.status == RUNNING and item.waiting_turn)
+                if item.kind != "delivery" or not waits or not self._may_offer(episode):
+                    continue
+                offer = self._look(episode)
+                if offer is None:
+                    continue
+                with self._lock:
+                    self._chosen[episode] = offer
+                if item.status == QUEUED:
+                    out.append(("send", episode, offer))
+                elif not self.w.queue_runner.end_waiting(item.id):       # it got its turn meanwhile: it stays
+                    with self._lock:
+                        self._chosen.pop(episode, None)
+                break
         except Exception:
             LOG.exception("automatic sending: could not look")
         return out
 
     def _worked(self, todo) -> None:
         self._busy = False
+        if self._once_more:                             # rung while it looked
+            self._once_more = False
+            QTimer.singleShot(0, self.tick)
         for what, episode, detail in todo or []:
             if what == "send":
                 self._send(episode, detail)
@@ -128,7 +194,7 @@ class AutoShare:
     def _send(self, episode: str, offer: Offer) -> None:
         try:
             self.services.handoff(episode, to=offer.device, actor=self.w.actor, send_media=True, via="direct",
-                                  note="sent automatically", auto={"need_gib": offer.need_gib})
+                                  note="sent automatically", auto={"need_gib": offer.need_gib, "captures_gib": offer.captures_gib})
         except (FstkError, OSError) as exc:
             LOG.warning("automatic sending of %s: %s", episode, exc)
             self._rest(episode)

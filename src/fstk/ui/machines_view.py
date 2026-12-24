@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from fstk.ui.colours import readable
+from fstk.ui.step_help import step_label
 from fstk.workspace.machines import MachineStatus, local_time, short_name
 
 TONES = {"idle": "#2e7d32", "running": "#1565c0", "receiving": "#00838f", "sending": "#00838f",
@@ -97,7 +98,7 @@ def load_async(loader: Callable[[], list], receiver: Callable[[object], None], p
 
 
 def doing(ms: MachineStatus) -> str:
-    return "; ".join(f"{j.episode} {j.kind}" + (f" ({j.step})" if j.step else "") for j in ms.running)
+    return "; ".join(f"{j.episode} {j.kind}" + (f" ({step_label(j.step) or j.step})" if j.step else "") for j in ms.running)
 
 
 def until(ms: MachineStatus) -> str:
@@ -232,7 +233,7 @@ def summary_line(statuses: list[MachineStatus]) -> str:
         return ""
     parts = []
     for ms in statuses:
-        text = ms.describe()
+        text = ms.describe(step_text=lambda step: step_label(step) or step)
         if ms.awaiting and not ms.stale:
             text += f"; waiting for a person: {awaiting_text(ms)}"
         parts.append(text)

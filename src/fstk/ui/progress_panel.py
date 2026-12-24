@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 
 from fstk.ui.colours import quiet_css, status_colour
 from fstk.ui.guide import STAGE_LINES
-from fstk.ui.step_help import STAGE_OF_GROUP, STATUS_HELP, step_name, step_tooltip
+from fstk.ui.step_help import STAGE_OF_GROUP, STATUS_HELP, plain, step_name, step_tooltip
 from fstk.workflow.progress import (
     STATUS_WORDS,
     ProgressTracker,
@@ -594,7 +594,7 @@ class ProgressPanel(QWidget):
             self._stage_row_text(row)
 
     def message_of(self, step: StepProgress) -> str:
-        return step.message if step.status == "running" else step.detail
+        return plain(step.message if step.status == "running" else step.detail)
 
     def show_message(self, row: int) -> None:
         """Double-click: everything the step reported (the table shows only the start of a long message)."""

@@ -510,7 +510,7 @@ class QueueRunner:
         #: (episode, stage) → stop this run here, asked in the run's own thread as a step passes: another computer takes
         #: the rest (ADR 0036). ``share_gate`` then keeps the item from starting again meanwhile ('' = it may start)
         self.leave_after: Callable[[str, str], bool] | None = None
-        self.share_gate: Callable[[str], str] | None = None
+        self.share_gate: Callable[[str, str], str] | None = None        # (episode, kind)
         #: episode → does it still have something to download, and may only one episode download at a time (ADR 0035)
         self.download_queues: Callable[[str], bool] | None = None
         self._download_seen: dict[str, tuple[float, bool]] = {}
@@ -545,8 +545,18 @@ class QueueRunner:
         self._gate_seen[episode] = (now, why)
         return why
 
-    def _share_wait(self, episode: str) -> str:
-        return (self.share_gate(episode) or "") if self.share_gate is not None else ""
+    def _share_wait(self, item: Item) -> str:
+        return (self.share_gate(item.episode, item.kind) or "") if self.share_gate is not None else ""
+
+    def end_waiting(self, item_id: str) -> bool:
+        """End a run that has started but only waits its turn for the heavy slot: another computer takes it. It waits
+        in the queue again until ``share_gate`` lets it go on. False when it is working."""
+        with self._lock:
+            entry = self.active.get(item_id)
+        if entry is None or entry[1] is None or not self.store.get(item_id).waiting_turn:
+            return False
+        entry[1].wind_down.set()
+        return True
 
     def _leaves(self, it: Item, tracker: Any, ev: dict) -> bool:
         step = tracker.steps.get(ev.get("step"))
@@ -862,7 +872,7 @@ class QueueRunner:
                         continue
                     if it.episode in active_eps or (paired(it) and it.group in active_eps):
                         continue
-                    why = (self._share_wait(it.episode) or self.gate(it.episode) or (self._dvd_wait(it.episode) if it.kind == "delivery" else "")
+                    why = (self._share_wait(it) or self.gate(it.episode) or (self._dvd_wait(it.episode) if it.kind == "delivery" else "")
                            or self.download_wait(it))
                     if why:                          # its media are on their way here: it starts once they are
                         if it.detail != why:

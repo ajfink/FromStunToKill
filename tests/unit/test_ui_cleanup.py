@@ -607,7 +607,7 @@ def test_the_stage_strip_places_the_episode_in_the_whole_job(qtbot):
 
 
 @pytest.mark.gui
-def test_queue_download_start_refreshes_the_selected_episode_stage_strip(services, qtbot):  # noqa: F811
+def test_queue_download_start_refreshes_the_selected_episode_stage_strip(services, qtbot, monkeypatch):  # noqa: F811
     """A queue's live Progress panel and the selected episode's top stage strip must agree."""
     from fstk.ui.app import MainWindow
     from fstk.workflow.engine import PLAN_SCHEMA
@@ -630,6 +630,7 @@ def test_queue_download_start_refreshes_the_selected_episode_stage_strip(service
     assert w.stage_strip.state_of("Download") == ""
 
     state_path.write_text(json.dumps({"job": job, "steps": {"download": {"status": "running"}}}))
+    monkeypatch.setattr(services, "job_runner", lambda ep, j: 1)      # the queue's run holds the job's lock
     item = Item(id="queue-download", episode=str(EP), job=job, kind="intake", status=RUNNING,
                 plan=str(job_dir / "plan.json"), added_utc="2026-12-17T00:00:00+00:00",
                 step="download", progress=0.44, waiting_turn=False)

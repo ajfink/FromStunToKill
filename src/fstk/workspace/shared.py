@@ -36,6 +36,7 @@ from fstk.core.identity import EpisodeId
 from fstk.core.timeutil import utc_now_iso, utc_stamp
 from fstk.manifest.model import Manifest
 from fstk.manifest.store import MANIFEST_NAME, ManifestStore
+from fstk.workflow.stepstate import job_alive, seen_steps
 
 from . import portable
 from .device import DeviceIdentity, claim_folder, load_or_create
@@ -589,7 +590,7 @@ class SharedTree:
                     doc = read_json(st)
                 except FstkError:
                     continue
-                steps = {sid: s.get("status") for sid, s in (doc.get("steps") or {}).items()}
+                steps = seen_steps(doc, live=job_alive(st.parent))
                 jobs.append({"job": st.parent.name, "steps": steps})
                 awaiting += [f"{st.parent.name}/{sid}" for sid, s in steps.items() if s == "awaiting-review"]
         return jobs, awaiting

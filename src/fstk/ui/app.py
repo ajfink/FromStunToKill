@@ -62,7 +62,7 @@ from fstk.ui.colours import quiet_css, tone
 from fstk.ui.details import DetailsPanel
 from fstk.ui.progress_panel import ProgressPanel
 from fstk.ui.services import Services
-from fstk.ui.step_help import step_name
+from fstk.ui.step_help import plain, step_name
 from fstk.workflow.progress import STATUS_WORDS, ProgressTracker, worst_first
 
 LOG = logging.getLogger("fstk.ui")
@@ -126,6 +126,10 @@ def launch_new_copy() -> int:
         child = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=fh,
                                  stderr=subprocess.STDOUT, start_new_session=True, close_fds=True, **hidden())
     return child.pid
+
+
+#: the Reviews tab is about the episode on screen; others are named above this
+NOTHING_HERE = "Nothing in this episode is waiting for you."
 
 
 def transfer_route(how: str, result: dict) -> str:
@@ -441,7 +445,7 @@ class MainWindow(QMainWindow):
         self.approve.setStyleSheet("font-weight: 600;")
         self.approve.clicked.connect(lambda: self.decide("APPROVED"))
         self.reject.clicked.connect(lambda: self.decide("REJECTED"))
-        self.review_empty = QLabel("Nothing is waiting for you.")
+        self.review_empty = QLabel(NOTHING_HERE)
         self.review_empty.setStyleSheet("font-size: 14px;")
         self.review_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         # what was decided before, by whom and why (UI plan #16; replaces the "Also: …" links, which looked like
@@ -489,6 +493,17 @@ class MainWindow(QMainWindow):
         rc.addLayout(review_buttons)
         review_page = QWidget()
         rl = QVBoxLayout(review_page)
+        # the page shows one episode; what waits in the others is named above it (deep analysis 3, U3)
+        self.review_elsewhere = QLabel("")
+        self.review_elsewhere.setObjectName("review_elsewhere")
+        self.review_elsewhere.setWordWrap(True)
+        self.review_elsewhere.setTextFormat(Qt.TextFormat.RichText)
+        self.review_elsewhere.setToolTip("Reviews of the other episodes on this computer. Click one to go to it.")
+        self.review_elsewhere.linkActivated.connect(self._open_review_elsewhere)
+        self.review_elsewhere.setVisible(False)
+        self._elsewhere: list[dict] = []
+        self._elsewhere_busy = False
+        rl.addWidget(self.review_elsewhere)
         rl.addWidget(self.review_empty, 1)
         rl.addWidget(self.review_controls, 1)            # the review takes every pixel the folded history leaves
         rl.addWidget(self.review_other, 0)
@@ -1125,7 +1140,7 @@ class MainWindow(QMainWindow):
                             "decide.", "warn", [("Review now", self.open_first_review)], kind="needs")
             self.tabs.setCurrentWidget(self.review_page)
         elif failed:
-            issue = "; ".join(steps[failed[0]].get("issues") or []).split("; see ")[0][:160]
+            issue = plain("; ".join(steps[failed[0]].get("issues") or [])).split("; see ")[0][:160]
             self.set_banner(f"Stopped: {self._name_of(failed[0])} {STATUS_WORDS[steps[failed[0]]['status']]}"
                             + (f": {issue}" if issue else "."), "bad", kind="needs")
         elif steps and all(st.get("status") == "passed" for st in steps.values()):
@@ -1368,6 +1383,36 @@ class MainWindow(QMainWindow):
         self.tabs.setTabText(idx, f"Reviews ({n})" if n else "Reviews")
         self.tabs.tabBar().setTabTextColor(idx, tone("warn") if n else self.palette().color(self.foregroundRole()))
         self.show_review(self.reviews.currentRow())
+        self._look_elsewhere()
+
+    def _look_elsewhere(self) -> None:
+        """What waits for a person in the other episodes here: every episode's runs are read, so in the background."""
+        from fstk.ui.machines_view import load_async
+
+        self._show_elsewhere()                       # at once with what is known: another episode may be on screen now
+        if self._elsewhere_busy:
+            return
+        self._elsewhere_busy = True
+        load_async(self.services.awaiting_here, self._elsewhere_loaded, self)
+
+    @Slot(object)
+    def _elsewhere_loaded(self, rows) -> None:
+        self._elsewhere_busy = False
+        self._elsewhere = list(rows or [])
+        self._show_elsewhere()
+
+    def _show_elsewhere(self) -> None:
+        rows = [r for r in self._elsewhere if r["episode"] != self.episode]
+        links = [f"<a href='{r['episode']}'>{r['episode'].split(':')[-1]} — "
+                 f"{self.REVIEW_NAMES.get(r['review'], r['title'])}</a>" for r in rows[:8]]
+        more = f" and {len(rows) - 8} more" if len(rows) > 8 else ""
+        self.review_elsewhere.setText(f"Also waiting for you: {' · '.join(links)}{more}")
+        self.review_elsewhere.setVisible(bool(rows))
+
+    def _open_review_elsewhere(self, episode: str) -> None:
+        self.select_episode(episode)
+        if self.episode == episode:
+            self.tabs.setCurrentWidget(self.review_page)
 
     from fstk.ui.step_help import REVIEW_NAMES as _REVIEW_NAMES
 
@@ -1395,7 +1440,7 @@ class MainWindow(QMainWindow):
         self.review_controls.setVisible(anything)       # nothing waiting: one sentence, not empty controls
         self.review_empty.setVisible(not anything)
         if not has:
-            self.review_headline.setText(headline_html("", "Nothing is waiting for you.", "neutral"))
+            self.review_headline.setText(headline_html("", NOTHING_HERE, "neutral"))
             self.review_detail.setPlainText("No step is waiting for review.")
             self.review_how.setText("")
             self.review_timeline.setVisible(False)
@@ -2075,7 +2120,7 @@ class MainWindow(QMainWindow):
         elif snap is not None and (problems := self._banner_problems(snap, episode)) and self.thread is None:
             worst = problems[0]
             label = self.progress_panel.step_label(worst)
-            issue = (worst.detail or "").splitlines()[0].split("; see ")[0][:160] if worst.detail else ""
+            issue = plain((worst.detail or "").splitlines()[0]).split("; see ")[0][:160] if worst.detail else ""
             word = {"failed": "failed", "blocked": "is blocked", "interrupted": "was interrupted",
                     "stale": "is out of date"}[worst.status]
             msg = f"{label} {word}" + (f": {issue}" if issue else ".")
@@ -4930,7 +4975,7 @@ class MainWindow(QMainWindow):
                         + ("; the run works on meanwhile" if kind == "step-review-open" else ""))
         elif kind in ("step-failed", "step-blocked"):
             self.notify(f"{name} {STATUS_WORDS[kind.removeprefix('step-')]}",
-                        f"{short}: {'; '.join(event.get('issues') or [])}"[:200])
+                        f"{short}: {plain('; '.join(event.get('issues') or []))}"[:200])
         extra = event.get("issues") or event.get("detail") or ""
         level = "error" if kind == "step-failed" else "warn" if kind in ("step-blocked", "step-stale") else "info"
         self.append_log(f"{short} {kind} {event.get('step', '')} {extra}".strip(), level)
@@ -4970,7 +5015,7 @@ class MainWindow(QMainWindow):
                         + ("; the run works on meanwhile" if kind == "step-review-open" else ""))
         elif kind in ("step-failed", "step-blocked"):
             self.notify(f"{name} {STATUS_WORDS[kind.removeprefix('step-')]}",
-                        f"{ep}: {'; '.join(event.get('issues') or [])}"[:200])
+                        f"{ep}: {plain('; '.join(event.get('issues') or []))}"[:200])
         if event["kind"] == "progress":
             frac = event.get("fraction")
             self.append_log(f"  [{event['step']}] {'' if frac is None else f'{frac:5.0%} '}{event.get('message', '')}")
@@ -5023,7 +5068,7 @@ class MainWindow(QMainWindow):
             self.tabs.setCurrentWidget(self.review_page)
         elif failed:
             first = self._name_of(failed[0])
-            issue = "; ".join(steps[failed[0]].get("issues") or []).split("; see ")[0][:160]
+            issue = plain("; ".join(steps[failed[0]].get("issues") or [])).split("; see ")[0][:160]
             actions = []
             if here and self.tracker is not None and failed[0] in self.tracker.steps:
                 row = list(self.tracker.steps).index(failed[0])

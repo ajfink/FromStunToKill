@@ -193,7 +193,12 @@ def validate_render_evidence(text: str, labels: list[str], expected_frames: int,
     review_flags = []
     single = len(labels) == 1               # one capture (CP175): rendered without a stacker
     if len(loaded_lines) != len(labels) or any(count != 1 for count in loaded_counts.values()):
-        issues.append(f"expected one Loaded line per capture; got {len(loaded_lines)} lines, labels={loaded_counts}")
+        never = [x for x, k in loaded_counts.items() if k == 0]
+        often = [x for x, k in loaded_counts.items() if k > 1]
+        issues.append("; ".join([f"Orc's log does not show that every capture was read ({len(loaded_lines)} "
+                                 f"Loaded lines for {len(labels)} captures)",
+                                 *([f"not seen: {', '.join(never)}"] if never else []),
+                                 *([f"read more than once: {', '.join(often)}"] if often else [])]))
     if single:
         if stacker_lines:
             issues.append("a single-capture render reported a StackerStage")

@@ -682,8 +682,8 @@ def test_orc_refresh_progress_lines_are_read():
 
 def test_the_reference_bar_follows_orcs_own_progress_through_both_passes(env):
     """Owner 2026-12-01: the Stack reference bar sat at 0% for the whole first refresh (half an hour). It now
-    follows Orc's progress lines: pass 1 fills the first half (a second pass usually confirms Orc's pick), pass 2
-    the rest; never back within a pass; frame numbers in the message."""
+    follows Orc's progress lines. Since 2026-12-24 measuring fills nearly all of it: the second look at the measured
+    captures takes seconds, and the bar jumped from half to done. Never back; frame numbers in the message."""
     prof, _ws, ledger = env
     events = []
     plan = {"schema": PLAN_SCHEMA, "episode": str(EP), "job": "ref-progress", "steps": [REF]}
@@ -691,11 +691,13 @@ def test_the_reference_bar_follows_orcs_own_progress_through_both_passes(env):
                    tool_overrides={"orc": FakeOrc(preferred="P6")}).run()
     assert state["steps"]["ref"]["status"] == "passed"
     seen = [(e["fraction"], e["message"]) for e in events if e.get("kind") == "progress" and e.get("step") == "ref"
-            and "Frame Map" in e.get("message", "")]
-    p1 = [f for f, m in seen if m.startswith("refresh pass 1 of 2")]
-    p2 = [f for f, m in seen if m.startswith("refresh pass 2 of 2")]
-    assert p1 and p2 and p1 == sorted(p1) and p2 == sorted(p2)
-    assert 0 < max(p1) <= 0.5 <= min(p2) < max(p2) <= 1.0
+            and e.get("fraction") is not None]
+    again = next(i for i, (_f, m) in enumerate(seen) if m.startswith("Comparing the captures"))
+    p1 = [f for f, m in seen[:again] if m.startswith("Measuring capture ")]
+    p2 = [f for f, _m in seen[again:]]
+    assert p1 and p2 and [f for f, _m in seen] == sorted(f for f, _m in seen), seen
+    assert 0.5 < max(p1) <= 0.92 <= min(p2) <= max(p2) <= 1.0
+    assert not any("refresh pass" in m for _f, m in seen)
     assert any("frame 48,256 of 83,115" in m for _f, m in seen)
 
 

@@ -851,7 +851,7 @@ def test_a_run_that_goes_to_another_computer_ends_right_after_that_step(env):
         away["on"] = True
         return True
 
-    runner.leave_after, runner.share_gate = leave, lambda ep: "goes to the Mac" if away["on"] else ""
+    runner.leave_after, runner.share_gate = leave, lambda ep, kind: "goes to the Mac" if away["on"] else ""
     it = store.add(EPS[0], "delivery")
     runner.start()
     assert wait_for(lambda: store.get(it.id).detail == "goes to the Mac")

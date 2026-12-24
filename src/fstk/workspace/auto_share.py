@@ -1,7 +1,8 @@
 """Which waiting episode goes to which faster computer by itself (ADR 0036; Settings › Folders, off by default).
 
 An episode is sent after its captures are combined: from there the work reads one file of about 35 GB in place of
-some 400 GB of captures, and it is the longest part on a slow computer. Everything here is a decision from what the
+some 400 GB of captures, and it is the longest part on a slow computer. With a second setting it may also go before that,
+captures and all, when that is sooner still than combining it here and sending it then. Everything here is a decision from what the
 computers report about themselves; the hand-off itself is the ordinary one (ADR 0010, 0014).
 
 Both computers must have the setting on. The receiver must have nothing of its own to compute (nothing running or
@@ -19,6 +20,7 @@ from fstk.workspace.machines import DOWNLOADING, MachineStatus, duration_text, e
 GIB = 1024 ** 3
 #: the steps that decide which computer is faster: both must have measured the ones still to do
 DECIDING = ("video-quality", "encode-final")
+COMBINE = "stack-render"
 WORTH_S = 15 * 60                 # less than this saved: not worth moving
 UNMEASURED_RATE = 60e6            # bytes/s between two computers that have never copied anything (slow on purpose)
 TAKE_WITHIN_S = 4 * 60            # the receiver takes an offer only while it is this fresh …
@@ -36,15 +38,18 @@ class Offer:
     need_gib: float               # what the receiver needs in all: the copied files and what its steps write
     move_s: float
     there_s: float
-    here_s: float
+    here_s: float                 # the best this computer can do: all of it, or combine and send the rest there
+    captures_gib: float = 0.0     # of the copied files, the captures (0 = already combined)
 
     @property
     def saves_s(self) -> float:
         return self.here_s - self.there_s - self.move_s
 
     def text(self) -> str:
-        return (f"{self.episode} goes to {short_name(self.machine)}: the rest takes {duration_text(self.there_s)} there "
-                f"and {duration_text(self.here_s)} here; copying {self.nbytes / GIB:,.0f} GiB takes {about(self.move_s)}")
+        what = "with its captures: the rest" if self.captures_gib else "the rest"
+        return (f"{self.episode} goes to {short_name(self.machine)}{' ' if self.captures_gib else ': '}{what} takes "
+                f"{duration_text(self.there_s)} there and {duration_text(self.here_s)} here; copying "
+                f"{self.nbytes / GIB:,.0f} GiB takes {about(self.move_s)}")
 
 
 def occupied(ms: MachineStatus) -> str:
@@ -70,9 +75,23 @@ def rate_between(sender: MachineStatus, receiver: MachineStatus) -> float:
     return min(known) if known else UNMEASURED_RATE
 
 
-def choose(statuses: list[MachineStatus], episode: str, stages: list[str], *, nbytes: int, need_gib: float
-           ) -> tuple[Offer | None, list[str]]:
-    """(the best receiver or None, why each other computer was passed over)."""
+def short_of_room(ms: MachineStatus, need_gib: float, captures_gib: float = 0.0) -> str:
+    """Why the episode does not fit there ("" = it does): ``need_gib`` on the drive of the working folder,
+    ``captures_gib`` on the drive captures go to, added up when that is one drive."""
+    needs = [("work", need_gib)] + ([("captures", captures_gib)] if captures_gib else [])
+    for drive in ms.space or [{}]:
+        need = sum(gib for what, gib in needs if what in drive.get("holds", ()))
+        if need and drive["left_gib"] < need:
+            return f"{need:,.0f} GiB needed, {max(0.0, drive['left_gib']):,.0f} GiB to spare"
+    held = {h for d in ms.space for h in d["holds"]}
+    return "" if all(what in held for what, _gib in needs) else f"{need_gib + captures_gib:,.0f} GiB needed, not reported"
+
+
+def choose(statuses: list[MachineStatus], episode: str, stages: list[str], *, nbytes: int, need_gib: float,
+           captures_gib: float = 0.0, combined_bytes: int = 0) -> tuple[Offer | None, list[str]]:
+    """(the best receiver or None, why each other computer was passed over). ``captures_gib``: the episode is not
+    combined yet and would go with this much of captures; ``combined_bytes`` is then what would be copied after
+    combining it here, the other way to use that computer."""
     me = next((m for m in statuses if m.mine), None)
     if me is None:
         return None, ["this computer has not reported yet"]
@@ -88,39 +107,45 @@ def choose(statuses: list[MachineStatus], episode: str, stages: list[str], *, nb
         if not ms.auto_share:
             why.append(f"{name} does not take part")
             continue
+        if captures_gib and not ms.auto_share_captures:
+            why.append(f"{name} does not take captures")
+            continue
         if (busy := occupied(ms)):
             why.append(f"{name} {busy}")
             continue
         there = estimate(stages, ms.medians)
         both = [s for s in stages if s in here_all.measured and s in there.measured]
-        if any(s in stages and s not in both for s in DECIDING) or not both:
+        if any(s in stages and s not in both for s in (*DECIDING, COMBINE)) or not both:
             why.append(f"{name}: not both have done these steps before, so nobody knows which is faster")
             continue
         here_s, there_s = estimate(both, me.medians).seconds, estimate(both, ms.medians).seconds
         if there_s >= here_s:
             why.append(f"{name} is not faster ({duration_text(there_s)} against {duration_text(here_s)})")
             continue
-        room = ms.work_space.get("left_gib")
-        if room is None or room < need_gib:
-            why.append(f"{name} has no room: {need_gib:,.0f} GiB needed, "
-                       + ("not reported" if room is None else f"{max(0.0, room):,.0f} GiB to spare"))
+        if (short := short_of_room(ms, need_gib, captures_gib)):
+            why.append(f"{name} has no room: {short}")
             continue
-        offer = Offer(episode, ms.device, ms.machine, nbytes, need_gib, nbytes / rate_between(me, ms), there_s, here_s)
+        rate = rate_between(me, ms)
+        if captures_gib:                    # the other way: combine it here, then send what is left to do
+            rest = [s for s in both if s != COMBINE]
+            here_s = min(here_s, me.medians[COMBINE] + combined_bytes / rate + estimate(rest, ms.medians).seconds)
+        offer = Offer(episode, ms.device, ms.machine, nbytes, need_gib, nbytes / rate, there_s, here_s, captures_gib)
         if offer.saves_s < WORTH_S:
-            why.append(f"{name} would save too little once the files are copied")
+            why.append(f"{name} would save too little " + ("compared with combining it here first" if captures_gib
+                                                           else "once the files are copied"))
             continue
         if best is None or offer.saves_s > best.saves_s:
             best = offer
     return best, why
 
 
-def refusal(me: MachineStatus | None, need_gib: float) -> str:
+def refusal(me: MachineStatus | None, need_gib: float, captures_gib: float = 0.0) -> str:
     """The receiver looks again when an offer arrives, with what is true now ("" = take it)."""
     if me is None or not me.auto_share:
         return "automatic sending is off here"
     if (busy := occupied(me)):
         return f"this computer {busy}"
-    room = me.work_space.get("left_gib")
-    if room is None or room < need_gib:
-        return "not enough room" + ("" if room is None else f": {need_gib:,.0f} GiB needed, {max(0.0, room):,.0f} to spare")
-    return ""
+    if captures_gib and not me.auto_share_captures:
+        return "taking captures is off here"
+    short = short_of_room(me, need_gib, captures_gib)
+    return f"not enough room: {short}" if short else ""

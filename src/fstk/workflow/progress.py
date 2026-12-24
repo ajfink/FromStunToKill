@@ -20,6 +20,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from fstk.workflow.stepstate import seen_status
+
 #: Rough seconds per stage for one ~45-minute episode on a modern machine; only used until real timings exist.
 DEFAULT_SECONDS: dict[str, float] = {
     "archive-download": 3600, "capture-inventory": 600, "efm-decode": 1800, "efm-select": 60,
@@ -404,14 +406,7 @@ class ProgressTracker:
             step = self.steps.get(sid)
             if step is None:
                 continue
-            status = st.get("status", "pending")
-            if status == "blocked" and st.get("blocked_by") and not st.get("issues"):
-                # held only because a step before it has not passed (one still to run, or waiting for a review):
-                # it has not been reached yet, which is "pending" (owner 2026-12-02); a real block has its issues
-                status = "pending"
-            # a saved "running" belongs to a run that is no longer going (the engine marks it interrupted on the next
-            # start): showing it as running would make a dead run look alive
-            step.status = "interrupted" if (status == RUNNING and not live) else status
+            step.status = status = seen_status(st, live=live)
             step.ran = bool(st.get("started_utc"))
             step.took = _duration(st) if step.status != RUNNING else None
             if step.status in SETTLED or step.status == WAITING:

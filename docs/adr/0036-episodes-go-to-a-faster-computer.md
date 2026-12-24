@@ -23,5 +23,13 @@ Status: accepted (2026-12-24, CP305; owner: "S4. Proceed, but let's add a level 
    The receiver takes no offer older than 4 minutes, so the two never both have it.
 7. Not sent: an episode with a review open, one whose captures the person chose to keep, and the parts of a pair.
 
-## Not built
-Sending captures before they are combined (about 400 GB): asked by the owner as a question, answered in the chat.
+## Also before the captures are combined (CP306; owner, on "should we also enable this for episode captures": "Yes")
+8. A second setting under the first, off by default: "Also before the captures are combined, sending the captures too".
+   Both computers need it.
+9. An episode goes with its captures (about 400 GB) when its captures are prepared and its finished file is asked for: just
+   before that run would start here, or while it waits its turn. Lined up and with its sound chosen, nothing of that is
+   done again there. An episode that is only being downloaded and prepared is not sent: nobody asked for its file yet.
+10. It must be done at least 15 minutes sooner than the better of the two other ways: everything here, or combining it here
+    and sending the rest then. From a computer that combines in half an hour the copying costs more than it saves.
+11. Room is counted per drive: the captures on the drive for captures, the rest on the drive of the working folder, added up
+    when that is one drive.

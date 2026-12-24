@@ -148,27 +148,32 @@ def _load_pass(path: Path, order: list[str], key: str) -> dict | None:
     return None
 
 
-def _pass_span(n: int, expected: int) -> tuple[float, float]:
-    """The part of the step's bar refresh pass ``n`` covers. ``expected``: 2 when the first candidate is a guess
-    (Orc usually prefers another capture, and a second pass confirms it: S02E11 L1 → P2 → P2), 1 when a reference
-    was recorded. A pass beyond that (rare: Orc changed its mind again) re-spans the bar as 1 of n passes."""
-    total = max(expected, n)
-    return (n - 1) / total, n / total
+#: the share of the bar that measuring the captures takes; comparing them afterwards is a matter of seconds (deep
+#: analysis 3, T2: the bar kept half for a second pass and jumped from 50 % to done)
+MEASURING = 0.92
 
 
-def _pass_progress(ctx, n: int, candidate: str, expected: int):
-    """Orc's own progress through one refresh (one task per capture's frame map, then the alignment) as the
-    step's bar, within this pass's span. Never goes back within a pass (Orc restarts a task's percentage for its
-    sub-phases)."""
+def _compare_span(k: int) -> tuple[float, float]:
+    """The bar while the measured captures are compared for the ``k``-th time (usually two: the second look confirms
+    the reference)."""
+    return 1 - (1 - MEASURING) / k, 1 - (1 - MEASURING) / (k + 1)
+
+
+def _refresh_progress(ctx, lo: float, hi: float, captures: int, *, measuring: bool):
+    """Orc's own progress through one refresh (one task per capture's frame map, then the comparison) as the step's
+    bar between ``lo`` and ``hi``. Never goes back (Orc restarts a task's percentage for its sub-phases)."""
     import time
 
-    lo, hi = _pass_span(n, expected)
     seen = {"fraction": 0.0, "at": 0.0, "head": ""}
-    of = f" of {expected}" if n <= expected and expected > 1 else ""
 
     def on_progress(p) -> None:
-        within = max(seen["fraction"], p.fraction)
-        head = f"refresh pass {n}{of} (reference candidate {candidate}): {p.node} ({p.task} of {p.tasks}) {p.percent}%"
+        within = p.fraction
+        if measuring and p.tasks > 1:                  # its last task, the comparison, takes no time to speak of
+            within = min(1.0, within * p.tasks / (p.tasks - 1))
+        within = max(seen["fraction"], within)
+        label = p.node.split()[-1] if p.kind == "field_mapping" and p.node else ""
+        head = (f"Measuring capture {label} ({p.task} of {captures}) {p.percent}%" if label else
+                f"Comparing the captures with each other {p.percent}%")
         now = time.monotonic()
         if head == seen["head"] and now - seen["at"] < 2:
             return
@@ -221,7 +226,7 @@ class StackReference(Stage):
         passes = []
         decision = None
         final_project_text = None
-        expected = 1 if recorded in labels else 2
+        compared = 0                            # how often the measured captures were compared again
         maps: dict[str, str] | None = None      # frame maps measured by the previous pass, kept for the next
         reuse = plan.params.get("reuse_frame_maps", True) is not False
         maps_from = "kept from the previous pass"
@@ -231,11 +236,11 @@ class StackReference(Stage):
         for n in range(1, MAX_REFERENCE_PASSES + 1 + (early is not None)):
             ctx.check_cancel()
             order = [first, *[c for c in labels if c != first]]
-            where = sorted(labels).index(first) + 1 if first in labels else 0
-            lo, hi = _pass_span(n, expected)
             kept = maps if reuse and maps is not None and set(maps) == set(labels) else None
-            ctx.report(lo, f"[capture {where} of {len(labels)}] refresh pass {n}: reference candidate {first}"
-                       + (f" (frame maps {maps_from}; aligning only)" if kept else ""))
+            compared += kept is not None
+            lo, hi = _compare_span(compared) if kept else (0.0, MEASURING)
+            ctx.report(lo, f"Comparing the captures with each other; {first} as the reference" if kept else
+                       f"Measuring the {len(labels)} captures; {first} as the reference")
             # A capture's frame map depends on that capture alone, not on which one is the reference: a second pass
             # with another reference keeps them and runs only the source alignment (2026-12-03: pass 2 spent
             # about 25 min re-measuring five unchanged frame maps; the alignment itself takes seconds).
@@ -246,17 +251,17 @@ class StackReference(Stage):
             key = _text_sha(text, paths)
             saved = _load_pass(scratch / f"pass{n}.result.json", order, key)
             if saved is not None and not refreshed_project.is_file():
-                ctx.report(lo, f"refresh pass {n}: the saved result has no refreshed project; running it again")
+                ctx.report(lo, "a saved result is not complete; doing it again")
                 saved = None
             if saved is not None:                       # this refresh finished before an earlier run stopped
-                ctx.resume_from(hi, f"refresh pass {n}: kept from the interrupted run (its saved result is reused)")
+                ctx.resume_from(hi, "kept from the interrupted run")
                 decision, exit_code = saved["decision"], saved["orc_exit"]
                 refreshed_text = refreshed_project.read_text(encoding="utf-8")
             else:
                 atomic_write_bytes(project, text.encode("utf-8"))
                 try:
                     refreshed = orc.refresh(project, log_name=f"orc-refresh-pass{n}", cancel=ctx.cancel,
-                                            on_progress=_pass_progress(ctx, n, first, expected),
+                                            on_progress=_refresh_progress(ctx, lo, hi, len(labels), measuring=not kept),
                                             only=["source_alignment"] if kept else None)
                     decision = source_alignment_decision(refreshed.report, order)
                     exit_code = refreshed.process.returncode
@@ -352,8 +357,8 @@ class StackReference(Stage):
             had = len(maps)
 
             def say(f: float, i=i, label=label, had=had) -> None:
-                ctx.report((i + min(1.0, max(0.0, f or 0.0))) / len(missing) * 0.9,
-                           f"lining up capture {label} ({had} of {len(labels)} are done)")
+                ctx.report((i + min(1.0, max(0.0, f or 0.0))) / len(missing) * MEASURING,
+                           f"Measuring capture {label} ({had} of {len(labels)} are done)")
 
             say(0.0)
             try:
@@ -377,7 +382,7 @@ class StackReference(Stage):
         atomic_write_bytes(project, text.encode("utf-8"))
         ctx.report(0.05, f"one capture ({label}), nothing to stack: Orc measures its frame map")
         refreshed = orc.refresh(project, log_name="orc-refresh-single", cancel=ctx.cancel,
-                                on_progress=_pass_progress(ctx, 1, label, 1))
+                                on_progress=_refresh_progress(ctx, 0.05, 0.98, 1, measuring=True))
         report = refreshed.report or {}
         if report.get("completed") is not True or report.get("saved") is not True:
             raise ArtifactError("Orc's refresh of the single capture did not report completed=true and saved=true")

@@ -71,6 +71,10 @@ AUTO_SHARE_TIP = (
     "room for the whole episode, and be done sooner with the copying counted in. If it does not answer, the episode "
     "carries on here.\n\nNot sent: an episode with a review still open, one whose captures you chose to keep, and the "
     "two parts of a pair.")
+AUTO_SHARE_CAPTURES_TIP = (
+    "An episode whose captures are prepared, and whose finished file is asked for, may go to a faster computer before it is "
+    "combined. About 400 GB are copied, so it only happens when the episode is done at least 15 minutes sooner than by "
+    "combining it here and sending the rest then. The other computer needs this on too, and room for all the captures.")
 DELETE_CAPTURES_TIP = ("Without asking, once an episode's captures are combined and its digital sound is chosen. Only captures "
                        "downloaded from the Archive: they can be downloaded again. Files you brought yourself are never "
                        "deleted.\n\nYou are still asked when a capture's sound could not be decoded. Episodes combined "
@@ -635,6 +639,17 @@ class SettingsDialog(QDialog):
         self.auto_share.setChecked(bool(prefs["auto_share"]))
         self.auto_share.setToolTip(AUTO_SHARE_TIP)
         box.addWidget(self.auto_share)
+        self.auto_share_captures = QCheckBox("Also before the captures are combined, sending the captures too")
+        self.auto_share_captures.setObjectName("auto_share_captures")
+        self.auto_share_captures.setChecked(bool(prefs["auto_share_captures"]))
+        self.auto_share_captures.setToolTip(AUTO_SHARE_CAPTURES_TIP)
+        self.auto_share_captures.setEnabled(self.auto_share.isChecked())
+        self.auto_share.toggled.connect(self.auto_share_captures.setEnabled)
+        row = QHBoxLayout()
+        row.addSpacing(24)
+        row.addWidget(self.auto_share_captures)
+        row.addStretch(1)
+        box.addLayout(row)
         box.addWidget(_note("Turn it on on every computer that should take part. The computer that sends an episode "
                             "deletes its own copy, captures included, once the other has every file, checked."))
         several.setVisible(bool(p.shared_root))
@@ -903,6 +918,7 @@ class SettingsDialog(QDialog):
                                               "carry_on": self.carry_on.isChecked(),
                                               "one_download": self.one_download.isChecked(),
                                               "auto_share": self.auto_share.isChecked(),
+                                              "auto_share_captures": self.auto_share_captures.isChecked(),
                                               "dvd_copy": self.dvd_copy.isChecked(),
                                               "delete_captures": self.delete_captures.isChecked(),
                                               "log_level": self.log_level.currentData(),

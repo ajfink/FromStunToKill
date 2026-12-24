@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP305 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP306 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP296 (CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -25,7 +25,7 @@ Push only when the owner says so.
 | O11 | Emissary (S01E01/E02) join refused: parts cropped 748 and 746 wide | owner (Flex) | fixed in CP225 | Update the Flex, then press Run to delivery on S01E02 (or retry pair-join): its message names the part whose Video quality to run again ("Restart from here" on that step); that part takes the crop covering both, re-encodes, and the join follows. |
 | O5 | Mac: one-time manual step after CP211 | owner (Mac) | open | Start once with `FromStunToKill.command` on the share, or delete `~/Library/Application Support/FromStunToKill/app.new` and `app.old`. |
 | O7 | Check other S04-era sidecars: two S04 L1 captures read about 2 dB below earlier L captures | unassigned | idea | Score the S04 items' sidecars (`fstk.workspace.copies.score_sidecar`) when they are downloaded. |
-| O8 | Speeding up video-quality option 2 (merge nearby repair spots) | owner | explained 2026-12-24, recommended to drop | On 13 episodes, joining spots up to 10 frames apart repairs 22-80 % more frames, and the pictures QTGMC has to look at stay the same. |
+| O8 | Speeding up video-quality option 2 (merge nearby repair spots) | owner | **dropped** (owner 2026-12-24: "Proceed with your recommendation") | On 13 episodes, joining spots up to 10 frames apart repairs 22-80 % more frames, and the pictures QTGMC has to look at stay the same. |
 | O9 | Hardware encoders (HW-ENCODING-SPEC, approved 2026-11-25) | unassigned | not started | Build per the spec when the owner asks for it. |
 | O36 | BT.470M color option (ADR 0026, CP284) | owner | **built**; not yet run on a full episode | Tick it on one episode (Episode › Disc setup), Make the finished file, and compare. |
 | O12 | Optional "Upscale with Topaz": a second `… - LD Upscale.mkv` from Topaz Video AI's CLI (project doc `claude/TOPAZ-UPSCALE-SPEC.md`) | owner | **parked** (owner 2026-12-16: "save this for later"); spec drafted; Legion has the perpetual Video AI 7.1.5 (CLI allowed) | When picked up: owner's stills test of candidates A/B (spec §6.1), then decisions T2–T7, then build. |
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP306 (Claude): episodes can go to a faster computer with their captures (second setting); a stopped run shows one failure, not six; reviews of other episodes named; messages without internal names.
 - CP305 (Claude): lighter steps run beside heavy ones; the run goes on while a review waits; one episode downloads at a time, with three or four files when faster; combined episodes can go to a faster computer by themselves (ADR 0033-0036).
 - CP304 (Claude): a combined master handed over from another computer is used as it is, also when the captures are deleted.
 - CP303 (Claude): captures are decoded and lined up while the others still download (ADR 0032); Make the finished file asks before replacing finished work.
@@ -5682,3 +5683,13 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Time left (T1 of the analysis):** a step that takes less than a second no longer hides the total; steps that run beside each other are not added up.
 - Tests of the reviews themselves run with "Carry on while a review waits" off (`reviews_wait` in conftest).
 - Full suite on Linux: 1638 passed, 3 skipped; ruff passed.
+
+## CP306 — captures sent too; batch 1 of the deep analysis (2026-12-24)
+
+- **Owner:** automatic sending of captures as a second checkbox: yes. Batch 1: yes. S7 (merge repair spots): dropped. S6 (encode in two halves): parked.
+- **Captures sent too:** ADR 0036, points 8-11. A finished-file run about to start is held for one look at the other computers (seconds). A run that has started but only waits behind another episode's heavy step can go as well (`QueueRunner.end_waiting`). **Not yet run between two real computers.**
+- **Line-up's bar (T2):** measuring the captures fills 92 % of it; it kept half for a second look that takes seconds. With frame maps made during the download it had also gone back from 90 % to 0. Its messages say what it does ("Measuring capture P1 (4 of 5)").
+- **One failure looks like one (U1)** and **a cut-off step no longer says "running" (U2):** `workflow/stepstate.py` reads a saved status for the screen; the Progress table, stage strip, episode list, All episodes and the status other computers see use it.
+- **Reviews tab (U3):** "Also waiting for you: S03E17 — ..." with links; the empty page speaks of this episode only.
+- **Internal names:** `step_help.plain` turns step ids, recorded values and files in messages into the names on screen (Queue, Progress, banners, notifications). The log keeps the original. Files and values has readable names. Orc's "expected one Loaded line per capture" now names the captures not read.
+- Full suite on Linux: 1661 passed, 3 skipped; ruff passed.

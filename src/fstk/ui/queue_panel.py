@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from fstk.core.errors import FstkError
 from fstk.ui.colours import readable
+from fstk.ui.step_help import plain
 from fstk.workflow.progress import file_transfer_line
 from fstk.workflow.queue import ATTENTION, DONE, KINDS, QUEUED, RUNNING, STATUS_TEXT, status_text
 
@@ -276,6 +277,7 @@ class QueuePanel(QWidget):
                 now = f"{now} · download: {est}" if now else f"download: {est}"
             elif hold == "last-step":
                 now = f"{now} · last step before the app restarts into a newer version (to keep going: Don't restart, at the top)"
+            now = plain(now or "")
             file_lines = []
             if it.kind == "intake" and it.status == RUNNING:
                 tracker = self.runner.trackers.get(it.id)

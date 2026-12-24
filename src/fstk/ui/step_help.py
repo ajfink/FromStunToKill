@@ -6,6 +6,8 @@ person running the app rather than for the code; ``tests/unit/test_step_help.py`
 """
 from __future__ import annotations
 
+import re
+
 #: The short name a person sees for each step (the stage id stays in the tooltip, for the log and bug reports).
 STEP_NAMES: dict[str, str] = {
     "archive-download": "Download captures", "capture-inventory": "List the captures",
@@ -52,6 +54,67 @@ STAGE_OF_GROUP: dict[str, str] = {group: name for name, group in STAGES}
 def step_name(stage_id: str, fallback: str = "") -> str:
     """Short person-facing name of a stage (falls back to the given text, then the id)."""
     return STEP_NAMES.get(stage_id) or fallback or stage_id
+
+
+#: a plan's step id where it is not its stage's (the ids stay in the log and in saved files)
+STAGE_OF_STEP: dict[str, str] = {
+    "download": "archive-download", "inventory": "capture-inventory", "cadence": "cadence-evidence",
+    "ld-audio": "dvd-ld-audio", "retime": "dvd-retime", "encode": "encode-final", "qc": "qc-report",
+    "ac3": "ac3-sound", "sound": "sound-tracks",
+}
+
+#: recorded files by what they are, for Files and values and for messages
+FILE_NAMES: dict[str, str] = {
+    "align_npy": "Match to the DVD, frame by frame", "alignment_report": "Match to the DVD, report",
+    "alignment_sheet": "Match to the DVD, pictures", "alignment_summary": "Match to the DVD, summary",
+    "audio_quality_report": "Sound check, report", "audio_timing_report": "Sound timing, report",
+    "cadence_sheet": "Film frames, pictures", "cadence_summary": "Film frames, report",
+    "di_map": "Frames to repair", "disc_chapters": "Chapters", "dvd": "DVD",
+    "encode_script": "Script: film frames", "manualfix_script": "Script: your frame fixes",
+    "finish_script": "Script: finished picture", "lossless_script": "Script: saved finished picture",
+    "episode_contact_sheet": "Episode in pictures", "episode_quality_report": "Episode report",
+    "hybrid_plan": "Scenes shot on video", "ld_analogue_native": "LaserDisc analog sound",
+    "ld_audio_finished": "LaserDisc sound, finished", "ld_corrected": "LaserDisc sound, repaired",
+    "ld_native": "LaserDisc digital sound", "ld_synced": "LaserDisc sound, in sync",
+    "ld_descriptors": "LaserDisc picture index", "dvd_descriptors": "DVD picture index",
+    "lossless_intermediate": "Finished picture, saved", "manualfix_report": "Your frame fixes, report",
+    "quality_fixes": "Picture repairs", "quality_video_report": "Picture check, report",
+    "retime_map": "DVD timing map", "retimed_51": "DVD 5.1 sound, moved", "retimed_srt": "DVD subtitles, moved",
+    "stack_master": "Combined picture", "stack_project": "Decode-Orc project of the captures",
+    "stretch_previews": "Previews of video-shot scenes", "tfm_log": "Film frame log",
+}
+
+
+def step_label(step_id: str) -> str:
+    """"stack-render" or "encode" (a step's or a stage's id) → "Combine captures", "Encode video"; "" for others."""
+    return STEP_NAMES.get(STAGE_OF_STEP.get(step_id, step_id), "")
+
+
+_LEAD = re.compile(r"^([a-z0-9]+(?:-[a-z0-9]+)*): ")
+_IDS = re.compile(r"(?<![\w./\\-])(" + "|".join(sorted((re.escape(i) for i in {*STEP_NAMES, *STAGE_OF_STEP} if "-" in i),
+                                                       key=len, reverse=True)) + r")(?![\w/\\-]|\.\w)")
+_NOT_SET = re.compile(r"value:(\S+) \((?:\S+) is not measured/recorded yet\)")
+_NO_FILE = re.compile(r"artifact:(\w+) \((?:missing or empty: )?(.*?)\)(?=;|$)")
+
+
+def plain(text: str) -> str:
+    """A message for the screen: steps and files by the names the window uses, no internal ids. The log keeps the
+    original (owner 2026-12-24, batch 1 of the deep analysis: "run video-quality again" named no button)."""
+    if not text:
+        return text
+    lead = _LEAD.match(text)
+    if lead and (name := step_label(lead[1])):
+        rest = text[lead.end():]
+        while (again := _LEAD.match(rest)) and step_label(again[1]) == name:       # "stack-render: stack-render: …"
+            rest = rest[again.end():]
+        return f"{name}: {plain(rest)}"
+    text = text.replace("prerequisites not met: ", "something it needs is not there: ")
+    text = _NOT_SET.sub(lambda m: f"“{m[1].split('.', 1)[-1].replace('_', ' ').replace('.', ' ')}” is not measured yet", text)
+    text = _NO_FILE.sub(lambda m: f"the file “{FILE_NAMES.get(m[1], m[1].replace('_', ' '))}” is missing"
+                        + (f" ({m[2]})" if "is not declared" not in m[2] else ""), text)
+    text = re.sub(r"\bresumes at ([a-z0-9-]+)", lambda m: f"resumes at “{step_label(m[1]) or m[1]}”", text)
+    text = re.sub(r" ?\(ADR \d{4}\)", "", text)
+    return _IDS.sub(lambda m: f"“{step_label(m[1])}”", text)
 
 
 #: (what it does, what you get, when it stops for you — "" when it never does)

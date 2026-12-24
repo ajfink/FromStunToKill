@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from fstk.ui.colours import tone
+from fstk.ui.step_help import FILE_NAMES, step_label
 
 SECTION_NAMES = {"paths": "Locations", "mode": "Choices", "stack": "Stack", "audio": "Audio", "video": "Video", "quality": "Quality",
                  "qc": "QC", "retime": "Retime", "deliverable": "Delivery", "episode": "Episode",
@@ -38,6 +39,8 @@ def readable(key: str) -> str:
     part = key.split(".", 1)[-1].replace(".", " ").replace("_", " ")
     if key in PATH_LABELS:
         return PATH_LABELS[key]
+    if key.startswith("paths.") and (name := FILE_NAMES.get(key.removeprefix("paths."))):
+        return name
     words = [w.upper() if w in ("dvd", "ld", "av", "qc", "efm", "dar", "sar", "ppm", "ncc", "md5", "srt", "pad")
              else w for w in part.split()]
     text = " ".join(words)
@@ -52,6 +55,7 @@ def set_by(row) -> str:
     by = row.by or ""
     if by.startswith("stage:"):
         by = by.removeprefix("stage:")
+    by = step_label(by) or by
     parts = [p for p in (who, by) if p]
     when = ""
     if getattr(row, "utc", ""):

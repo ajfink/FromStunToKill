@@ -19,11 +19,13 @@ STAGES = ["cadence-evidence", "video-quality", "encode-final", "remux"]
 H = 3600.0
 
 
-def status(name, *, mine=False, hours=(1, 2, 4), left=900.0, on=True, running=(), queued=(), stale=False, rates=None):
+def status(name, *, mine=False, hours=(1, 2, 4), left=900.0, on=True, running=(), queued=(), stale=False, rates=None,
+           combine=1.0, captures=True):
     cad, vq, enc = hours
     return MachineStatus(f"{name}-1", name, mine=mine, stale=stale, running=list(running), queued=list(queued),
                          medians={"cadence-evidence": cad * H / 10, "video-quality": vq * H, "encode-final": enc * H,
-                                  "remux": 60.0}, auto_share=on, rates=rates or {"direct": 130e6},
+                                  "remux": 60.0, "stack-render": combine * H}, auto_share=on, auto_share_captures=captures,
+                         rates=rates or {"direct": 130e6},
                          space=[{"holds": ["work"], "free_gib": left + 100, "total_gib": 2000.0, "left_gib": left}])
 
 
@@ -82,11 +84,54 @@ def test_the_measured_copy_speed_between_the_two_counts():
     assert pick(slow, me=me)[0] is None
 
 
+FULL = dict(nbytes=435 * 2**30, need_gib=120.0, captures_gib=400.0, combined_bytes=40 * 2**30)
+
+
+def pick_whole(*others, me):
+    return auto_share.choose([me, *others], "DS9:S02E04", ["stack-render", *STAGES], **FULL)
+
+
+def drives(work, captures):
+    return [{"holds": ["work"], "free_gib": work, "total_gib": 2000.0, "left_gib": work},
+            {"holds": ["captures"], "free_gib": captures, "total_gib": 8000.0, "left_gib": captures}]
+
+
+def test_captures_go_too_only_when_that_beats_combining_here_first():
+    """The Flex combines in 2.7 h, the Mac in 20 min: copying 435 GiB (an hour) pays. From the Legion (34 min) it does
+    not: it combines, and the rest goes then."""
+    mac = status("Mac", hours=(1, 0.8, 1.1), combine=0.33)
+    mac.space = drives(900, 900)
+    flex = status("Flex", mine=True, hours=(2, 1.3, 4.7), combine=2.7)
+    offer, _ = pick_whole(mac, me=flex)
+    assert offer.machine == "Mac" and offer.captures_gib == 400.0 and "goes to Mac with its captures: the rest" in offer.text()
+    assert offer.here_s < 5.5 * H                       # not the 9 h of doing it all here: combining, then sending
+    legion = status("Legion", mine=True, hours=(1, 0.7, 1.9), combine=0.57)
+    offer, why = pick_whole(mac, me=legion)
+    assert offer is None and "compared with combining it here first" in why[0]
+    mac.auto_share_captures = False
+    assert "does not take captures" in pick_whole(mac, me=flex)[1][0]
+
+
+def test_the_room_is_counted_per_drive():
+    mac = status("Mac", hours=(1, 0.8, 1.1), combine=0.33)
+    flex = status("Flex", mine=True, hours=(2, 1.3, 4.7), combine=2.7)
+    mac.space = drives(130, 390)
+    assert "400 GiB needed, 390 GiB to spare" in pick_whole(mac, me=flex)[1][0]
+    mac.space = drives(110, 900)
+    assert "120 GiB needed, 110 GiB to spare" in pick_whole(mac, me=flex)[1][0]
+    mac.space = drives(130, 410)
+    assert pick_whole(mac, me=flex)[0]
+    mac.space = [{"holds": ["work", "captures"], "free_gib": 600, "total_gib": 900, "left_gib": 510.0}]
+    assert "520 GiB needed, 510 GiB to spare" in pick_whole(mac, me=flex)[1][0]      # one drive for both
+    mac.space = []
+    assert "not reported" in pick_whole(mac, me=flex)[1][0]
+
+
 # ------------------------------------------------------------------ two real computers sharing a folder
 class Window:
     def __init__(self, prof, name):
         self.services, self.actor, self.episode, self.said, self.taken, self.requeued = Services(prof), name, "", [], [], []
-        self.services.save_app_prefs({"auto_share": True, "delete_captures": True})
+        self.services.save_app_prefs({"auto_share": True, "delete_captures": True, "auto_share_captures": True})
         self.queue_runner = QueueRunner(self.services.queue_store(), planner=lambda e, k: None,
                                         engine_factory=lambda *a: None)
         self.queue_panel = self
@@ -127,13 +172,13 @@ class Window:
 def two(setup, monkeypatch):  # noqa: F811
     pc, mac, _folder = setup
     _stack(pc)
-    stages = ["cadence-evidence", "dvd-alignment", "video-trim", "video-quality", "encode-final", "remux"]
+    stages = ["cadence-evidence", "dvd-alignment", "video-trim", "video-quality", "encode-final", "remux", "stack-render"]
     for prof, seconds in ((pc, 2 * H), (mac, H)):
         prof.data_root.mkdir(parents=True, exist_ok=True)
         (prof.data_root / "timings.json").write_text(json.dumps(
             {"schema": "fstk-timings-v1", "stages": {s: [seconds] for s in stages}, "rates": {"direct": [100e6]}}))
     a, b = Window(pc, "a"), Window(mac, "b")
-    monkeypatch.setattr(Services, "remaining_stages", lambda self, ep: ("delivery", ["stack-render", *stages]))
+    monkeypatch.setattr(Services, "remaining_stages", lambda self, ep: ("delivery", list(stages)))
     monkeypatch.setattr(Services, "_delivery_writes", lambda self, m, combined=True: [("encode", "work", 0.01)])
     monkeypatch.setattr(a.services, "start_media_server", lambda: {"port": 1})
     a.publish_machine_status()
@@ -218,7 +263,7 @@ def test_nothing_is_sent_with_the_setting_off_a_review_open_or_captures_kept(two
     with monkeypatch.context() as mp:
         mp.setattr(a.services, "pending_reviews", lambda ep: [SimpleNamespace(after=False)])
         assert "review" in a.services.auto_share_offer(EP, just_combined=True)[1][0]
-    assert "not combined" in a.services.auto_share_offer(EP)[1][0]     # as asked later: that step has not passed
+    assert "combined already" in a.services.auto_share_offer(EP)[1][0]   # its run has not combined it: it came that way
     defer(a.services.workspace(EP).state_dir, actor="a")
     assert "keep its captures" in a.services.auto_share_offer(EP, just_combined=True)[1][0]
     a.services.save_app_prefs({"auto_share": False})
@@ -255,3 +300,72 @@ def test_the_setting_is_off_until_ticked_and_the_table_shows_the_space(two, qtbo
     col = COLUMNS.index("Free space")
     row = view.tree.topLevelItem(1)
     assert row.text(col).endswith("GiB free") and "Sends and takes episodes automatically" in row.toolTip(col)
+
+
+@pytest.fixture
+def uncombined(two):
+    a, b = two
+    (a.services.profile.root("prores", EP) / "master.mkv").unlink()
+    with a.services.workspace(EP).store.transaction(by="t", reason="only lined up") as m:
+        m.doc["artifacts"].pop("stack_master")
+    for w, combine in ((a, 4 * H), (b, H)):                 # combining is what this computer is slowest at
+        path = w.services.profile.data_root / "timings.json"
+        doc = json.loads(path.read_text())
+        doc["stages"]["stack-render"] = [combine]
+        path.write_text(json.dumps(doc))
+        w.publish_machine_status()
+    return a, b
+
+
+def test_a_run_about_to_start_is_held_for_one_look_and_sent_with_its_captures(uncombined, qtbot):
+    a, b = uncombined
+    rang = []
+    a.auto._bell._answer = lambda: rang.append(1)                    # the window's look follows at once
+    a.queue_runner.store.add(str(EP), "delivery")
+    assert a.auto.gate(str(EP), "intake") == ""                       # downloading it is not held up
+    assert a.auto.gate(str(EP), "delivery").startswith("looking whether")
+    qtbot.waitUntil(lambda: a.auto.gate(str(EP), "delivery") == "goes to MAC, which finishes it sooner", timeout=5000)
+    qtbot.waitUntil(lambda: bool(rang), timeout=5000)
+    a.look()
+    record = a.services.handoff_record(EP)
+    assert record["auto"]["captures_gib"] > 0 and record["direct"]["token"]
+    sent = {r["artifact"] for r in record["media"] if r.get("needed", True) and r["present"]}
+    assert any(k.startswith("capture:") and k.endswith(":tbc") for k in sent)
+    (offer,) = b.services.incoming_handoffs()
+    assert b.auto.incoming(offer) and b.taken
+
+
+def test_with_only_the_first_setting_an_uncombined_episode_is_combined_here(uncombined):
+    a, b = uncombined
+    a.services.save_app_prefs({"auto_share_captures": False})
+    a.queue_runner.store.add(str(EP), "delivery")
+    assert a.auto.gate(str(EP), "delivery") == ""
+    a.look()
+    assert a.services.handoff_record(EP) is None
+    assert a.services.auto_share_offer(EP)[1] == ["its captures are not combined yet"]
+    b.services.save_app_prefs({"auto_share_captures": False})
+    assert b.services.auto_share_refusal({"auto": {"need_gib": 0.0, "captures_gib": 1}}, [], []) == \
+        "taking captures is off here"
+
+
+def test_a_look_that_finds_nobody_lets_the_run_start(uncombined, qtbot):
+    a, b = uncombined
+    b.jobs = ([Job("DS9:S02E07", "delivery", "encode")], [])
+    b.publish_machine_status()
+    a.queue_runner.store.add(str(EP), "delivery")
+    assert a.auto.gate(str(EP), "delivery")
+    qtbot.waitUntil(lambda: a.auto.gate(str(EP), "delivery") == "", timeout=5000)
+    assert a.auto.gate(str(EP), "delivery") == ""                     # and it is not asked about again right away
+
+
+def test_a_run_that_waits_behind_another_heavy_step_can_go_too(uncombined, monkeypatch):
+    a, _b = uncombined
+    item = a.queue_runner.store.add(str(EP), "delivery")
+    item.status, item.waiting_turn = "running", True
+    ended = []
+    monkeypatch.setattr(a.queue_runner, "end_waiting", lambda i: ended.append(i) or True)
+    a.look()
+    assert ended == [item.id] and "goes to MAC" in a.auto.gate(str(EP), "delivery")
+    item.status, item.waiting_turn = "queued", False                 # it has ended
+    a.look()
+    assert a.services.handoff_record(EP)["auto"]

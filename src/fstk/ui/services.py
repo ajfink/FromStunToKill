@@ -28,6 +28,7 @@ from fstk.media import convert470m
 from fstk.stages.base import get_stage
 from fstk.tools import process
 from fstk.workflow.engine import Engine, EpisodeWorkspace, load_plan
+from fstk.workflow.stepstate import seen_status, seen_steps
 
 LOG_SETTINGS = logging.getLogger("fstk.ui")
 
@@ -1842,8 +1843,7 @@ class Services:
             for job in self.jobs(episode):
                 with contextlib.suppress(OSError, ValueError):
                     st = self.job_state(episode, job)
-                    jobs.append({"job": job, "steps": {sid: x.get("status") for sid, x in
-                                                       (st.get("steps") or {}).items()}})
+                    jobs.append({"job": job, "steps": seen_steps(st, live=self.job_runner(episode, job) is not None)})
         return cells(newest_steps(jobs))
 
     def current_stage(self, episode: str | EpisodeId) -> str:
@@ -1916,6 +1916,7 @@ class Services:
             return "running", "busy"
         plan = self.job_plan(episode, job) or {"steps": []}
         stage_of = {s["id"]: s["stage"] for s in plan["steps"]}
+        steps = {sid: {**st, "status": seen_status(st, live=False)} for sid, st in steps.items()}
         bad = worst_first(list(steps), lambda k: steps[k].get("status"))
         if bad:
             st = steps[bad[0]]["status"]
@@ -2766,6 +2767,7 @@ class Services:
                  "developer_mode": False,
                  "skip_reviews": False,       # no step waits for a person's judgment (ADR 0031)
                  "auto_share": False,         # send episodes to faster computers, take them from slower ones (ADR 0036)
+                 "auto_share_captures": False,        # … also before they are combined, with their captures
                  "one_download": True,        # one episode's captures download at a time (ADR 0035)
                  "carry_on": True,            # the run works on while a review waits, and redoes it if rejected (ADR 0034)
                  "delete_captures": False,    # delete an episode's captures by itself once nothing needs them (CP301)
@@ -2815,6 +2817,8 @@ class Services:
             raise FstkError("keeping the computer awake is on or off")
         if not isinstance(merged["auto_share"], bool):
             raise FstkError("auto_share must be true or false")
+        if not isinstance(merged["auto_share_captures"], bool):
+            raise FstkError("auto_share_captures must be true or false")
         if not isinstance(merged["one_download"], bool):
             raise FstkError("one_download must be true or false")
         if not isinstance(merged["carry_on"], bool):
@@ -3379,7 +3383,8 @@ class Services:
             machines.publish(tree.devices, device=tree.device, machine=self.profile.machine, os_name=self.profile.os,
                              running=running, queued=queued, medians=medians, awaiting=self.awaiting_here(),
                              volumes=list(self.profile.volumes), rates=self.usual_rates(),
-                             space=self.drive_space(), auto_share=bool(self.app_prefs()["auto_share"]))
+                             space=self.drive_space(), auto_share=bool(self.app_prefs()["auto_share"]),
+                             auto_share_captures=self.shares_captures())
         except OSError:
             return False
         return True
@@ -3415,11 +3420,16 @@ class Services:
         return list(drives.values())
 
     # ---------------------------------------------------------------- episodes sent by themselves (ADR 0036)
+    def shares_captures(self) -> bool:
+        prefs = self.app_prefs()
+        return bool(prefs["auto_share"] and prefs["auto_share_captures"])
+
     def auto_share_offer(self, episode: str | EpisodeId, *, just_combined: bool = False):
         """(``auto_share.Offer`` or None, why not): the computer this episode's remaining work should go to now that
-        its captures are combined. ``just_combined``: asked by the run at that very moment."""
-        from fstk.workspace.auto_share import choose
-        from fstk.workspace.capture_release import decision
+        its captures are combined, or before that, with them (second setting). ``just_combined``: asked by the run at
+        the very moment they are combined."""
+        from fstk.workspace.auto_share import COMBINE, choose
+        from fstk.workspace.capture_release import captures_needed, decision, master_present
         from fstk.workspace.space import GIB
 
         if not self.app_prefs()["auto_share"]:
@@ -3440,15 +3450,29 @@ class Services:
             return None, ["you chose to keep its captures here"]
         kind, stages = self.remaining_stages(ep)
         if just_combined:
-            stages = [s for s in stages if s != "stack-render"]
-        if kind != "delivery" or "stack-render" in stages or not stages:
-            return None, ["its captures are not combined yet" if stages else "nothing is left to do"]
-        rows = [r for r in tree.media_inventory(ep) if r.get("needed", True)]
-        if not any(r["artifact"] == "stack_master" and r.get("present") for r in rows):
+            stages = [s for s in stages if s != COMBINE]
+        if kind != "delivery" or not stages:
+            return None, ["its captures are not prepared yet" if stages else "nothing is left to do"]
+        with_captures = COMBINE in stages
+        if with_captures and not self.shares_captures():
             return None, ["its captures are not combined yet"]
-        nbytes = sum(int(r.get("bytes") or 0) for r in rows if r.get("present"))
-        need = nbytes / GIB + sum(gib for _step, _root, gib in self._delivery_writes(m))
-        offer, why = choose(self.machines(), ep.canonical, stages, nbytes=nbytes, need_gib=round(need, 1))
+        if with_captures and not captures_needed(m, master_present=master_present(self.profile, ep, m)):
+            return None, ["it is combined already"]             # it came from another computer that way
+        rows = [r for r in tree.media_inventory(ep) if r.get("needed", True)]
+        captures = [r for r in rows if r.get("capture")]
+        if with_captures:
+            if not captures or not all(r.get("present") for r in captures):
+                return None, ["not all of its captures are here"]
+        elif not any(r["artifact"] == "stack_master" and r.get("present") for r in rows):
+            return None, ["its captures are not combined yet"]
+        size = lambda some: sum(int(r.get("bytes") or 0) for r in some if r.get("present"))  # noqa: E731
+        other = size(r for r in rows if not r.get("capture"))
+        writes = self._delivery_writes(m, combined=not with_captures)
+        master = sum(gib for step, _root, gib in writes if step == "stack-render") * GIB
+        offer, why = choose(self.machines(), ep.canonical, stages, nbytes=size(rows),
+                            need_gib=round(other / GIB + sum(gib for _step, _root, gib in writes), 1),
+                            captures_gib=max(0.1, round(size(captures) / GIB, 1)) if with_captures else 0.0,
+                            combined_bytes=int(other + master))
         return offer, why
 
     def auto_share_refusal(self, handoff: dict, running: list, queued: list) -> str:
@@ -3457,8 +3481,10 @@ class Services:
         from fstk.workspace.machines import MachineStatus
 
         me = MachineStatus(device="", machine=self.profile.machine, running=running, queued=queued, mine=True,
-                           space=self.drive_space(), auto_share=bool(self.app_prefs()["auto_share"]))
-        return refusal(me, float((handoff.get("auto") or {}).get("need_gib") or 0.0))
+                           space=self.drive_space(), auto_share=bool(self.app_prefs()["auto_share"]),
+                           auto_share_captures=self.shares_captures())
+        need = handoff.get("auto") or {}
+        return refusal(me, float(need.get("need_gib") or 0.0), float(need.get("captures_gib") or 0.0))
 
     def auto_handoffs(self) -> list[dict]:
         """This computer's own automatic hand-offs that nobody has taken yet: {"episode", "to", "age_s"}."""
@@ -3500,8 +3526,7 @@ class Services:
                 for job in self.jobs(ep):
                     with contextlib.suppress(OSError, ValueError):
                         st = self.job_state(ep, job)
-                        jobs.append({"job": job, "steps": {sid: s.get("status") for sid, s in
-                                                           (st.get("steps") or {}).items()}})
+                        jobs.append({"job": job, "steps": seen_steps(st, live=self.job_runner(ep, job) is not None)})
             title = ""
             with contextlib.suppress(OSError, ValueError, FstkError):
                 title = str(self.workspace(ep).store.load().title or "")

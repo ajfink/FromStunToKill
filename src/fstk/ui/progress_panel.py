@@ -134,6 +134,9 @@ class ProgressPanel(QWidget):
         self._auto_folded: set[int] = set()
         #: step id → its per-file rows (table row, bar, its stage row)
         self._file_rows: dict[str, list[tuple[int, QProgressBar]]] = {}
+        #: set by the window: (headline or "", one more line) while the app's own update holds this episode's run, or None
+        self.update_pause = None
+        self._after_update = ""                  # the step it goes on with
         self._file_stage: dict[str, int] = {}
         head = self.table.horizontalHeader()
         # every column is the person's to size: drag an edge (the last one fills what is left over)
@@ -732,14 +735,16 @@ class ProgressPanel(QWidget):
         if self.tracker is None:
             return None
         snap = self.tracker.snapshot()
-        self.headline.setText(snap.headline(self.step_label))
+        update = self.update_pause() if self.update_pause is not None else None      # (what, why), see the window
+        self._after_update = next((s.id for s in snap.steps if not s.done), "") if update and update[0] else ""
+        self.headline.setText(update[0] if update and update[0] else snap.headline(self.step_label))
         self.overall.setValue(round(snap.overall * SCALE))
         self.overall_label.setText(f"{snap.overall:.0%} · {snap.done} of {snap.total} steps done")
-        parts = []
+        parts = [update[1]] if update else []
         if snap.state == "running" or snap.paused:
             parts.append(f"elapsed {format_duration(snap.elapsed)}")
             if snap.state == "running" and snap.overall_eta is not None:
-                parts.append(f"about {format_duration(snap.overall_eta)} left (rough)")
+                parts.append(f"about {self.tracker.time_left()} left")
             elif snap.state == "running":
                 # the running step may have its own estimate (its rate so far) while later steps have never run on
                 # this machine: say both, rather than "not known" next to a step that shows its time left
@@ -750,7 +755,7 @@ class ProgressPanel(QWidget):
                 if running:
                     s0 = running[0]
                     parts.append(f"{self.step_label(s0)}: about "
-                                 f"{format_duration(self.tracker.step_eta(s0.id))} left")
+                                 f"{self.tracker.time_left(s0.id)} left")
                 if ahead:
                     names = ", ".join(self.step_label(self.tracker.steps[sid]) for sid in ahead[:3]) + (" …" if len(ahead) > 3 else "")
                     parts.append(f"whole run: not known yet ({names} never timed on this machine)")
@@ -781,6 +786,8 @@ class ProgressPanel(QWidget):
             text = "paused"
         if shown == "passed":
             text = DONE_MARK + text
+        if step.id == self._after_update:
+            text = "after the update"
         to_look = shown == "passed" and step.review_open is not None
         if to_look:
             text += ", review open"
@@ -808,7 +815,7 @@ class ProgressPanel(QWidget):
         label = "" if took is None else format_duration(took)
         eta = self.tracker.step_eta(step.id) if self.tracker else None
         if running and eta is not None and not snap.paused:
-            label += f"  (≈{format_duration(eta)} left)"
+            label += f"  (≈{self.tracker.time_left(step.id)} left)"
         elif running and not snap.paused and not self.tracker.finishing(step.id) and step.rate is not None and step.rate.stalled_for() is not None:
             label += "  (stalled)"
         when = QTableWidgetItem(label)

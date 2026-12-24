@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from fstk.workflow import learned
 from fstk.workflow.stepstate import seen_status
 
 #: Rough seconds per stage for one ~45-minute episode on a modern machine; only used until real timings exist.
@@ -37,6 +38,7 @@ FALLBACK_SECONDS = 120.0
 KEEP_SAMPLES = 9
 MIN_FRACTION_FOR_ETA = 0.03
 MIN_SECONDS_FOR_ETA = 15.0
+LEARN_FROM_S = 60.0             # shorter runs say nothing about how a bar moves
 
 #: The words a person sees for each status, everywhere (Progress, run history, banners, notifications).
 STATUS_WORDS: dict[str, str] = {
@@ -78,6 +80,16 @@ def format_duration(seconds: float | None) -> str:
     return f"{sec}s"
 
 
+def rough_duration(seconds: float) -> str:
+    """A time left, no finer than it is known: "2h 10m" to five minutes, "35m", under ten minutes "6m 20s" to ten
+    seconds."""
+    if seconds >= 3600:
+        return format_duration(round(seconds / 300) * 300)
+    if seconds >= 600:
+        return f"{round(seconds / 60)}m"
+    return format_duration(round(seconds / 10) * 10)
+
+
 def percent(frac: float) -> str:
     """'37%', and below 1% one decimal ('0.4%'), so a long download moves from the start (S01E03 2026-12-11: 0.2%
     of 410 GB read "0%" for a long time)."""
@@ -105,6 +117,7 @@ class FileTransferSnapshot:
     checking_done: int
     rate: float | None
     stalled_for: float | None
+    left_s: float | None = None             # at the speed of the last hour
 
 
 def file_transfer_line(item: FileTransferSnapshot) -> str:
@@ -164,7 +177,8 @@ def file_row(item: FileTransferSnapshot, *, last: bool = False) -> FileRow:
             detail += f" · nothing for {int(item.stalled_for)} s"
         elif item.state == "downloading":
             detail += f" · {speed(item.rate) or 'measuring speed'}"
-            if item.rate and item.rate > 0:
+            left = item.left_s
+            if left is None and item.rate and item.rate > 0:
                 left = max(0, item.total - item.done) / item.rate
     label = item.name.rsplit("-", 1)[-1].strip() or item.name
     return FileRow(label, status, min(max(fraction, 0.0), 1.0), left, detail)
@@ -215,6 +229,8 @@ class Timings:
         self.path = Path(path) if path else None
         self.data: dict[str, list[float]] = {}
         self.rates: dict[str, list[float]] = {}
+        self.runs: dict[str, list[dict]] = {}            # how each finished run went (``learned``): "s", "n", "bar"
+        self._ways: dict[str, tuple[int, list[str]]] = {}
         self._load()
 
     def _load(self) -> None:
@@ -223,8 +239,10 @@ class Timings:
                 raw = json.loads(self.path.read_text(encoding="utf-8"))
                 self.data = {k: [float(x) for x in v] for k, v in raw.get("stages", {}).items()}
                 self.rates = {k: [float(x) for x in v] for k, v in (raw.get("rates") or {}).items()}
-            except (OSError, ValueError, TypeError, AttributeError):
-                self.data, self.rates = {}, {}
+                self.runs = {k: [r for r in v if len(r["bar"]) == learned.GRID + 1 and r["s"] > 0]
+                             for k, v in (raw.get("runs") or {}).items()}
+            except (OSError, ValueError, TypeError, AttributeError, KeyError):
+                self.data, self.rates, self.runs = {}, {}, {}
 
     def usual_rate(self, route: str) -> float | None:
         """This machine's usual speed for ``route`` (median bytes/s of its recent runs), or None: never measured."""
@@ -242,6 +260,38 @@ class Timings:
         vals.append(round(moved / seconds, 1))
         del vals[:-KEEP_SAMPLES]
         self._save()
+
+    def record_run(self, stage: str, seconds: float, points: list[tuple[float, float]], size: int | None) -> None:
+        """A run of ``stage`` from its beginning to its end, for the next one's time left (``learned``)."""
+        if seconds < LEARN_FROM_S or len(points) < 4:
+            return
+        self._load()
+        runs = self.runs.setdefault(stage, [])
+        runs.append({"s": round(seconds, 1), "n": size, "bar": learned.bar_of(points, seconds)})
+        del runs[:-KEEP_SAMPLES]
+        self._ways.pop(stage, None)
+        self._save()
+
+    def left(self, stage: str, elapsed: float, fraction: float, size: int | None = None) -> float | None:
+        """Seconds left of a run that has gone on for ``elapsed``, by the way that did best on earlier runs."""
+        runs = self.runs.get(stage) or []
+        known = self._ways.get(stage)
+        if known is None or known[0] != len(runs):
+            known = self._ways[stage] = (len(runs), learned.best_ways(stage, runs))
+        for way in known[1]:
+            if way == learned.PACE and (fraction < MIN_FRACTION_FOR_ETA or elapsed < MIN_SECONDS_FOR_ETA):
+                continue
+            said = learned.left(way, runs, elapsed, fraction, size=size, shape=learned.SHAPES.get(stage))
+            if said is not None:
+                return said
+        return None
+
+    def usual(self, stage: str, size: int | None = None) -> float | None:
+        """How long the stage usually takes here, for this many captures where that counts."""
+        runs = self.runs.get(stage) or []
+        if size is not None and (sized := [r for r in runs if r.get("n") is not None]):
+            return learned.usual_seconds(sized, size)
+        return self.median(stage)
 
     def median(self, stage: str) -> float | None:
         vals = self.data.get(stage)
@@ -273,7 +323,8 @@ class Timings:
         try:
             from fstk.core.fsio import atomic_write_json
 
-            atomic_write_json(self.path, {"schema": "fstk-timings-v1", "stages": self.data, "rates": self.rates})
+            atomic_write_json(self.path, {"schema": "fstk-timings-v1", "stages": self.data, "rates": self.rates,
+                                          "runs": self.runs})
         except OSError:
             pass                                 # timings are a convenience; never fail a run over them
 
@@ -304,6 +355,8 @@ class StepProgress:
     rate: Any = None                             # fstk.core.rate.RateEstimator: a step that moves bytes
     check_rate: Any = None                       # reading files already here (its own speed, not the download's)
     files: dict[str, FileTransfer] = field(default_factory=dict)
+    points: list[tuple[float, float]] = field(default_factory=list)     # (seconds since the start, bar), thinned
+    size: int | None = None                      # captures it works on, where the time depends on them
     review_open: str | None = None               # done, its review still open: what to look at (ADR 0034)
 
     @property
@@ -384,6 +437,8 @@ class ProgressTracker:
     note: str = ""                               # what the run is doing between steps (e.g. resume checks)
     #: bytes a step not yet started will move (step id → bytes): its estimate is these at the machine's usual speed
     bytes_hint: dict[str, int] = field(default_factory=dict)
+    #: step id → captures it will work on, for a step not started yet
+    size_hint: dict[str, int] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.steps: dict[str, StepProgress] = {}
@@ -455,6 +510,7 @@ class ProgressTracker:
             step.rate = step.check_rate = None
             step.message, step.detail, step.took, step.ran = "", "", None, True
             step.review_open = None
+            step.points, step.size = [], None
             with self._files_lock:
                 step.files.clear()
         elif kind == "progress":
@@ -465,6 +521,10 @@ class ProgressTracker:
             if event.get("start_fraction") is not None:
                 step.start_fraction = min(max(float(event["start_fraction"]), 0.0), 1.0)
             step.message = event.get("message", "") or step.message
+            if event.get("size") is not None:
+                step.size = int(event["size"])
+            if step.fraction is not None and (not step.points or step.fraction >= step.points[-1][1] + 0.005):
+                step.points.append((step.elapsed(now) or 0.0, step.fraction))
             if event.get("bytes_done") is not None:
                 self._bytes(step, event)
             if event.get("file_progress") is not None:
@@ -474,7 +534,7 @@ class ProgressTracker:
             step.detail = str(event.get("detail", ""))
         elif kind in ("step-passed", "review-satisfied"):
             if kind == "step-passed" and step.started is not None:
-                self.timings.record(step.stage, now - step.started)
+                self._learn(step, now)
             if kind == "step-passed" and step.rate is not None and ROUTE_OF_STAGE.get(step.stage):
                 self.timings.record_rate(ROUTE_OF_STAGE[step.stage], step.rate.moved, step.rate.moving_s)
             step.status, step.fraction, step.finished = "passed", 1.0, now
@@ -488,7 +548,7 @@ class ProgressTracker:
             step.review_open = None
         elif kind == "step-awaiting-review":
             if step.started is not None:
-                self.timings.record(step.stage, now - step.started)
+                self._learn(step, now)
             step.status, step.finished, step.detail = WAITING, now, str(event.get("detail", ""))
         elif kind == "step-unblocked":
             step.status, step.finished, step.detail, step.fraction = "pending", None, "", None
@@ -505,6 +565,12 @@ class ProgressTracker:
             step.detail = "; ".join(event.get("issues") or []) or str(event.get("reason", ""))
             with self._files_lock:
                 step.files.clear()
+
+    def _learn(self, step: StepProgress, now: float) -> None:
+        seconds = now - step.started
+        self.timings.record(step.stage, seconds)
+        if not step.start_fraction and step.stage not in ROUTE_OF_STAGE:       # from the beginning, and no download
+            self.timings.record_run(step.stage, seconds, step.points, step.size)
 
     def _file_progress(self, step: StepProgress, event: Mapping[str, Any]) -> None:
         from fstk.core.rate import MOVE, WAIT, RateEstimator
@@ -548,14 +614,14 @@ class ProgressTracker:
             return []
         with self._files_lock:
             return [FileTransferSnapshot(item.name, item.done, item.total, item.state, item.checking_done,
-                                         item.rate.rate(), item.rate.stalled_for())
+                                         item.rate.rate(), item.rate.stalled_for(), item.rate.remaining())
                     for item in step.files.values()]
 
     def active_file_transfers(self) -> list[FileTransferSnapshot]:
         """Active archive files across this run; safe to read from the UI thread."""
         with self._files_lock:
             return [FileTransferSnapshot(item.name, item.done, item.total, item.state, item.checking_done,
-                                         item.rate.rate(), item.rate.stalled_for())
+                                         item.rate.rate(), item.rate.stalled_for(), item.rate.remaining())
                     for step in self.steps.values() if step.stage == "archive-download" and step.status == RUNNING
                     for item in step.files.values()]
 
@@ -643,13 +709,20 @@ class ProgressTracker:
             rate, stalled = self.files_speed(step.id)
             if stalled:
                 return None
-            if rate:                                          # the files' own speeds: agrees with their rows
-                return max(0, step.rate.total - step.rate.done) / rate
+            files = [f for f in self.file_transfers(step.id) if f.state == "downloading"]
+            todo = max(0, step.rate.total - step.rate.done)
+            if len(files) == 1 and files[0].left_s is not None and todo <= 1.01 * (files[0].total - files[0].done):
+                return files[0].left_s                        # the last file: the same time as its own row
+            if rate:
+                steady = step.rate.steady()
+                return todo / (steady or rate)
         if step.rate is not None and step.check_rate is None:
             return step.rate.shown_remaining()                # bytes and their rate: no fraction rule needed
         if step.fraction is None:
             return None
         elapsed = step.elapsed(now) or 0.0
+        if not step.start_fraction:
+            return self.timings.left(step.stage, elapsed, step.fraction, step.size)
         gained = step.fraction - step.start_fraction          # what this run has done itself
         if gained < MIN_FRACTION_FOR_ETA or elapsed < MIN_SECONDS_FOR_ETA:
             return None
@@ -665,6 +738,22 @@ class ProgressTracker:
         if self.bytes_hint[sid] <= 0:
             return 0.0
         return time_for(self.bytes_hint[sid], self.timings.usual_rate(route))
+
+    def time_left(self, sid: str = "") -> str:
+        """A running step's time left as shown, or (no ``sid``) the whole run's: a range while a download is part of
+        it, else one rough figure; "" when it is not known."""
+        from fstk.core.rate import download_span
+
+        now = self.clock()
+        steps = [self.steps[sid]] if sid else list(self.steps.values())
+        whole = self.step_eta(sid) if sid else self._overall_eta(steps, now)
+        if whole is None:
+            return ""
+        loading = [e for s in steps if s.status == RUNNING and s.stage in ROUTE_OF_STAGE
+                   and (e := self.step_eta(s.id)) is not None]
+        if not loading or max(loading) < 600:
+            return rough_duration(whole)
+        return download_span(max(loading), after=max(0.0, whole - max(loading)))
 
     def step_eta(self, sid: str) -> float | None:
         return self._eta_step(self.steps[sid], self.clock())
@@ -747,7 +836,7 @@ class ProgressTracker:
             if s.status != RUNNING and (by_rate := self.usual_time(s.id)) is not None:
                 left[s.id] = by_rate                   # bytes to move at this machine's usual speed
                 continue
-            median = self.timings.median(s.stage)
+            median = self.timings.usual(s.stage, s.size if s.size is not None else self.size_hint.get(s.id))
             if median is None:
                 return None
             elapsed = s.elapsed(now) or 0.0 if s.status == RUNNING else 0.0

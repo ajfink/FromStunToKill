@@ -281,7 +281,9 @@ def local_status(entry: CatalogEntry, profile) -> LocalStatus:
     ep = entry.episode_id
     manifest = profile.episode_state_dir(ep) / "manifest" / "manifest.json"
     if manifest.is_file():
-        if (profile.episode_state_dir(ep) / "removed-from-list.json").is_file():
+        from fstk.workspace.episodes import is_hidden
+
+        if is_hidden(profile, ep):
             # removed from the app's list, its project kept: not a workspace the app can open, so adding it goes
             # through create_from_catalog, which brings it back (Legion 2026-12-14: S04E03 showed "workspace", the
             # picker "opened" it, the app could not select it and began the intake of the episode shown, S04E04)

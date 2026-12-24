@@ -848,6 +848,10 @@ class SharedTree:
                 self.remember_peer(episode, source, handoff,
                                    Remote(status_path.parent, device=source, episode=episode,
                                           token=str(handoff["direct"]["token"])))
+        from .episodes import HIDDEN_MARKER
+
+        with contextlib.suppress(OSError):                # removed from the list here once: it is back
+            (state / HIDDEN_MARKER).unlink(missing_ok=True)
         self.publish(episode, state="active")
         if not fork:
             self.ring(source, why="handoff-taken", episode=episode)

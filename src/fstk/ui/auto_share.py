@@ -236,7 +236,8 @@ class AutoShare:
 
     # ------------------------------------------------------------------ taking
     def incoming(self, item: dict) -> bool:
-        """A hand-off another computer's app made by itself: answered here at once. False: not one of those."""
+        """A hand-off another computer's app made by itself: answered here at once, without asking anybody. False: not
+        one of those, or it could not be answered just now (looked at again at the next check, while it is fresh)."""
         from datetime import UTC, datetime
 
         handoff = item.get("handoff") or {}
@@ -259,7 +260,7 @@ class AutoShare:
         except (FstkError, OSError) as exc:
             LOG.warning("automatic hand-off of %s from %s: %s", episode, name, exc)
             self.w.append_log(f"could not take {episode} from {name}: {exc}", "warn")
-            return True
+            return False
         self.w.append_log(f"took over {episode} from {name} automatically: this computer finishes it sooner")
         self.w.notify("Episode taken over", f"{episode} came from {name}")
         self.w.refresh()

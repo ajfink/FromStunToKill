@@ -29,6 +29,7 @@ from fstk.stages.base import get_stage
 from fstk.tools import process
 from fstk.workflow.engine import Engine, EpisodeWorkspace, load_plan
 from fstk.workflow.stepstate import seen_status, seen_steps
+from fstk.workspace.episodes import is_hidden
 
 LOG_SETTINGS = logging.getLogger("fstk.ui")
 
@@ -1603,12 +1604,11 @@ class Services:
         if root.is_dir():
             for series_dir in sorted(p for p in root.iterdir() if p.is_dir()):
                 for code_dir in sorted(p for p in series_dir.iterdir() if p.is_dir()):
-                    if (code_dir / "manifest" / "manifest.json").is_file() \
-                            and not (code_dir / "removed-from-list.json").is_file():
-                        try:
-                            out.append(EpisodeId.parse(f"{series_dir.name}:{code_dir.name}"))
-                        except FstkError:
-                            continue
+                    if (code_dir / "manifest" / "manifest.json").is_file():
+                        with contextlib.suppress(FstkError):
+                            ep = EpisodeId.parse(f"{series_dir.name}:{code_dir.name}")
+                            if not is_hidden(self.profile, ep):
+                                out.append(ep)
         return out
 
     def manifest_rows(self, episode: str | EpisodeId, *, include_unset: bool = True) -> list[ValueRow]:
@@ -2721,7 +2721,7 @@ class Services:
                              timings=self.timings())
         runner.dvd_gate = self.dvd_wait
         runner.media_gate = self.media_coming       # a taken-over episode waits for its media to come over
-        runner.bytes_hints = self.bytes_hints
+        runner.bytes_hints, runner.size_hints = self.bytes_hints, self.size_hints
         runner.download_queues = self.download_queues
         return runner
 
@@ -3302,6 +3302,8 @@ class Services:
         tracker = ProgressTracker(plan, timings=self.timings())
         with contextlib.suppress(Exception):               # an estimate, never a reason not to show progress
             tracker.bytes_hint = self.bytes_hints(plan)
+        with contextlib.suppress(Exception):
+            tracker.size_hint = self.size_hints(plan)
         return tracker
 
     def bytes_hints(self, plan: dict) -> dict[str, int]:
@@ -3311,6 +3313,22 @@ class Services:
             return {}
         left = self.download_left(plan["episode"])
         return {} if left is None else {sid: left for sid in steps}
+
+    def size_hints(self, plan: dict) -> dict[str, int]:
+        """{step id: captures it will work on}, for steps whose time depends on that and that have not started. With the
+        download still to do, all captures but the last are prepared during it (ADR 0032)."""
+        ep = EpisodeId.parse(str(plan["episode"]))
+        m = self.workspace(ep).store.load()
+        from fstk.workspace.copies import episode_count, in_use
+
+        steps = plan.get("steps") or []
+        loads = any(s.get("stage") == "archive-download" for s in steps)
+        captures = in_use(m) or episode_count(m)
+        if not captures:
+            return {}
+        prepared = 1 if loads else captures
+        n = {"stack-reference": prepared, "efm-decode": prepared, "stack-render": captures}
+        return {s["id"]: n[s["stage"]] for s in steps if s.get("stage") in n}
 
     def download_left(self, episode: str | EpisodeId) -> int | None:
         """Bytes the episode's download still has to fetch: the catalog's download size less what its capture folder
@@ -3430,6 +3448,8 @@ class Services:
         the very moment they are combined."""
         from fstk.workspace.auto_share import COMBINE, choose
         from fstk.workspace.capture_release import captures_needed, decision, master_present
+        from fstk.workspace.episodes import pair_of
+        from fstk.workspace.sides import side_info
         from fstk.workspace.space import GIB
 
         if not self.app_prefs()["auto_share"]:
@@ -3442,8 +3462,12 @@ class Services:
             return None, [self.shared_problem or "no shared folder"]
         if self.frozen_reason(ep):
             return None, ["it is handed off already"]
-        if self.pair_parts(ep):
-            return None, ["it is one part of a pair"]
+        # joined with its other parts at the end, by the computer that has them all; Part II also starts on the DVD
+        # where Part I ends. By its own record, not by whether the other part is here just now
+        if pair_of(m):
+            return None, ["it is one part of a two-part episode, and both are finished on one computer"]
+        if side_info(m):
+            return None, ["it is one side of a film, and all sides are finished on one computer"]
         if [p for p in self.pending_reviews(ep) if not p.after]:
             return None, ["a review of it is still open here"]        # rejected, it would need the captures again
         if decision(ws.state_dir):

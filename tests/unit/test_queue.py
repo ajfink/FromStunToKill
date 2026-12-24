@@ -529,8 +529,8 @@ def test_a_held_item_reads_waiting_for_restart_and_start_anyway_lets_it_run(tmp_
     assert runner.restart_hold(dv) == "held"
     panel = QueuePanel(runner, current_episode=lambda: "DS9:S02E15", episodes=lambda: ["DS9:S02E15"])
     panel.refresh()
-    assert panel.table.item(0, 3).text() == "Waiting for restart"
-    assert "waiting for the app to restart" in panel.table.item(0, 5).text()
+    assert panel.table.item(0, 3).text() == "Paused for app update"
+    assert "paused while the app updates itself" in panel.table.item(0, 5).text()
     assert "restart into a newer version is waiting" in panel.summary.text()
     panel.table.selectRow(0)
     assert not panel.buttons["anyway"].isHidden() and panel.buttons["anyway"].isEnabled()

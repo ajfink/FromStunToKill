@@ -430,7 +430,7 @@ def test_a_restart_mid_download_rechecks_only_the_file_it_stopped_in(server, tmp
     fetched = [p for p, _ in server.requests[n:] if not p.startswith("/metadata")]
     assert len(fetched) == len(incomplete)                             # nothing complete is downloaded again
     assert all(r is not None for p, r in server.requests[n:]
-               if any(name.replace(" ", "%20") in p for name in partial & incomplete))
+               if any(p.endswith("/" + name.replace(" ", "%20")) for name in partial & incomplete))   # not "….tbc.json"
 
 
 class _FlakyNet:

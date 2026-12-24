@@ -369,3 +369,87 @@ def test_a_run_that_waits_behind_another_heavy_step_can_go_too(uncombined, monke
     item.status, item.waiting_turn = "queued", False                 # it has ended
     a.look()
     assert a.services.handoff_record(EP)["auto"]
+
+
+@pytest.mark.gui
+def test_the_receiving_window_takes_it_without_asking_anybody(two, qtbot, monkeypatch):
+    """Owner 2026-12-24: "Confirm that machines opted into the auto-transfer will automatically accept transfers"."""
+    from fstk.core.errors import FstkError
+    from fstk.ui.app import MainWindow
+
+    a, b = two
+    a.queue_runner.store.add(str(EP), "delivery")
+    assert a.auto.decide(str(EP), "stack-render")
+    a.look()
+    w = MainWindow(b.services, actor="b")
+    qtbot.addWidget(w)
+    taken, asked = [], []
+    monkeypatch.setattr(w, "ask_incoming_handoff", asked.append)
+    monkeypatch.setattr(w, "_after_takeover", lambda ep, report: taken.append(ep))
+    w._handoff_asking = True                              # a question about another hand-off has been open for hours
+    real, tries = b.services.adopt, []
+
+    def adopt(*args, **kw):
+        tries.append(1)
+        if len(tries) == 1:
+            raise FstkError("the shared folder did not answer")
+        return real(*args, **kw)
+
+    monkeypatch.setattr(b.services, "adopt", adopt)
+    items = b.services.incoming_handoffs()
+    w._incoming_loaded(items)
+    assert not taken                                      # not given up: the next look tries again
+    w._incoming_loaded(items)
+    w._incoming_loaded(items)
+    assert taken == [str(EP)] and len(tries) == 2 and not asked
+    assert a.services.handoff_record(EP)["taken_by"]
+
+
+def test_the_parts_of_one_story_stay_together(two, monkeypatch):
+    """Owner 2026-12-24: "How are two-part/dual episodes handled". Also when the other part is not here (any more)."""
+    a, _b = two
+    with monkeypatch.context() as mp:
+        mp.setattr("fstk.workspace.sides.side_info", lambda m: {"side": 1, "sides": 2})
+        assert "side of a film" in a.services.auto_share_offer(EP, just_combined=True)[1][0]
+    with a.services.workspace(EP).store.transaction(by="t", reason="linked") as m:
+        m.doc["sources"]["pair"] = {"parts": ["VOY:S01E01", "VOY:S01E02"], "part": 1, "title": "Caretaker"}
+    offer, why = a.services.auto_share_offer(EP, just_combined=True)
+    assert offer is None and "two-part episode" in why[0]
+
+
+@pytest.mark.gui
+@pytest.mark.parametrize("left_by", ["before", "an older version"])
+def test_an_episode_removed_here_once_is_listed_as_soon_as_it_is_taken_over(two, qtbot, monkeypatch, left_by):
+    """Legion 2026-12-24, S02E04: its files were arriving and it was not in the list, because this computer had had it
+    before and removed it from the list. Owner: "this should be created right away so the user can add its steps"."""
+    import os
+
+    from fstk.ui.app import MainWindow
+    from fstk.workspace.episodes import HIDDEN_MARKER, is_hidden
+
+    a, b = two
+    folder = b.services.profile.episode_state_dir(EP)
+    folder.mkdir(parents=True, exist_ok=True)
+    marker = folder / HIDDEN_MARKER
+    marker.write_text("{}")
+    os.utime(marker, (1_760_000_000, 1_760_000_000))
+    a.services.handoff(EP, to=SharedTree(b.services.profile).device, actor="a", send_media=True, via="direct")
+    w = MainWindow(b.services, actor="b")
+    qtbot.addWidget(w)
+    monkeypatch.setattr(w, "_handoff_choice_incoming", lambda item: "accept")
+    monkeypatch.setattr(w, "move_media", lambda *args, **kw: None)
+    w._incoming_loaded(b.services.incoming_handoffs())
+    if left_by != "before":                             # taken over by CP306: the note is still there, older
+        marker.write_text("{}")
+        os.utime(marker, (1_760_000_000, 1_760_000_000))
+        w.refresh()
+    assert [w._canonical(w.episodes.item(i)) for i in range(w.episodes.count())] == [str(EP)] and w.episode == str(EP)
+    assert not marker.exists()
+    w._media_progress = {str(EP): {"how": "bring", "done": 13, "total": 100}}
+    w._label_episode_of(str(EP))
+    assert "files arriving 13%" in w.episodes.item(0).text()
+    w._media_progress = {}                              # (closing would ask about a transfer)
+    w.services.enqueue_plan(w.services.write_intake_plan(str(EP)))       # its steps can be queued meanwhile
+    assert "come over" in w.services.media_coming(EP) or w.services.media_coming(EP) == ""
+    marker.write_text("{}")                             # removed from the list again, after it came
+    assert is_hidden(b.services.profile, EP) and b.services.episodes() == []

@@ -279,3 +279,45 @@ def test_a_new_copy_that_dies_at_once_leaves_its_words_in_the_restart_log(tmp_pa
         time.sleep(0.1)
     text = log.read_text()
     assert "--- restart " in text and "SyntaxError: unexpected EOF" in text
+
+
+def test_the_update_pause_says_what_it_is_and_what_it_waits_for(tmp_path, qtbot, monkeypatch):
+    """Owner 2026-12-24: S02E06 stood before its encode because the app was about to update. The Progress tab said
+    "Stopped at Encode video: the run was interrupted; run again to continue", with a red cross on two stages."""
+    from fstk.workflow.progress import ProgressTracker
+    from fstk.workflow.queue import QUEUED, Item
+
+    svc, _plan, MainWindow, ep = _window(tmp_path, qtbot)
+    w = MainWindow(svc, actor="op")
+    qtbot.addWidget(w)
+    ep = str(ep)
+    w.select_episode(ep)
+    plan = {"job": "delivery-x", "episode": ep, "steps": [
+        {"id": "video-quality", "stage": "video-quality", "after": []},
+        {"id": "encode", "stage": "encode-final", "after": []}, {"id": "qc", "stage": "qc-report", "after": ["encode"]}]}
+    t = ProgressTracker(plan)
+    t.load_state({"steps": {"video-quality": {"status": "passed"}, "encode": {"status": "interrupted"},
+                            "qc": {"status": "interrupted"}}})
+    w.tracker = t
+    w.progress_panel.set_tracker(t)
+    item = Item(id="q1", episode=ep, job="delivery-x", kind="delivery", status=QUEUED, plan="p", added_utc="2026-12-24T00:00:00+00:00")
+    w.queue_runner.store.items = [item]
+    monkeypatch.setattr(w, "restart_app", lambda: None)
+    w._new_version = "CP306"
+    w._media_progress = {"DS9:S02E04": {"how": "bring", "done": 1, "total": 2}}
+    w.queue_runner.hold_new = True
+    w.progress_panel.refresh()
+    w._label_episode_of(ep)
+    panel = w.progress_panel
+    assert panel.headline.text() == "Paused for an app update; continues by itself with Encode video"
+    assert "updates to CP306" in panel.detail.text() and "S02E04's files to finish copying" in panel.detail.text()
+    assert "don't have to do anything" in panel.detail.text() and "interrupted" not in panel.headline.text()
+    status = {panel.table.item(r, 0).text(): panel.table.item(r, 1).text() for r in range(panel.table.rowCount())
+              if panel.table.item(r, 1)}
+    assert status["Encode video"] == "after the update" and status["Check the file"] == "pending"
+    assert "paused for the app update" in next(w.episodes.item(i).text() for i in range(w.episodes.count())
+                                               if w._canonical(w.episodes.item(i)) == ep)
+    w.queue_runner.hold_new = False
+    w._media_progress = {}
+    panel.refresh()
+    assert "update" not in panel.headline.text() + panel.detail.text()

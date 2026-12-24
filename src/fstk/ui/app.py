@@ -513,6 +513,7 @@ class MainWindow(QMainWindow):
         self._queued_plans: list[str] = []
         self._running_plan: str | None = None
         self.progress_panel = ProgressPanel()
+        self.progress_panel.update_pause = self.update_pause
         self.progress_panel.final_file_source = lambda: self.services.final_file(self.episode) if self.episode else None
         self.progress_panel.earlier_source = getattr(self.services, "earlier_steps", None)
         self.progress_panel.reveal_file.connect(lambda p: self.reveal_file(Path(p)))
@@ -1048,6 +1049,12 @@ class MainWindow(QMainWindow):
             with contextlib.suppress(FstkError, OSError, ValueError, KeyError):
                 stage = self.services.current_stage(canonical)
             status, tn = f"{stage + ' · ' if stage else ''}running {self.tracker.snapshot().overall:.0%}", "busy"
+        if self._held_for_update(canonical) == "held":
+            status, tn = "paused for the app update", "info"
+        moving = (getattr(self, "_media_progress", None) or {}).get(canonical)
+        if moving is not None:                              # a hand-off's files on their way: what this episode does now
+            share = f" {moving['done'] / moving['total']:.0%}" if moving.get("total") else ""
+            status, tn = ("files arriving" if moving["how"] == "bring" else "files being sent") + share, "busy"
         code = canonical.split(":", 1)[-1]
         head = (title or code) if _is_film(canonical) else f"{code}  {title}"
         item.setText(f"{head}\n    {status}" if status else head)
@@ -1959,6 +1966,7 @@ class MainWindow(QMainWindow):
             return False
         self.code_watch.stop()
         newer = f"A newer version ({now.label()})" if now.key != RUNNING.key else "A newer version"
+        self._new_version = now.label()
         LOG.info("the app's folder now holds %s (this window runs %s)", now.text(), RUNNING.text())
         self.append_log(f"the app's folder now holds {now.label()} (this window runs {RUNNING.label()}); restart to "
                         "use it")
@@ -2019,6 +2027,41 @@ class MainWindow(QMainWindow):
                         "step by itself.", "info",
                         [("Don't restart", self.cancel_restart_when_idle)], kind="app")
 
+    def _held_for_update(self, episode: str | None) -> str:
+        """How the app's waiting restart affects the episode's run: "held", "last-step" or ""."""
+        runner = getattr(self, "queue_runner", None)
+        if not episode or runner is None or not runner.hold_new:
+            return ""
+        holds = [runner.restart_hold(i) for i in list(runner.store.items) if i.episode == episode]
+        return next((h for h in ("last-step", "held") if h in holds), "")
+
+    def update_pause(self) -> tuple[str, str] | None:
+        """What the Progress tab says while the app's own update holds the episode on screen: (headline, a line under
+        it). Owner 2026-12-24, on S02E06 reading "Stopped at Encode video: the run was interrupted; run again to
+        continue": "that's the update pause - make that clearer"."""
+        how = self._held_for_update(self.episode)
+        if not how:
+            return None
+        new = getattr(self, "_new_version", "") or "the new version"
+        if how == "last-step":
+            return "", f"after this step the app updates to {new} and carries on by itself"
+        runner, waits = self.queue_runner, []
+        for i in list(runner.store.items):
+            if runner.restart_hold(i) == "last-step":
+                waits.append(f"{i.episode.split(':')[-1]}'s running step")
+        moving = [e.split(":")[-1] for e in (getattr(self, "_media_progress", None) or {})]
+        waits += [f"{e}'s files to finish copying" for e in moving]
+        if not moving and self.transfers_here():
+            waits.append("a file transfer to finish")
+        name = ""
+        if self.tracker is not None:
+            step = next((s for s in self.tracker.steps.values() if not s.done), None)
+            name = self.progress_panel.step_label(step) if step is not None else ""
+        why = f"The app updates to {new} " + (f"when nothing is in the way: it waits for {' and '.join(waits)}." if waits
+                                              else "in a moment.")
+        return (f"Paused for an app update; continues by itself{f' with {name}' if name else ''}",
+                f"{why} You don't have to do anything. To go on before that: Queue tab › Start anyway")
+
     def cancel_restart_when_idle(self) -> None:
         if getattr(self, "_idle_watch", None) is not None:
             self._idle_watch.stop()
@@ -2034,6 +2077,9 @@ class MainWindow(QMainWindow):
         if not self.busy_or_moving():               # a file transfer would be cut off (owner 2026-12-01)
             self._idle_watch.stop()
             self.restart_app()
+        elif self._held_for_update(self.episode):
+            self.update_progress()                  # what it still waits for
+            self._label_episode_of(self.episode)
 
     def restart_app(self) -> None:
         """Start a fresh copy of the app and close this one (only when nothing is running here)."""
@@ -2946,6 +2992,7 @@ class MainWindow(QMainWindow):
                 self.show_episode(episode)
 
         bridge.step.connect(lambda text: self.set_banner(text, "info", [("Stop", cancel.set)]))
+        bridge.step.connect(lambda _text: self._label_episode_of(episode))
         bridge.done.connect(finished)
         self._media_jobs[episode] = cancel
         LOG.info("%s %s: started%s", how, episode, " (automatic retry)" if quiet else "")
@@ -4040,15 +4087,18 @@ class MainWindow(QMainWindow):
         asked = getattr(self, "_handoffs_asked", None)
         if asked is None:
             asked = self._handoffs_asked = set()
+        for item in items or []:
+            # sent by the other app itself: answered without asking, also while a question about another hand-off is
+            # still open on screen (it may be nobody's turn at this computer for hours)
+            if self._handoff_key(item) not in asked and self.auto_share.incoming(item):
+                asked.add(self._handoff_key(item))
         if getattr(self, "_handoff_asking", False):
             return
         for item in items or []:
             key = self._handoff_key(item)
-            if key in asked:
+            if key in asked or (item.get("handoff") or {}).get("auto") is not None:
                 continue
             asked.add(key)
-            if self.auto_share.incoming(item):           # sent by the other app itself: answered without asking
-                continue
             self._handoff_asking = True
             try:
                 self.ask_incoming_handoff(item)
@@ -4790,7 +4840,8 @@ class MainWindow(QMainWindow):
                 self.progress_panel.set_tracker(None)
                 return
             view = self.services.progress_tracker(plan)   # its steps, before it starts
-            view.note = "waiting in the queue" if waiting.status != "running" else "starting in the queue"
+            view.note = ("" if self._held_for_update(self.episode) else "waiting in the queue"
+                         if waiting.status != "running" else "starting in the queue")
             self.tracker = view
             self.progress_panel.set_tracker(view)
             return
@@ -4802,7 +4853,8 @@ class MainWindow(QMainWindow):
         job = self._picked_job or current
         queued_item = self.services.queue_item(episode)
         if queued_item is not None and queued_item.job:
-            mark = {"running": " · running in the queue", "queued": " · next in the queue",
+            mark = {"running": " · running in the queue", "queued": " · paused for the app update"
+                    if self._held_for_update(self.episode) == "held" else " · next in the queue",
                     "held": " · waiting in the queue"}.get(queued_item.status, " · in the queue")
             runs = [(j, label + (mark if j == queued_item.job else "")) for j, label in runs]
         self.progress_panel.set_runs(runs, job)
@@ -4847,7 +4899,7 @@ class MainWindow(QMainWindow):
             if in_queue:
                 view.note = f"running in the queue ({queued.kind})"
             elif queued is not None and queued.status in ("queued", "held"):
-                view.note = "waiting in the queue"       # its saved result is shown, but it is not running yet
+                view.note = "" if self._held_for_update(episode) else "waiting in the queue"       # its saved result is shown, but it is not running yet
             self.tracker = view
             self.progress_panel.set_tracker(view)
         else:

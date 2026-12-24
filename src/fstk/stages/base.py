@@ -121,19 +121,20 @@ class StageContext:
 
     def report(self, fraction: float | None = None, message: str = "", *, start: float | None = None,
                bytes_done: int | None = None, bytes_total: int | None = None, phase: str | None = None,
-               file_progress: dict[str, Any] | None = None) -> None:
+               file_progress: dict[str, Any] | None = None, size: int | None = None) -> None:
         """``start``: the share of the work already done when this run began (a resumed download). The time left
         is then worked out from what this run has done since, not from what was already on disk.
 
         ``bytes_done``/``bytes_total``/``phase`` (``fstk.core.rate``: move, check or wait): a step that moves bytes
-        says how many, so the time left comes from its transfer rate (owner 2026-12-14)."""
+        says how many, so the time left comes from its transfer rate (owner 2026-12-14). ``size``: the captures the step
+        works on, said once at its start, so its time is compared with runs of that many (ADR 0037)."""
         from fstk.tools.process import PAUSE
 
         PAUSE.wait_while_paused(self.cancel)
         if start is None:
             start = self.start_fraction
         extra = {k: v for k, v in (("bytes_done", bytes_done), ("bytes_total", bytes_total), ("phase", phase),
-                                   ("file_progress", file_progress))
+                                   ("file_progress", file_progress), ("size", size))
                  if v is not None}
         if self.progress:
             if message:

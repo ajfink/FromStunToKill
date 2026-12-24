@@ -786,7 +786,7 @@ def test_a_film_shows_its_title_not_a_code_and_tooltips_start_plainly(qtbot):
     assert _is_film("FILM:ALIENS-1986") and not _is_film("DS9:S01E01")
     fake = SimpleNamespace(services=SimpleNamespace(title=lambda ep: "Aliens (1986)",
                                                     episode_status=lambda ep: ("Picture · running 40%", "busy")),
-                           run_episode=None, tracker=None)
+                           run_episode=None, tracker=None, _held_for_update=lambda ep: "")
     item = QListWidgetItem()
     MainWindow._label_episode(fake, item, "FILM:ALIENS-1986")
     assert item.text().startswith("Aliens (1986)\n") and "ALIENS-1986" not in item.text()

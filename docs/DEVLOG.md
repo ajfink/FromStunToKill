@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP306 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP296 (CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
+**HEAD:** CP307 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP306 (CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
 **Updated:** 2026-12-22 by Claude (CP284: optional BT.470M → BT.709 conversion; earlier: 2026-12-21 by Claude (CP265: borderline LaserDisc sound timing is now a review, not a dead end; earlier: 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).))
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP307 (Claude): times left learned from earlier runs, downloads as a range (ADR 0037); automatic hand-offs are taken also while a question is on screen; parts of one story stay together; the pause for an app update says so.
 - CP306 (Claude): episodes can go to a faster computer with their captures (second setting); a stopped run shows one failure, not six; reviews of other episodes named; messages without internal names.
 - CP305 (Claude): lighter steps run beside heavy ones; the run goes on while a review waits; one episode downloads at a time, with three or four files when faster; combined episodes can go to a faster computer by themselves (ADR 0033-0036).
 - CP304 (Claude): a combined master handed over from another computer is used as it is, also when the captures are deleted.
@@ -5693,3 +5694,13 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Reviews tab (U3):** "Also waiting for you: S03E17 — ..." with links; the empty page speaks of this episode only.
 - **Internal names:** `step_help.plain` turns step ids, recorded values and files in messages into the names on screen (Queue, Progress, banners, notifications). The log keeps the original. Files and values has readable names. Orc's "expected one Loaded line per capture" now names the captures not read.
 - Full suite on Linux: 1661 passed, 3 skipped; ruff passed.
+
+## CP307 — times left learned from earlier runs; two gaps in automatic sending (2026-12-24)
+
+- **Owner:** "Yes" to the better time estimates (T2-T4). ADR 0037, with the replay on the logs.
+- **Owner:** "Confirm that machines opted into the auto-transfer will automatically accept transfers." They do. Two gaps closed: an open question about another hand-off held the automatic one up, and a hiccup of the shared folder during the takeover was not tried again.
+- **Owner:** "How are two-part/dual episodes handled by the auto-transfer approach?" Never sent. That was decided by whether both parts were on this computer; it now goes by the episode's own record, so a part whose other half has gone is not sent either. Same for the sides of a film.
+  Owner: "Two-part episodes should stay on the originating machine for now."
+- **Owner:** S02E04's files were arriving on the Legion "but an episode entry isn't in the episode list". Reproduced with a note `removed-from-list.json` left from when a computer had the episode before: taking an episode over did not clear it. It does now, a note older than the takeover is ignored and removed, and the list says "files arriving 27%".
+- **Owner:** S02E06 read "Stopped at Encode video: the run was interrupted; run again to continue" while the app waited to update: "that's the update pause - make that clearer". The Progress tab, the episode list and the queue now say that the app updates itself, what it waits for, and that the run goes on by itself. When the pause happens is unchanged.
+- Full suite on Linux: 1674 passed, 3 skipped; ruff passed.

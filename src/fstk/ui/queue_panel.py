@@ -271,8 +271,8 @@ class QueuePanel(QWidget):
             hold = holds[it.id]
             now = it.step if it.status == RUNNING else it.detail
             if hold == "held":
-                now = ("waiting for the app to restart into a newer version (it restarts when the work running now "
-                       "reaches the end of its step); starts after the restart, or use Start anyway")
+                now = ("paused while the app updates itself: it restarts at the end of the step running now (and when no "
+                       "files are being copied), then this goes on by itself. Start anyway goes on now")
             elif it.kind == "intake" and it.status in (QUEUED, "held") and (est := self._download_text(it.episode)):
                 now = f"{now} · download: {est}" if now else f"download: {est}"
             elif hold == "last-step":
@@ -287,7 +287,7 @@ class QueuePanel(QWidget):
                 now = "\n".join([now, *(f"  • {file_transfer_line(f)}" for f in file_lines)] if now
                                 else [f"  • {file_transfer_line(f)}" for f in file_lines])
             cells = [str(r + 1), it.episode, KIND_SHORT.get(it.kind, it.kind),
-                     "Waiting for restart" if hold == "held" else status_text(it),
+                     "Paused for app update" if hold == "held" else status_text(it),
                      None, now, _local(it.added_utc)]
             for c, text in enumerate(cells):
                 if c == 4:

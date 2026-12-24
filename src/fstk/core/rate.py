@@ -4,8 +4,9 @@
 already here (``check``), or waiting (``wait``: a retry, a pause). Only time spent moving counts toward the
 rate, and only bytes moved in this run (a resumed download does not count what was already on disk).
 
-The rate blends the last ``WINDOW_S`` seconds (a change shows quickly) with the whole run (it stays steady). A time
-left is given only with a basis: ``MIN_MOVING_S`` of moving and ``MIN_BYTES`` moved. After ``STALL_S`` with no
+The rate shown blends the last ``WINDOW_S`` seconds (a change shows quickly) with the whole run (it stays steady). The
+time left goes by the last hour (``STEADY_S``): on 17 downloads of four hours and more that was as close as the shown
+rate, and it moved about five times less from one look to the next (ADR 0037). A time left is given only with a basis: ``MIN_MOVING_S`` of moving and ``MIN_BYTES`` moved. After ``STALL_S`` with no
 bytes while moving it says "stalled" instead of a time. The figure a person sees is updated at most every
 ``SHOW_EVERY_S`` and only when it changed noticeably, so it does not jitter.
 
@@ -19,6 +20,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 WINDOW_S = 60.0
+STEADY_S = 3600.0
+STEADY_FROM_S = 300.0          # moving for less than this: the shown rate is all there is
+SAMPLE_S = 10.0
 MIN_MOVING_S = 10.0
 MIN_BYTES = 64 * 1024 * 1024
 STALL_S = 30.0
@@ -40,6 +44,7 @@ class RateEstimator:
     _last_t: float | None = None
     _last_progress_t: float | None = None
     _window: deque = field(default_factory=deque)       # (moving seconds, moved bytes)
+    _hour: deque = field(default_factory=deque)         # the same, one sample every ``SAMPLE_S``, over ``STEADY_S``
     _shown: float | None = None
     _shown_t: float | None = None
 
@@ -60,6 +65,10 @@ class RateEstimator:
             self._window.append((self.moving_s, self.moved))
             while self._window and self.moving_s - self._window[0][0] > WINDOW_S:
                 self._window.popleft()
+            if not self._hour or self.moving_s - self._hour[-1][0] >= SAMPLE_S:
+                self._hour.append((self.moving_s, self.moved))
+                while len(self._hour) > 2 and self.moving_s - self._hour[1][0] >= STEADY_S:
+                    self._hour.popleft()
         elif self.phase == MOVE:
             self._last_progress_t = None                       # leaving the moving phase: no stall is building up
         self.phase = phase
@@ -84,6 +93,14 @@ class RateEstimator:
                 return 0.5 * (b1 - b0) / (t1 - t0) + 0.5 * whole
         return whole
 
+    def steady(self) -> float | None:
+        """Bytes per second over the last hour of moving, for a time left; the shown rate until there is enough."""
+        if self._hour:
+            t0, b0 = self._hour[0]
+            if self.moving_s - t0 >= STEADY_FROM_S:
+                return (self.moved - b0) / (self.moving_s - t0)
+        return self.rate()
+
     def stalled_for(self) -> float | None:
         """Seconds without a byte while moving, once that is past ``STALL_S``."""
         if self.phase != MOVE or self._last_progress_t is None:
@@ -93,7 +110,7 @@ class RateEstimator:
 
     def remaining(self) -> float | None:
         """Seconds left at the current rate, or None (no basis, stalled, or no total)."""
-        rate = self.rate()
+        rate = self.steady()
         if rate is None or not rate > 0 or self.total is None or self.done is None or self.stalled_for():
             return None
         return max(0, self.total - self.done) / rate
@@ -128,6 +145,25 @@ def about(seconds: float | None) -> str:
         return f"about {minutes} min"
     h, m = divmod(round(s / 300) * 5, 60)                     # to 5 minutes past an hour
     return f"about {h} h" + (f" {m:02d} min" if m else "")
+
+
+#: where a download's true time left lay for the middle half of the estimates (17 downloads, 24 December): the Archive's
+#: speed changes through the day, and one figure would promise more than anybody knows
+DOWNLOAD_RANGE = (0.8, 1.4)
+
+
+def download_span(seconds: float, after: float = 0.0) -> str:
+    """"3–5 h", "25–45 min" for a download's time left; ``after``: what follows it, which is known better."""
+    low, high = (max(0.0, seconds) * k + after for k in DOWNLOAD_RANGE)
+    if high < 90 * 60:
+        lo, hi = max(5, round(low / 300) * 5), max(10, round(high / 300) * 5)
+        return f"{lo}–{hi} min"
+
+    def hours(s: float) -> str:
+        whole, half = divmod(max(1, round(s / 1800)), 2)
+        return (str(whole) if whole else "") + ("½" if half else "")
+    a, b = (hours(low), hours(high)) if high < 8 * 3600 else (str(max(1, round(low / 3600))), str(round(high / 3600)))
+    return f"{a}–{b} h"
 
 
 def speed(rate: float | None) -> str:

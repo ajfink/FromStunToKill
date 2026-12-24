@@ -566,6 +566,7 @@ class EfmDecode(Stage):
 
         if not todo:
             return {}
+        ctx.report(kept / count if count else 0.0, "starting", size=len(todo))
         progress = _load_progress(ctx)
         lock = threading.Lock()
         parts: dict[str, float] = {it["label"]: 0.0 for it in todo}

@@ -230,6 +230,7 @@ class StackReference(Stage):
         maps: dict[str, str] | None = None      # frame maps measured by the previous pass, kept for the next
         reuse = plan.params.get("reuse_frame_maps", True) is not False
         maps_from = "kept from the previous pass"
+        ctx.report(0.0, "preparing", size=len(labels))        # fewer when some were measured during the download
         early = self._early_maps(ctx, labels, paths, plan.data.get("system")) if reuse else None
         if early is not None:                   # measured one by one, most of them during the download (ADR 0032)
             maps, maps_from = early, "measured capture by capture"
@@ -352,6 +353,7 @@ class StackReference(Stage):
         if not maps:
             return None
         missing = [x for x in labels if x not in maps]
+        ctx.report(0.0, "the captures measured during the download are kept", size=len(missing))
         for i, label in enumerate(missing):
             ctx.check_cancel()
             had = len(maps)
@@ -704,6 +706,7 @@ class StackRender(Stage):
             render_target = tmp_render
             master.parent.mkdir(parents=True, exist_ok=True)
             if finished is None:
+                ctx.report(0.0, "starting", size=len(labels))
                 ctx.report(None, (f"Orc render of {len(labels)} captures (lossless FFV1)" if len(labels) > 1 else
                                   f"Orc decode of the one capture {labels[0]}, nothing to stack (lossless FFV1)")
                            + ("; dropouts corrected" if dropouts else ""))

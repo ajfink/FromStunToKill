@@ -6,6 +6,7 @@ capture filenames are recorded with their source and stay hints until confirmed.
 """
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -93,7 +94,23 @@ HIDDEN_MARKER = "removed-from-list.json"
 
 
 def is_hidden(profile, episode: EpisodeId) -> bool:
-    return (profile.episode_state_dir(episode) / HIDDEN_MARKER).is_file()
+    """Removed from the list, and not come back since. An episode taken over from another computer after that is wanted:
+    the note was left from when this computer had it before (Legion 2026-12-24, S02E04: its files were arriving and it
+    was not in the list). The note then goes."""
+    folder = profile.episode_state_dir(episode)
+    marker, adopted = folder / HIDDEN_MARKER, folder / "adopted.json"
+    try:
+        hidden = marker.stat().st_mtime_ns
+    except OSError:
+        return False
+    try:
+        back = adopted.stat().st_mtime_ns >= hidden
+    except OSError:
+        back = False
+    if back:
+        with contextlib.suppress(OSError):
+            marker.unlink()
+    return not back
 
 
 def hide(profile, episode: EpisodeId, *, actor: str) -> Path:

@@ -24,7 +24,7 @@ from fstk.core.fsio import atomic_write_json, read_json
 from fstk.core.timeutil import utc_now_iso
 from fstk.media.rates import PICTURES, rates_for
 
-from .base import ArtifactExists, Stage, StepOutput, StepPlan, register
+from .base import SKIPPED_BY, ArtifactExists, Stage, StepOutput, StepPlan, register, skips_reviews
 
 TREK = ("DS9", "VOY", "TNG")
 CHOICE_FILE = "picture-choice.json"
@@ -95,6 +95,8 @@ class PictureChoice(Stage):
             choice, when, by = recorded, str(on_file.get("chosen_utc") or ""), str(on_file.get("by") or "measured")
         if choice is None and not ask:
             choice, by = recommended, "measured"
+        if choice is None and skips_reviews(ctx.profile):
+            choice, by = recommended, SKIPPED_BY
         summary = (f"picture: {describe(choice, system)}" if choice else
                    f"choose how the picture is delivered (recommended: {describe(recommended, system)})")
         return StepPlan(self.id, params, inputs=[cadence_path], outputs=[choice_file] if choice else [],

@@ -22,7 +22,7 @@ from fstk.core.errors import ArtifactError, GateError
 from fstk.core.fsio import atomic_write_bytes, atomic_write_json, read_json
 from fstk.core.timeutil import utc_now_iso
 
-from .base import ArtifactExists, Stage, StepOutput, StepPlan, ValueSet, register
+from .base import SKIPPED_BY, ArtifactExists, Stage, StepOutput, StepPlan, ValueSet, register, skips_reviews
 from .programme_start import THUMB_H, THUMB_W, THUMBS, _master
 
 CHOICE_FILE = "programme-end-choice.json"
@@ -100,6 +100,7 @@ class ProgrammeEnd(Stage):
         else:
             summary = f"record where the side ends: {end}"
         return StepPlan(self.id, params, inputs=[master], outputs=[choice_file] if end is not None or recorded else [],
+                        optional_outputs=[] if end is not None or recorded else [choice_file],
                         input_scope={str(master): "head-tail"}, summary=summary,
                         data={"end": end, "chosen_utc": when, "master": str(master), "choice_file": str(choice_file),
                               "thumbs": str(thumbs), "frames": int(m.require("stack.frames")),
@@ -116,8 +117,11 @@ class ProgrammeEnd(Stage):
                     self.thumbnails(ctx, d)          # so the choice can be changed from Episode › Side end…
                 return out
             self.thumbnails(ctx, d)
-            raise GateError("choose where this side ends: pick one of the 120 thumbnails of its last two minutes, or "
-                            "cut only black at the side change (Episode › Side end…)")
+            if skips_reviews(ctx.profile):
+                d = {**d, "end": "auto", "by": SKIPPED_BY}      # cut only black at the side change
+            else:
+                raise GateError("choose where this side ends: pick one of the 120 thumbnails of its last two minutes, or "
+                                "cut only black at the side change (Episode › Side end…)")
         end, rate, frames = d["end"], _master(d), int(d["frames"])
         if end == "all":
             frame = frames
@@ -129,13 +133,13 @@ class ProgrammeEnd(Stage):
             raise GateError(f"the master has {frames} frames; that end (frame {frame}) is outside it")
         now = utc_now_iso()
         choice = {"schema": "fstk-programme-end-v1", "end": end, "master_frame": frame,
-                  "before_end_s": round(float((frames - frame) / rate), 3), "by": ctx.actor,
+                  "before_end_s": round(float((frames - frame) / rate), 3), "by": d.get("by") or ctx.actor,
                   "chosen_utc": d.get("chosen_utc") or now, "utc": now}
         atomic_write_json(d["choice_file"], choice)
         out = StepOutput(report=Path(d["choice_file"]))
         out.measure("video.programme_end",
                     {k: choice[k] for k in ("end", "master_frame", "before_end_s", "by", "chosen_utc")},
-                    note=f"chosen by {ctx.actor}: {describe(choice)}")
+                    note=f"chosen by {choice['by']}: {describe(choice)}")
         out.notes.append(f"side ends {describe(choice)}")
         return out
 

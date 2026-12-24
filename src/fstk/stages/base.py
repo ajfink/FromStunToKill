@@ -311,6 +311,15 @@ class StepOutput:
         self.measurements.append(Measurement(key, value, ev, note))
 
 
+def skips_reviews(profile) -> bool:
+    """Settings › Processing › "Skip human reviews" is on (off unless the person turned it on; ADR 0031)."""
+    return (getattr(profile, "ui", None) or {}).get("skip_reviews") is True
+
+
+#: who made a choice the app took by itself because reviews are skipped
+SKIPPED_BY = "FromStunToKill (reviews are skipped)"
+
+
 # ------------------------------------------------------------------------------ stage base
 class Stage:
     id: ClassVar[str] = ""
@@ -329,6 +338,11 @@ class Stage:
     def review_waived(outputs: list[Path]) -> str | None:
         """For a step already waiting for this stage's review: why it no longer needs one (a rule changed since it
         was held), or None. The engine then commits it as if approved, and says why."""
+        return None
+
+    def must_be_reviewed(self, outputs: list[Path]) -> str | None:
+        """Why this result waits for a person even with "Skip human reviews" on: a check failed, which is an error and
+        not a judgment. None: it may go on."""
         return None
 
     def __init_subclass__(cls, **kw) -> None:

@@ -55,6 +55,7 @@ from fstk.stages.base import (
     get_stage,
     input_scope_for,
     output_scope_for,
+    skips_reviews,
 )
 from fstk.tools.process import PAUSE
 from fstk.workspace.space import SpaceLedger
@@ -585,6 +586,17 @@ class Engine:
             waived = stage.review_waived(outputs)
             if waived:
                 return True, f"review {stage.review}: {waived}"
+        if not status.satisfied and self.state["steps"][sid].get("review_skipped") and \
+                self.state["steps"][sid].get("status") != "running":
+            return True, self.state["steps"][sid].get("review_detail", "")      # skipped when it was made: stands
+        if not status.satisfied and status.state != "rejected" and skips_reviews(self.profile):
+            why = stage.must_be_reviewed(outputs)
+            if why is None:
+                self.state["steps"][sid].update(review_skipped=utc_now_iso(), review_needed=False)
+                LOG.info("review skipped (Settings) job=%s step=%s review=%s: %s", self.job, sid, stage.review,
+                         status.state)
+                return True, f"review {stage.review}: skipped (Settings › Processing)"
+            return False, f"review {stage.review}: {why}"
         return status.satisfied, f"review {stage.review}: {status.state} {'; '.join(status.reasons)}"
 
     def _rejected_here(self, sid: str) -> bool:
@@ -795,6 +807,7 @@ class Engine:
             if st["status"] == "awaiting-review":
                 ok, _why = self._review_ok(s["id"])
                 if ok:
+                    st["review_detail"] = _why
                     self._commit_pending(s["id"])
                     st["status"] = "passed"
                     self._emit("review-satisfied", step=s["id"])
@@ -848,7 +861,7 @@ class Engine:
         why = stage.still_current(held) or stage.input_replaced(held, m)
         if why:
             return why
-        if stage.review:
+        if stage.review and _review_was_needed(held):
             outputs = [Path(fp["path"]) for fp in held.get("outputs", [])]
             if not self.ws.approvals.status(stage.review, manifest=m, expected_evidence=outputs).satisfied:
                 return "its review no longer matches"
@@ -892,7 +905,7 @@ class Engine:
                         self._waiting_heavy.discard(sid)
                         if res:
                             busy[res] += 1
-                        for gone in ("carried_from", "kept_utc", "not_kept"):   # this run makes its own result
+                        for gone in ("carried_from", "kept_utc", "not_kept", "review_skipped", "review_needed"):   # this run makes its own result
                             self.state["steps"][sid].pop(gone, None)
                         prior = _prior_attempt(self.state["steps"][sid])
                         self.state["steps"][sid].pop("restart_outcome", None)
@@ -1064,7 +1077,8 @@ class Engine:
                 m.set_sources({**m.doc["sources"], **output.sources_update})
 
 
-_HELD_KEYS = ("inputs", "outputs", "committed", "committed_artifacts", "report", "finished_utc", "review_detail")
+_HELD_KEYS = ("inputs", "outputs", "committed", "committed_artifacts", "report", "finished_utc", "review_detail",
+              "review_needed", "review_skipped")
 #: the standard plans (workflow/plans.py); a new one keeps still-valid finished steps of an earlier one of its kind
 CARRY_OVER_KINDS = ("intake", "delivery")
 

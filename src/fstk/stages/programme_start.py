@@ -29,7 +29,7 @@ from fstk.core.errors import ArtifactError, GateError
 from fstk.core.fsio import atomic_write_bytes, atomic_write_json, read_json
 from fstk.core.timeutil import utc_now_iso
 
-from .base import ArtifactExists, Stage, StepOutput, StepPlan, ValueSet, register
+from .base import SKIPPED_BY, ArtifactExists, Stage, StepOutput, StepPlan, ValueSet, register, skips_reviews
 
 FPS_NUM, FPS_DEN = 30000, 1001
 THUMBS = 120                     # one per second of the first two minutes
@@ -100,6 +100,10 @@ class ProgrammeStart(Stage):
     writes = ("video.programme_start",)
     review = "programme-start"
     review_when = "no-DVD start is not found automatically"
+
+    def must_be_reviewed(self, outputs):
+        """Held before reviews were skipped: there is no start on record to go on with."""
+        return None if any(p.name == CHOICE_FILE for p in outputs) else "choose where the program starts"
     resource = "compute"
 
     def plan(self, ctx, params):
@@ -125,7 +129,8 @@ class ProgrammeStart(Stage):
             summary = (f"record the program start: "
                        f"{describe({'start': start, 'master_frame': choice_frame(start, rates.master)})}")
         return StepPlan(self.id, params, inputs=[master], outputs=[choice_file] if start is not None or recorded else [],
-                        optional_outputs=[thumb_index] if start is None else [],
+                        optional_outputs=[thumb_index, choice_file] if start is None and not recorded else
+                        [thumb_index] if start is None else [],
                         input_scope={str(master): "head-tail"}, summary=summary,
                         data={"start": start, "chosen_utc": when, "master": str(master), "choice_file": str(choice_file),
                               "thumbs": str(thumbs), "thumb_index": str(thumb_index),
@@ -164,25 +169,31 @@ class ProgrammeStart(Stage):
             summary = (f"{why}choose where the program starts: pick one of the 120 thumbnails of the first two "
                        "minutes, or Include everything (Episode › Program start…)")
             self.thumbnails(ctx, d, review_summary=summary)
-            out = StepOutput(report=Path(d["thumb_index"]))
-            out.notes.append(summary)
-            # A missing start is an interactive choice, not a failed gate. Keep it as a pending review so it
-            # appears in Reviews and the downstream delivery waits for the selected thumbnail.
-            return out
+            if not skips_reviews(ctx.profile):
+                out = StepOutput(report=Path(d["thumb_index"]))
+                out.notes.append(summary)
+                # A missing start is an interactive choice, not a failed gate. Keep it as a pending review so it
+                # appears in Reviews and the downstream delivery waits for the selected thumbnail.
+                return out
+            # nobody is asked: lose nothing (a later side of a film: cut only black at the side change). The pictures
+            # are made, so another start can be chosen afterwards
+            from fstk.workspace.sides import starts_at_a_side_change
+
+            d = {**d, "start": "auto" if starts_at_a_side_change(m) else "all", "by": SKIPPED_BY}
         start = d["start"]
         frame = choice_frame(start, _master(d))
         if frame >= d["frames"]:
             raise GateError(f"the master has {d['frames']} frames; second {start} (frame {frame}) is past its end")
         now = utc_now_iso()
         choice = {"schema": "fstk-programme-start-v1", "start": start, "master_frame": frame,
-                  "seconds": 0.0 if start in ("all", "auto") else float(start), "by": ctx.actor,
+                  "seconds": 0.0 if start in ("all", "auto") else float(start), "by": d.get("by") or ctx.actor,
                   "chosen_utc": d.get("chosen_utc") or now, "utc": now}
         atomic_write_json(d["choice_file"], choice)
         out = StepOutput(report=Path(d["choice_file"]))
         out.needs_review = False            # the selected start is the decision, not a binary approval
         out.measure("video.programme_start",
                     {k: choice[k] for k in ("start", "master_frame", "seconds", "by", "chosen_utc")},
-                    note=f"chosen by {ctx.actor}: {describe(choice)}")
+                    note=f"chosen by {choice['by']}: {describe(choice)}")
         out.notes.append(f"program start: {describe(choice)}")
         return out
 

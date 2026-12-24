@@ -118,6 +118,16 @@ class QcReport(Stage):
     review = "delivery"
     review_when = "the A/V check: several 15 s chunks marked in sync / audio early / audio late"
 
+    def must_be_reviewed(self, outputs):
+        """A failed check of the finished file stops the run, whoever is watching."""
+        report = next((p for p in outputs if p.suffix == ".json"), None)
+        try:
+            bad = [g.get("name", g.get("gate", "?")) for g in read_json(report)["results"]
+                   if g.get("status") in ("FAIL", "ERROR")]
+        except (OSError, ValueError, KeyError, TypeError):
+            return "the check's report could not be read"
+        return f"failed: {', '.join(bad)}" if bad else None
+
     def plan(self, ctx, params):
         m = ctx.manifest
         key = _deliverable_key(m)

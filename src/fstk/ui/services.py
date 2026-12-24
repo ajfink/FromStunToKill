@@ -78,6 +78,7 @@ class PendingReview:
     review: str
     evidence: tuple[str, ...]
     detail: str
+    after: bool = False          # the run finished without it ("Skip human reviews"): open to look at, holding nothing
 
 
 def _pair_join_step(manifest) -> list[tuple[str, str]]:
@@ -1834,7 +1835,7 @@ class Services:
 
         if self.frozen_reason(episode):
             return "handed off", "quiet"
-        pending = self.pending_reviews(episode)
+        pending = [p for p in self.pending_reviews(episode) if not p.after]
         if pending:
             from fstk.ui.step_help import REVIEW_NAMES
 
@@ -1888,7 +1889,11 @@ class Services:
                 ("bad" if st == "failed" else "warn")
         done = sum(1 for st in steps.values() if st.get("status") == "passed")
         if steps and done == len(steps):
-            return ("delivered" if job.startswith(("delivery", "reencode")) else "downloaded and prepared"), "good"
+            if job.startswith(("delivery", "reencode")):
+                if self.unchecked_delivery(episode) is not None:
+                    return "finished, not checked by you", "warn"
+                return "delivered", "good"
+            return "downloaded and prepared", "good"
         return self._stage_progress(episode, steps, stage_of) or f"{done} of {len(steps)} steps", "quiet"
 
     def _stage_progress(self, episode, steps: dict, stage_of: dict) -> str:
@@ -1958,6 +1963,12 @@ class Services:
                     continue
                 when = (str(st.get("finished_utc") or state.get("created_utc") or ""), job)
                 review = None
+                if st.get("status") == "passed" and stage.review == "delivery" and st.get("review_skipped") and \
+                        not self._decided_since(episode, stage.review, job, sid, st.get("finished_utc")):
+                    # the run went on without it (Settings); the finished file can still be checked (ADR 0031)
+                    review = PendingReview(job, sid, stage_id, stage.review,
+                                           tuple(fp["path"] for fp in st.get("outputs", [])),
+                                           "the run finished without this check", after=True)
                 if st.get("status") == "awaiting-review" and (
                         self._decided_since(episode, stage.review, job, sid, st.get("finished_utc"))
                         or self._waived(stage, st)):
@@ -1969,6 +1980,54 @@ class Services:
                                            tuple(fp["path"] for fp in st.get("outputs", [])),
                                            st.get("review_detail", ""))
                 out.append((when, stage.review, review))
+        return out
+
+    def unchecked_delivery(self, episode: str | EpisodeId) -> PendingReview | None:
+        """The final check of an episode that finished without it ("Skip human reviews")."""
+        return next((p for p in self.pending_reviews(episode) if p.review == "delivery" and p.after), None)
+
+    def skipped_reviews(self, episode: str | EpisodeId, job: str) -> list[str]:
+        """The stages of ``job`` whose review was skipped, the final check aside."""
+        with contextlib.suppress(OSError, ValueError, FstkError):
+            steps = self.job_state(episode, job).get("steps") or {}
+            return [st.get("stage") or sid for sid, st in steps.items()
+                    if st.get("review_skipped") and st.get("stage") != "qc-report"]
+        return []
+
+    def save_finished_log(self, episode: str | EpisodeId, job: str) -> list[Path]:
+        """Developer mode: a debug bundle of an episode that has just been completed, in its working folder and, when
+        there is one, in the shared folder (owner 2026-12-24). [] when it does not apply. Never raises: a log that
+        cannot be written is itself logged."""
+        from fstk.diagnostics import build_bundle, bundle_name
+
+        ep = episode if isinstance(episode, EpisodeId) else EpisodeId.parse(str(episode))
+        if not self.app_prefs()["developer_mode"]:
+            return []
+        try:
+            steps = self.job_state(ep, job).get("steps") or {}
+            if not any(st.get("stage") == "qc-report" for st in steps.values()) or \
+                    any(st.get("status") != "passed" for st in steps.values()):
+                return []
+            name = bundle_name(self.profile, episode=ep.code)
+            first = self.profile.root("work", ep) / name
+            build_bundle(self.profile, first, episodes=[ep.canonical])
+        except Exception:
+            LOG_SETTINGS.exception("the debug log of %s could not be saved", ep)
+            return []
+        out = [first]
+        shared = getattr(self.profile, "shared_root", None)
+        if shared:
+            import shutil
+
+            target = Path(shared) / name
+            try:
+                if Path(shared).is_dir():
+                    shutil.copyfile(first, target.with_name(name + ".partial"))
+                    os.replace(target.with_name(name + ".partial"), target)
+                    out.append(target)
+            except OSError as exc:
+                LOG_SETTINGS.warning("the debug log of %s was not copied to the shared folder: %s", ep, exc)
+        LOG_SETTINGS.info("debug log saved episode=%s %s", ep, [str(p) for p in out])
         return out
 
     def approved_not_continued(self, episode: str | EpisodeId) -> list[tuple[str, str, str]]:
@@ -2622,6 +2681,7 @@ class Services:
                  "keep_awake": True,          # no sleep while work runs, on mains power only (CP276)
                  "restart_when_idle": False, "lossless_intermediate": False, "copies_default": 5,
                  "developer_mode": False,
+                 "skip_reviews": False,       # no step waits for a person's judgment (ADR 0031)
                  "delete_captures": False,    # delete an episode's captures by itself once nothing needs them (CP301)
                  "dvd_copy": False,           # copy a chosen DVD into the episode's working folder (CP301)
                  # Orc's Dropout Correction: "all" = every episode, stacked ones too (the default since 2026-12-22);
@@ -2667,6 +2727,8 @@ class Services:
             raise FstkError("dropout correction is single (one capture and other discs) or all (every episode)")
         if not isinstance(merged["keep_awake"], bool):
             raise FstkError("keeping the computer awake is on or off")
+        if not isinstance(merged["skip_reviews"], bool):
+            raise FstkError("skipping human reviews is on or off")
         if not isinstance(merged["delete_captures"], bool) or not isinstance(merged["dvd_copy"], bool):
             raise FstkError("deleting captures and copying the DVD are on or off")
         if not isinstance(merged["developer_mode"], bool):
@@ -3248,7 +3310,7 @@ class Services:
                 title = str(self.workspace(ep).store.load().title or "")
             waiting = []
             with contextlib.suppress(OSError, ValueError, FstkError):
-                waiting = [step_name(p.stage) for p in self.pending_reviews(ep)]
+                waiting = [step_name(p.stage) for p in self.pending_reviews(ep) if not p.after]
             state = "handed off" if self.frozen_reason(ep) else ""
             rows.append(row(ep.canonical, title, self.profile.machine, jobs, mine=True, waiting=waiting, state=state))
         with contextlib.suppress(OSError, ValueError, FstkError):
@@ -3268,7 +3330,7 @@ class Services:
         out = []
         for ep in self.episodes():
             with contextlib.suppress(FstkError, OSError, ValueError):
-                for p in self.pending_reviews(ep):
+                for p in (r for r in self.pending_reviews(ep) if not r.after):      # that one holds nothing up
                     out.append({"episode": ep.canonical, "review": p.review, "title": step_name(p.stage)})
         return out
 

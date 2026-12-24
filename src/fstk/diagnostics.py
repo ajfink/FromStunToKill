@@ -167,7 +167,7 @@ def episode_dirs(profile) -> list[Path]:
     return sorted(c for s in root.iterdir() if s.is_dir() for c in s.iterdir() if c.is_dir()) if root.is_dir() else []
 
 
-def bundle_name(profile, when: float | None = None) -> str:
+def bundle_name(profile, when: float | None = None, *, episode: str = "") -> str:
     """"fstk-debug-LenovoFlex-20261130-101142.zip": the machine's name first, so bundles from several machines saved
     to one shared folder are told apart at a glance (owner, 2026-11-30)."""
     import re
@@ -178,7 +178,7 @@ def bundle_name(profile, when: float | None = None) -> str:
     machine = re.sub(r"[^A-Za-z0-9._-]+", "-", str(getattr(profile, "machine", "") or "")).strip("-.").removesuffix(".local")
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(when))
     cp = RUNNING.checkpoint if RUNNING.checkpoint != "?" else ""
-    return "-".join(["fstk-debug", *(x for x in (machine, cp) if x), stamp]) + ".zip"
+    return "-".join(["fstk-debug", *(x for x in (machine, cp, episode) if x), stamp]) + ".zip"
 
 
 #: an episode's records next to its folders that explain a hand-off (what came over, what is still missing)

@@ -151,6 +151,18 @@ class VideoQuality(Stage):
                         "lossless_script")
     resource = "compute"
 
+    def still_current(self, step_state: dict) -> str | None:
+        """A picture finished before CP302 can still carry the caption band at the top (S03E17)."""
+        for fp in step_state.get("outputs", []):
+            path = Path(fp.get("path", ""))
+            if path.name.startswith("quality-video-") and path.suffix == ".json":
+                try:
+                    if geometry.band_was_missed(read_json(path)):
+                        return "the caption band at the top of the picture was not cut"
+                except (OSError, ValueError):
+                    return None
+        return None
+
     def plan(self, ctx, params):
         m = ctx.manifest
         from .framefix import resolve_chain

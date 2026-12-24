@@ -26,7 +26,7 @@ from fstk.core.errors import ArtifactError, GateError
 from fstk.core.fsio import atomic_write_bytes, atomic_write_json, read_json
 from fstk.core.timeutil import utc_now_iso
 
-from .base import ArtifactExists, Stage, StepOutput, StepPlan, ValueSet, register
+from .base import SKIPPED_BY, ArtifactExists, Stage, StepOutput, StepPlan, ValueSet, register, skips_reviews
 
 CHOICE_FILE = "episode-splits-choice.json"
 THUMB_DIR = "episode-splits"
@@ -149,6 +149,7 @@ class EpisodeSplits(Stage):
                    f"keep where each of {count + 1} episodes starts" if recorded and choice_file.is_file() else
                    f"suggest where each of {count + 1} episodes starts, with thumbnails, for you to keep or change")
         return StepPlan(self.id, params, inputs=[script], outputs=[choice_file] if points or accept or recorded else [],
+                        optional_outputs=[] if points or accept or recorded else [choice_file],
                         summary=summary,
                         data={"count": count, "points": points, "accept": accept, "chosen_utc": when,
                               "near": [float(x) for x in near] if near else None, "choice_file": str(choice_file),
@@ -166,8 +167,9 @@ class EpisodeSplits(Stage):
                 out.notes.append(f"episode starts already chosen: output frames {recorded['points']}")
                 return out
             self.thumbnails(ctx, d)
-            raise GateError("choose where each episode starts: keep the suggested points, or pick a picture at each "
-                            "change (Episode › Episodes on this side…)")
+            if not skips_reviews(ctx.profile):
+                raise GateError("choose where each episode starts: keep the suggested points, or pick a picture at each "
+                                "change (Episode › Episodes on this side…)")
         masters = d["points"]
         if masters is None:
             index = read_json(Path(d["thumbs"]) / INDEX)
@@ -177,7 +179,7 @@ class EpisodeSplits(Stage):
             raise GateError(f"the episode starts {points} are not inside the side's {d['frames']} frames in order")
         now = utc_now_iso()
         record = {"points": points, "master_frames": masters, "by": ctx.actor if d["points"] is not None else
-                  f"{ctx.actor} (suggested points kept)", "chosen_utc": d["chosen_utc"] or now}
+                  SKIPPED_BY if not d["accept"] else f"{ctx.actor} (suggested points kept)", "chosen_utc": d["chosen_utc"] or now}
         atomic_write_json(d["choice_file"], {"schema": "fstk-episode-splits-v1", **record, "utc": now})
         out = StepOutput(report=Path(d["choice_file"]))
         rate = Fraction(d["output_rate"])

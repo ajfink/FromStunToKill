@@ -69,6 +69,13 @@ DELETE_CAPTURES_TIP = ("Without asking, once an episode's captures are combined 
                        "deleted.\n\nYou are still asked when a capture's sound could not be decoded. Episodes combined "
                        "before you ticked this are not touched. \"Restart from here\" on a step that reads the captures "
                        "downloads them again.")
+SKIP_REVIEWS_TIP = ("For runs that finish overnight. A step that would ask you (the DVD match, film cadence, sound timing, the "
+                    "5.1) goes on with what it measured. Where you would choose, the app takes what loses nothing: the "
+                    "whole program when its start is not found, both sounds as separate tracks, the suggested picture "
+                    "and episode starts.\n\nThe run still stops for errors, failed checks of the finished file, blocked "
+                    "steps and anything only you can know (NTSC or PAL for raw captures).\n\nThe sync check of the "
+                    "finished file waits under Reviews; from there you can correct the timing or restart a step. A run "
+                    "already waiting for a review goes on when you start it again.")
 DEVELOPER_TIP = ("For people contributing to FromStunToKill, not for making videos. Shows: the Save icon beside "
                  "the DVD probe step (writes a DVD opening pack for the app's packaged packs), Run › Run a plan "
                  "file…, commit hashes beside version numbers, and editable tool paths in Settings › Tools. Off by "
@@ -685,7 +692,31 @@ class SettingsDialog(QDialog):
         form.addRow("Captures to download and stack:", self.copies)
         form.addRow("Dropout correction:", self.dropouts_all)
         form.addRow("Finished picture:", self.lossless)
+        self.skip_reviews = QCheckBox("Skip human reviews, so runs finish on their own")
+        self.skip_reviews.setObjectName("skip_reviews")
+        self.skip_reviews.setChecked(bool(self.services.app_prefs()["skip_reviews"]))
+        self.skip_reviews.setToolTip(SKIP_REVIEWS_TIP)
+        self.skip_reviews.clicked.connect(self._confirm_skip_reviews)
+        form.addRow("Reviews:", self.skip_reviews)
+        form.addRow("", _note("With reviews skipped, a wrong match or bad timing is not caught until the end, and a whole "
+                              "run can be wasted. Errors, failures and blocked steps still stop a run. The final check "
+                              "stays available after the episode is finished."))
         return w
+
+    def _confirm_skip_reviews(self, on: bool) -> None:
+        if not on:
+            return
+        box = QMessageBox(QMessageBox.Icon.Warning, "Skip human reviews?",
+                          "Nothing will wait for you: when a step is unsure, the run goes on with its best result.\n\n"
+                          "If that result is wrong, everything after it is wrong too, and the whole run, often many "
+                          "hours, can be wasted. Turn this on once you trust the app with your discs.", parent=self)
+        box.setInformativeText("Errors, failures and blocked steps still stop a run. You can check each finished episode "
+                               "afterwards, and restart from any step.")
+        go = box.addButton("Skip reviews", QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
+        box.exec()
+        if box.clickedButton() is not go:
+            self.skip_reviews.setChecked(False)
 
     def _tools(self) -> QWidget:
         w = QWidget()
@@ -832,6 +863,7 @@ class SettingsDialog(QDialog):
                                               "copies_default": int(self.copies.currentData()),
                                               "dropout_correction": "all" if self.dropouts_all.isChecked() else "single",
                                               "developer_mode": self.developer.isChecked(),
+                                              "skip_reviews": self.skip_reviews.isChecked(),
                                               "dvd_copy": self.dvd_copy.isChecked(),
                                               "delete_captures": self.delete_captures.isChecked(),
                                               "log_level": self.log_level.currentData(),

@@ -113,7 +113,7 @@ def test_one_bright_frame_and_a_flat_black_row_do_not_keep_the_caption_band():
     for y in ys[:-2]:
         y[0] = 30                                                    # row 0 lifted (not black) but flat everywhere
     top, rows = edge_band(ys, side="top")
-    assert top == 3 and rows[0]["kind"] in ("black", "unknown")
+    assert top == 3 and rows[0]["kind"] in ("black", "unknown", "data")
 
 
 def test_columns_that_are_black_on_the_laserdisc_are_not_a_cut_of_the_picture():
@@ -141,3 +141,67 @@ def test_levels_are_measured_on_the_picture_without_its_borders():
     inside = cropped([y], Crop(8, 0, 0, 0))
     assert inside[0].shape == (100, 192)
     assert measure.clipping_findings(measure.level_stats(inside))[0]["status"] == "PASS"
+
+
+def _s03e17(n=120, dark=0):
+    """S03E17's band as measured: blank strips at 1 down both sides, picture black at 16-18, row 0 black, row 1 caption
+    dashes, row 2 black, picture from row 3; in 3 frames the deinterlacer spread the dashes over rows 0 to 2."""
+    rng = np.random.default_rng(17)
+    ys = _ld_frames(n)
+    out = []
+    for i, y in enumerate(ys):
+        y = np.clip(y.astype(float), 18, 235)
+        if i < dark:
+            y[:] = 18                                                  # a black frame
+        noise = rng.normal(0, 0.7, y.shape)
+        dashes = np.repeat(rng.random(y.shape[1] // 8 + 1) < 0.4, 8)[: y.shape[1]] * 110.0
+        y[0], y[1], y[2] = 17, 17 + dashes, 17
+        if i % 40 == 7:
+            y[0], y[2] = 17 + dashes * 0.9, 17 + dashes * 0.7
+        y = y + noise
+        y[:, :8] = y[:, -8:] = 1
+        out.append(np.clip(y, 0, 255).astype(np.uint8))
+    return out
+
+
+def test_three_rebuilt_frames_and_blank_side_strips_do_not_keep_the_caption_band():
+    """S03E17 (Mac, 2026-12-23): "fragments of the subtitle bar at the top" of the finished file."""
+    from fstk.quality.geometry import _row_votes, edge_band, ld_crop
+
+    for dark in (0, 40):
+        ys = _s03e17(dark=dark)
+        top, rows = edge_band(ys, side="top")
+        assert top == 3 and rows[1]["kind"] == "data"
+        assert ld_crop(ys)[0].top == 4
+        assert max(_row_votes(ys, 0, 2)[k] for k in ("left", "right")) < 0.1            # was 3 of 3
+        assert min(_row_votes(ys, 3, 5)[k] for k in ("left", "right")) > 0.9
+
+
+def test_a_picture_that_starts_at_the_first_row_loses_nothing():
+    from fstk.quality.geometry import edge_band
+
+    clean = [y[4:] for y in _s03e17()]                                 # an already cut picture
+    assert edge_band(clean, side="top") == (0, []) and edge_band(clean, side="bottom") == (0, [])
+    # a dark sky over a detailed picture in a third of the frames: still picture
+    for y in clean[::3]:
+        y[:9] = 18
+    assert edge_band(clean, side="top")[0] == 0
+
+
+def test_rows_beyond_the_dvd_s_picture_are_pointed_out_and_an_old_miss_is_found():
+    from fstk.quality.geometry import BAND_RULE, Crop, band_was_missed, dvd_cross_check
+
+    reg = {"x0": 0.0, "y0": 4.9, "sx": 1.0, "sy": 1.0}                 # S03E17: the DVD starts 4.9 rows down
+    rows = {c["side"]: c for c in dvd_cross_check(Crop(), 300, 484, reg, Crop(), 300, 480)}
+    assert rows["top"]["status"] == "FLAG" and "band at the top" in rows["top"]["note"]
+    rows = {c["side"]: c for c in dvd_cross_check(Crop(0, 4, 0, 0), 300, 484, reg, Crop(), 300, 480)}
+    assert rows["top"]["status"] == "PASS"
+
+    old = {"episode": "DS9:S03E17", "geometry": {"crop": {"top": 0}}, "geometry_detail": {"top_rows": []},
+           "geometry_dvd": {"checks": [{"side": "top", "difference": -4.9}]}}
+    assert band_was_missed(old)
+    assert band_was_missed({**old, "geometry_dvd": None})              # no DVD: Star Trek discs all have the band
+    assert not band_was_missed({**old, "geometry_dvd": None, "episode": "FILM:X-1990"})
+    assert not band_was_missed({**old, "geometry_dvd": {"checks": [{"side": "top", "difference": -1.0}]}})
+    assert not band_was_missed({**old, "geometry": {"crop": {"top": 4}}})
+    assert not band_was_missed({**old, "geometry_detail": {"top_rows": [], "band_rule": BAND_RULE}})

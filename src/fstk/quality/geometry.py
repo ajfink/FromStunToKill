@@ -66,8 +66,10 @@ def active_crop(ys: list[np.ndarray], *, margin: float = 6.0, even: int = 2, max
 
 
 # --------------------------------------------------------------------------- top/bottom band (owner 2026-11-30)
+BAND_RULE = 2             # which version of ``edge_band`` measured a report (2: CP302, S03E17's band)
 BAND_ROWS = 12            # rows looked at from the top and from the bottom
 FLAT_STD = 2.0            # a row half this flat carries no picture detail in that frame
+DETAIL_STD = 4.0          # the rows just past the band carry picture detail in a frame from here
 PICTURE_CORR = 0.5        # a picture row matches the row two below (same field) at least this well
 PICTURE_VOTES = 0.6       # ... in at least this share of the frames that can tell
 BLACK_SHARE = 0.9         # a row is black when it is in this share of the sample frames (one stray frame cannot
@@ -78,6 +80,10 @@ def _row_votes(ys: list[np.ndarray], r: int, nb: int) -> dict[str, float | int]:
     """How row ``r`` behaves against row ``nb`` (two away, same field) over the sample frames, per half."""
     w = ys[0].shape[1]
     halves = {"left": slice(int(w * 0.03), w // 2), "right": slice(w // 2, int(w * 0.97))}
+    inward = 1 if nb > r else -1
+    # rows past the band, on the same side: is there picture detail there in this frame?
+    first = BAND_ROWS if inward > 0 else ys[0].shape[0] - 1 - BAND_ROWS
+    past = [first + inward * i for i in range(4) if 0 <= first + inward * i < ys[0].shape[0]]
     out: dict[str, float | int] = {}
     for name, cols in halves.items():
         yes = no = 0
@@ -85,6 +91,8 @@ def _row_votes(ys: list[np.ndarray], r: int, nb: int) -> dict[str, float | int]:
             a, b = y[r, cols].astype(np.float64), y[nb, cols].astype(np.float64)
             sa, sb = a.std(), b.std()
             if sa < FLAT_STD and sb < FLAT_STD:
+                if np.median([y[p, cols].astype(np.float64).std() for p in past]) >= DETAIL_STD:
+                    no += 1                               # flat here with picture a few rows on: not picture
                 continue                                  # a dark/flat stretch: says nothing
             if sa < FLAT_STD <= sb:
                 no += 1                                   # flat here, picture next to it: a blanked half-line
@@ -105,14 +113,22 @@ def edge_band(ys: list[np.ndarray], *, side: str = "top", margin: float = 6.0) -
     A row is black when it is in ``BLACK_SHARE`` of the frames, not only when it is in every one; and a row that
     cannot be told either way (flat against its neighbor in nearly every frame) is not taken for picture. S04E06
     (Mac, 2026-12-16): row 0 black but bright in one of 120 frames, then too flat to compare, so the band was kept
-    whole (rows 0 black, 1 captions, 2 blanked) and the delivered file showed the caption dashes."""
-    h = ys[0].shape[0]
-    floor = float(np.median([np.percentile(y, 2) for y in ys]))
+    whole (rows 0 black, 1 captions, 2 blanked) and the delivered file showed the caption dashes.
+
+    S03E17 (Mac, 2026-12-23) had the same band and kept it for two reasons together. The level of black was taken
+    over the whole width, blank side strips included: they lie at 1, picture black at 16-18, so row 0 was not
+    "black". And 3 of the 120 frames were rebuilt by the deinterlacer, which spreads the caption dashes over rows 0
+    to 2: row 0 matched row 2 in those three and was flat in the other 117, which did not count, so "3 of 3" made it
+    picture. The side strips are now left out, and a row that is flat where the rows just past the band have
+    detail counts against it."""
+    h, w = ys[0].shape
+    middle = slice(w // 10, w - w // 10)
+    floor = float(np.median([np.percentile(y[:, middle], 2) for y in ys]))
     rows: list[dict] = []
     for k in range(min(BAND_ROWS, h // 4)):
         r = k if side == "top" else h - 1 - k
         nb = r + 2 if side == "top" else r - 2
-        levels = sorted(float(np.percentile(y[r], 99.5)) for y in ys)
+        levels = sorted(float(np.percentile(y[r, middle], 99.5)) for y in ys)
         top_level = levels[min(len(levels) - 1, int(len(levels) * BLACK_SHARE))]
         if top_level <= floor + margin:
             rows.append({"row": r, "kind": "black"})
@@ -214,9 +230,21 @@ def ld_crop(ys: list[np.ndarray], *, even: int = 2, max_trim_frac: float = 0.12)
     right = sides["right"] if sides["right"] is not None else fallback.right
     cap_w, cap_h = int(w * max_trim_frac) // even * even, int(h * max_trim_frac) // even * even
     crop = Crop(min(left, cap_w), min(top, cap_h), min(right, cap_w), min(bottom, cap_h))
-    detail = {"top_rows": top_rows, "bottom_rows": bottom_rows, "sides": sides,
+    detail = {"band_rule": BAND_RULE, "top_rows": top_rows, "bottom_rows": bottom_rows, "sides": sides,
               "fallback": fallback.as_dict() if (sides["left"] is None or sides["right"] is None) else None}
     return crop, detail
+
+
+def band_was_missed(report: dict) -> bool:
+    """A picture report from before CP302 that kept the caption band at the top: nothing was found to trim there, and
+    the DVD's picture starts lower down; without a DVD, on Star Trek, whose discs all carry the band."""
+    detail = report.get("geometry_detail") or {}
+    if detail.get("band_rule") or "top_rows" not in detail or (report.get("geometry") or {}).get("crop", {}).get("top"):
+        return False
+    checks = (report.get("geometry_dvd") or {}).get("checks")
+    if checks:
+        return any(c["side"] == "top" and c["difference"] < -3 for c in checks)
+    return str(report.get("episode", "")).startswith(("DS9:", "VOY:"))
 
 
 # --------------------------------------------------------------------------- letterbox (ADR 0016 phase 2, B4)
@@ -313,6 +341,10 @@ def dvd_cross_check(crop: Crop, w: int, h: int, reg: dict, dvd_crop: Crop, dvd_w
         status = "FLAG" if diff > allowance else "PASS"
         note = ("trims picture the DVD shows" if diff > allowance else
                 "keeps LD picture the DVD does not show" if diff < -allowance else "matches the DVD's picture edge")
+        if side in ("top", "bottom") and diff < -allowance:
+            # both carry the same film picture, so rows beyond the DVD's are most likely the caption band (S03E17: 5)
+            status, note = "FLAG", (f"keeps {-diff:.0f} rows beyond the DVD's picture: look for a black or dashed band "
+                                    f"at the {side}")
         profile = (sides or {}).get(f"{side}_profile")
         if status == "FLAG" and profile:
             first = max(0, math.ceil(dvd_edge))

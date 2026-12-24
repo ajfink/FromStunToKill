@@ -28,7 +28,7 @@ from fstk.core.errors import ArtifactError, GateError
 from fstk.core.fsio import atomic_write_json
 from fstk.core.timeutil import utc_now_iso
 
-from .base import Stage, StepOutput, StepPlan, ValueSet, register
+from .base import Stage, StepOutput, StepPlan, ValueSet, register, skips_reviews
 
 ANALOGUE_SUFFIXES = (".pcm", ".wav", ".flac")
 CHOICES = ("digital", "analogue", "all")
@@ -144,6 +144,8 @@ class SoundTracks(Stage):
             choice = recorded["choice"]
         if choice is None and len(available) == 1:
             choice = "digital" if digital else "analogue"
+        if choice is None and skips_reviews(ctx.profile):
+            choice = "all"                           # nobody is asked: both, so nothing is left out
         if choice in ("digital", "all") and not digital:
             raise GateError("this disc has no digital sound")
         if choice in ("analogue", "all") and not label:

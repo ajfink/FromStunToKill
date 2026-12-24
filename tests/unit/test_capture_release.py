@@ -199,7 +199,7 @@ def test_an_unanswered_prompt_stands_until_answered(tmp_path, qtbot, monkeypatch
     w.offer_release_captures(EP.canonical)
     w._needs_you(EP.canonical)                                 # the next step starts: the prompt is not taken down
     assert not w.banner.isHidden() and "Delete them to make room?" in w.banner.label.text()
-    w._pending = [type("P", (), {"review": "cadence-review"})()]
+    w._pending = [type("P", (), {"review": "cadence-review", "after": False})()]
     w._needs_you(EP.canonical)                                 # a review comes first...
     assert "waiting for your review" in w.banner.label.text()
     w._pending = []

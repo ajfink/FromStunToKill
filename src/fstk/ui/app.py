@@ -1085,6 +1085,18 @@ class MainWindow(QMainWindow):
         if episode == self.episode and self.thread is None:
             self.show_episode(episode)                  # its final state, and Restart is offered again
         self._announce_queue_end(episode)
+        self._save_finished_log(episode, status)
+
+    def _save_finished_log(self, episode: str, status: str) -> None:
+        """Developer mode: keep a debug bundle of each completed episode, made off the window's thread."""
+        from fstk.ui.machines_view import load_async
+        from fstk.workflow.queue import DONE
+
+        job = self.services.current_job(episode) if status == DONE else None
+        if not job or not self.services.app_prefs().get("developer_mode"):
+            return
+        load_async(lambda: self.services.save_finished_log(episode, job),
+                   lambda out: [self.append_log(f"debug log saved: {p}") for p in out or []], self)
 
     def _announce_queue_end(self, episode: str) -> None:
         """A queue run of the episode on screen ended: the same banner a run in the window gave (waiting for you,
@@ -1113,7 +1125,13 @@ class MainWindow(QMainWindow):
         elif steps and all(st.get("status") == "passed" for st in steps.values()):
             final = self.services.final_file(episode) if any(
                 st.get("stage") == "remux" for st in steps.values()) else None
-            if final is not None and final.is_file():
+            unchecked = self.services.unchecked_delivery(episode)
+            if final is not None and final.is_file() and unchecked is not None:
+                self.append_log(f"final output: {final}")
+                self.set_banner(self._unchecked_words(episode, unchecked), "info",
+                                [("Check it now", self.open_first_review),
+                                 ("Show in folder", lambda p=final: self.reveal_file(p))], kind="needs")
+            elif final is not None and final.is_file():
                 self.append_log(f"final output: {final}")
                 self.set_banner(f"Finished: all {len(steps)} steps are done. Final output: {final.name}", "good",
                                 [("Show in folder", lambda p=final: self.reveal_file(p))])
@@ -1327,7 +1345,7 @@ class MainWindow(QMainWindow):
         self.reviews.blockSignals(True)
         self.reviews.clear()
         for p in self._pending:
-            item = QListWidgetItem(f"{self.REVIEW_NAMES.get(p.review, p.review)} — waiting for you")
+            item = QListWidgetItem(f"{self.REVIEW_NAMES.get(p.review, p.review)} — {'open to check' if p.after else 'waiting for you'}")
             item.setToolTip(f"{p.review} · job {p.job} · step {p.step}")
             self.reviews.addItem(item)
         row = next((i for i, p in enumerate(self._pending) if keep is not None and (p.job, p.step) ==
@@ -2020,7 +2038,8 @@ class MainWindow(QMainWindow):
         """The banner's standing message for this episode: a review waiting, or a step that stopped the run.
         A message about something that just happened is left alone; a standing one that no longer applies goes."""
         msg, tn, actions = "", "info", []
-        pending = getattr(self, "_pending", [])
+        open_checks = [p for p in getattr(self, "_pending", []) if p.after]       # a finished episode's: holds nothing up
+        pending = [p for p in getattr(self, "_pending", []) if not p.after]
         snap = self.tracker.snapshot() if self.tracker is not None else None
         if pending:
             p = pending[0]
@@ -2103,6 +2122,9 @@ class MainWindow(QMainWindow):
                 prompt = self._rf_prompt(episode)
             if prompt is not None:
                 msg, tn, actions = prompt
+            elif open_checks:
+                msg = self._unchecked_words(episode, open_checks[0])
+                actions = [("Check it now", self.open_first_review)]
         notice = getattr(self, "_app_notice", None)
         if msg:
             if self.banner.kind != "event" or self.banner.isHidden():
@@ -2112,6 +2134,15 @@ class MainWindow(QMainWindow):
                 self.banner.show_message(*notice, "app")
         elif self.banner.kind == "needs":
             self.banner.setVisible(False)
+
+    def _unchecked_words(self, episode: str, p) -> str:
+        """An episode finished with "Skip human reviews" on: what is still open to look at."""
+        from fstk.ui.step_help import step_name
+
+        skipped = [step_name(s) for s in self.services.skipped_reviews(episode, p.job)]
+        also = f" Also not reviewed on the way: {', '.join(skipped)}." if skipped else ""
+        return ("Finished without your check (reviews are skipped). Look at the picture and the sync when you are ready; "
+                f"you can still correct the timing or restart a step.{also}")
 
     def _queue_runs_episode(self, episode: str) -> bool:
         item = self.services.queue_item(episode)
@@ -2180,12 +2211,21 @@ class MainWindow(QMainWindow):
             doc = {}
         self.raise_()
         self.activateWindow()
-        if doc.get("decision") == "APPROVED":
-            self.continue_after_delivery_decision((doc.get("extra") or {}).get("job"))
+        job = (doc.get("extra") or {}).get("job")
+        if doc.get("decision") == "APPROVED" and job and self._job_is_done(job):
+            self.set_banner("Checked and approved. The episode was already finished; nothing runs again.", "good")
+        elif doc.get("decision") == "APPROVED":
+            self.continue_after_delivery_decision(job)
         else:
             self.set_banner("Delivery rejected; your reason is recorded. Nothing runs by itself: fix what was "
                             "wrong, then use Restart from here on the step to redo, or press Make the finished "
                             "file.", "info")
+
+    def _job_is_done(self, job: str) -> bool:
+        with contextlib.suppress(OSError, ValueError, FstkError):
+            steps = self.services.job_state(self.episode, job).get("steps") or {}
+            return bool(steps) and all(st.get("status") == "passed" for st in steps.values())
+        return False
 
     def continue_after_delivery_decision(self, job: str | None = None) -> None:
         """The QC window recorded an approval: continue the job whose delivery review it answered — the job the

@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP301 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP302 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP296 (CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP302 (Claude): the caption band S03E17 kept is cut (also S03E16, S04E03-E06, E15); Skip human reviews (ADR 0031); a debug log of each finished episode in developer mode.
 - CP301 (Claude): two settings in Settings › Folders: copy the DVD into the working folder (ADR 0030), delete captures automatically; faster CI.
 - CP300 (Claude): each machine's processor, memory, graphics and system version in its shared `device.json`.
 - CP299 (Claude): the digital-sound choice can be restarted from a finished-file run; a new choice reaches the finished file.
@@ -5633,3 +5634,17 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - The prompt goes by a master file being there. For deleting without asking that is not enough: after new captures (another pressing) the old master is still there until it is made again. The setting also requires the newest render to have passed after the newest download, list, line-up and decode (`Services.captures_auto_release`).
 - **CI:** tests run on every processor core (`pytest -n auto`); a newer push stops the run it replaces; a push of notes only starts none; `[skip ci]` in the commit message skips it. CP300 took 25 min: 7.6 min of tests on Ubuntu, 13 on Windows, 19 on macOS plus 5 waiting for a Mac.
 - Full suite on Linux: 1555 passed, 3 skipped; ruff passed.
+
+## CP302 — the caption band at the top; skip human reviews; a log of each finished episode (2026-12-24)
+
+- **Owner:** S03E17 (Mac) has "fragments of the subtitle bar at the top; determine how this slipped through … (but also doesn't cut out actual episode frame area)".
+- **Cause**, reproduced from the delivered frames (rows 0 black, 1 caption dashes, 2 black, picture from 3). Two faults together:
+  1. The level of black came from the whole width. The blank side strips (level 1) are over 2 % of it, so "black" was 1 and row 0, at picture black (16-18), was not black.
+  2. The deinterlacer rebuilt 3 of the 120 sample frames and spread the dashes over rows 0-2. Row 0 matched row 2 in those three. In the other 117 both were flat, which did not count: "3 of 3" made row 0 picture, and nothing was trimmed. CP229 fixed the same symptom for one stray frame only.
+- **Fix** (`geometry.edge_band`): the side strips are left out of the black level, and a row that is flat while the rows just past the band have detail counts against it.
+- **Checked on 19 finished files**, old rule against new: 14 whose band had been cut lose nothing (their first rows score 0.72-1.0; 0.6 is needed). Band rows score at most 0.12. Still showing the band: S04E03, E04-r2, E05, E06, E15-r2 (and S03E16 by its report). S03E17 now trims 4 rows (3, rounded to even; the DVD's own picture starts 4.9 rows down).
+- The DVD check said "keeps LD picture the DVD does not show" and passed it. More than 3 rows beyond the DVD's picture at the top or bottom is now flagged.
+- A finished picture step whose report shows the miss is out of date (`band_was_missed`): Make the finished file redoes the picture, the encode and what follows.
+- **Skip human reviews:** ADR 0031, Settings › Processing, off by default, with a warning to confirm.
+- **Developer mode:** when every step of a finished-file run is done, a debug bundle (`fstk-debug-<machine>-<CP>-<episode>-<time>.zip`) goes to the episode's work folder and to the shared folder when there is one.
+- Full suite on Linux: 1571 passed, 3 skipped; ruff passed.

@@ -287,7 +287,8 @@ class AutoShare:
         self.w.append_log(f"sent automatically: {offer.text()}")
         if self.w.episode in offer.episodes:
             self.w.show_episode(self.w.episode)
-        self.w.set_banner(f"{offer.text()}. Keep FromStunToKill open here until it has the files.", "info")
+        said = self.w._sending_said = f"{offer.text()}. Keep FromStunToKill open here until it has the files."
+        self.w.set_banner(said, "info")                      # how far it is takes this place once they are fetched
         self.w.queue_panel.refresh()
         self.w.publish_machine_status()
 

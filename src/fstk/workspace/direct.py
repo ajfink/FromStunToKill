@@ -27,6 +27,7 @@ import json
 import os
 import socket
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -45,6 +46,8 @@ PORT_TRIES = 10
 CHUNK = 8 * 1024 * 1024
 ADDRESS_FILE = "direct.json"          # in this machine's own device folder of the shared tree
 TOKEN_HEADER = "X-FSTK-Token"
+PROGRESS_HEADER = "X-FSTK-Progress"      # "<bytes of the whole transfer here before this file>/<bytes in all>"
+QUIET_S = 600                            # nothing asked for this long: the episode is not being sent any more
 MAX_NOTE = 1024 * 1024                # the largest "received" note accepted (a few KB in practice)
 PEER_FILE = "direct-peer.json"        # receiver: how to reach the sender without the shared folder
 
@@ -88,6 +91,7 @@ class MediaServer:
         self._lock = threading.Lock()
         self._sending: dict[int, dict] = {}          # one entry per file being sent or hashed right now
         self._tokens = itertools.count(1)
+        self._episodes: dict[str, dict] = {}         # episode → its whole transfer, as the receiver counts it
 
     def sending(self) -> list[dict]:
         """Files a peer is fetching from this machine right now: {"name", "peer", "done", "total", "what", "line"}.
@@ -105,7 +109,54 @@ class MediaServer:
             out.append(row)
         return out
 
-    def _begin(self, path: Path, peer: str, what: str, total: int, start: int = 0) -> int:
+    def episodes(self) -> list[dict]:
+        """The episodes being fetched from here, each as one transfer: {"episode", "done", "total", "line", "left_s",
+        "what", "name" (the file)}. The receiver says with each file how much of the whole it has, so both computers show the same
+        (owner 2026-12-24). It says nothing between files, while it checks what came: the episode stays listed."""
+        from fstk.core.rate import line
+
+        now = time.monotonic()
+        with self._lock:
+            live = {(v["episode"], v["what"]) for v in self._sending.values()}
+            entries = [(ep, dict(v)) for ep, v in self._episodes.items()]
+        out = []
+        for ep, v in entries:
+            busy = (ep, "sending") in live or (ep, "checking") in live
+            if not busy and now - v["seen"] > QUIET_S:
+                continue
+            what = "sending" if v["total"] and v["done"] < v["total"] else "checking" if busy else "sent"
+            size = f"{v['done'] / 2**30:,.1f} of {v['total'] / 2**30:,.1f} GiB"
+            out.append({"episode": ep, "name": v["name"], "done": v["done"], "total": v["total"], "what": what,
+                        "line": line(v["rate"]) if what == "sending" and (ep, "sending") in live else size,
+                        "left_s": v["rate"].shown_remaining() if (ep, "sending") in live else None})
+        return out
+
+    def forget(self, episode: str) -> None:
+        with self._lock:
+            self._episodes.pop(episode, None)
+
+    def _whole(self, episode: str, name: str, header: str, start: int, size: int) -> dict:
+        """The transfer a file belongs to, at the point where this file starts. ``header``: what the receiver has
+        and how much there is in all; an older app does not say, and then the files are added up as they are asked for."""
+        from fstk.core.rate import MOVE, RateEstimator
+
+        have, _, total = header.partition("/")
+        with self._lock:
+            v = self._episodes.get(episode)
+            if have.isdigit() and total.isdigit():
+                before, whole = int(have), int(total)
+            else:
+                before = v["done"] if v is not None else 0
+                whole = before + size
+            if v is None:
+                v = self._episodes[episode] = {"rate": RateEstimator(), "done": 0, "total": whole, "before": before,
+                                               "seen": 0.0}
+            v.update(before=before, name=name, done=min(before + start, whole), total=whole, seen=time.monotonic())
+            v["rate"].rebase(v["done"], whole)            # what was there already did not move just now
+            v["rate"].update(v["done"], whole, MOVE)
+            return v
+
+    def _begin(self, path: Path, peer: str, what: str, total: int, start: int = 0, episode: str = "") -> int:
         with self._lock:
             token = next(self._tokens)
             from fstk.core.rate import CHECK, MOVE, RateEstimator
@@ -113,12 +164,18 @@ class MediaServer:
             rate = RateEstimator()
             rate.update(start, total, CHECK if what == "checking" else MOVE)
             self._sending[token] = {"name": path.name, "peer": peer, "done": start, "total": total, "what": what,
-                                    "rate": rate}
+                                    "rate": rate, "episode": episode}
             return token
 
     def _end(self, token: int) -> None:
+        from fstk.core.rate import WAIT
+
         with self._lock:
-            self._sending.pop(token, None)
+            entry = self._sending.pop(token, None)
+            v = self._episodes.get((entry or {}).get("episode", ""))
+            if v is not None:                            # until the next file: the receiver checks what came
+                v["seen"] = time.monotonic()
+                v["rate"].update(v["done"], v["total"], WAIT)
 
     def start(self) -> int:
         if self.httpd is not None:
@@ -197,12 +254,13 @@ class MediaServer:
                 if len(parts) == 6:
                     if parts[5] != "sha256":
                         return self._json(404, {"error": "not found"})
-                    token = server._begin(path, self.client_address[0], "checking", path.stat().st_size)
+                    token = server._begin(path, self.client_address[0], "checking", path.stat().st_size,
+                                          episode=ep.canonical)
                     try:
                         return self._json(200, {"sha256": server.full_hash(path), "bytes": path.stat().st_size})
                     finally:
                         server._end(token)
-                return self._send(path)
+                return self._send(path, ep.canonical)
 
             def do_POST(self):                         # http.server's name
                 """``POST /fstk/v1/received/<episode>`` with the hand-off's token: the receiver's note that the
@@ -225,7 +283,7 @@ class MediaServer:
                 code, why = server.receive(ep, self.headers.get(TOKEN_HEADER, ""), doc)
                 return self._json(code, {"ok": code == 200, "why": why})
 
-            def _send(self, path: Path) -> None:
+            def _send(self, path: Path, episode: str) -> None:
                 size = path.stat().st_size
                 start = 0
                 rng = self.headers.get("Range", "")
@@ -243,8 +301,9 @@ class MediaServer:
                 key = server._key(path)
                 digest = hashlib.sha256() if start == 0 else None
                 sent = 0
-                token = server._begin(path, self.client_address[0], "sending", size, start)
+                token = server._begin(path, self.client_address[0], "sending", size, start, episode)
                 entry = server._sending[token]
+                whole = server._whole(episode, path.name, self.headers.get(PROGRESS_HEADER, ""), start, size)
                 try:
                     with path.open("rb") as fh:
                         fh.seek(start)
@@ -253,6 +312,8 @@ class MediaServer:
                             sent += len(block)
                             entry["done"] = start + sent
                             entry["rate"].update(start + sent, size)
+                            whole["done"] = min(whole["before"] + start + sent, whole["total"])
+                            whole["rate"].update(whole["done"], whole["total"])
                             if digest is not None:
                                 digest.update(block)
                 except (BrokenPipeError, ConnectionResetError, OSError):
@@ -286,6 +347,7 @@ class Remote:
     def __init__(self, device_dir: Path, *, device: str, episode: EpisodeId, token: str, timeout: float = 15.0):
         self.device_dir, self.device, self.episode, self.token, self.timeout = device_dir, device, episode, token, timeout
         self.base = ""
+        self.whole: tuple[int, int] | None = None        # (bytes here, bytes in all) of the transfer, for the sender
         self.reached: dict | None = None
         self._open = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # never through a proxy
 
@@ -364,6 +426,8 @@ class Remote:
         headers = {TOKEN_HEADER: self.token}
         if have:
             headers["Range"] = f"bytes={have}-"
+        if self.whole is not None:
+            headers[PROGRESS_HEADER] = f"{self.whole[0]}/{self.whole[1]}"
         req = urllib.request.Request(self._url(key), headers=headers)
         try:
             resp = self._open.open(req, timeout=self.timeout)

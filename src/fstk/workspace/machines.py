@@ -25,7 +25,7 @@ FILE = "machine.json"
 EVERY_S = 60              # how often a running app writes its status
 STALE_S = 5 * 60          # older than this: "not heard from since …"
 RECEIVING = "receiving hand-off"   # Job.kind while a hand-off's media are brought over to this machine
-SENDING = "sending hand-off"       # Job.kind while an episode's media are copied into the shared folder
+SENDING = "sending hand-off"       # Job.kind while an episode's media go to another machine
 DOWNLOADING = "download"           # Job.step of an intake whose captures are still coming: no work for the processor
 TRANSFER_STATES = {RECEIVING: "receiving", SENDING: "sending"}
 

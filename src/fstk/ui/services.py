@@ -500,6 +500,24 @@ class Services:
         server = getattr(self, "_media_server", None)
         return server.sending() if server is not None else []
 
+    def sending_episodes(self) -> list[dict]:
+        """The episodes whose files another computer is fetching from this one (a direct hand-off): {"episode", "to",
+        "done", "total", "line", "left_s", "what", "name"}, the same figures the receiving computer shows. ``what``: "sending",
+        "checking" (a file is read once more to compare it) or "sent" (all are there, the other computer checks them)."""
+        from fstk.workspace.machines import short_name
+        from fstk.workspace.shared import frozen_marker
+
+        server = getattr(self, "_media_server", None)
+        out = []
+        for row in server.episodes() if server is not None else []:
+            with contextlib.suppress(OSError, ValueError, FstkError):
+                marker = frozen_marker(self.profile, EpisodeId.parse(row["episode"]))
+                if not marker.is_file():                 # finished, or taken back
+                    server.forget(row["episode"])
+                    continue
+                out.append({**row, "to": short_name(str(read_json(marker).get("to") or "").rsplit("-", 1)[0])})
+        return out
+
     def stop_media_server(self) -> None:
         from fstk.workspace.direct import withdraw_address
 
@@ -1919,17 +1937,11 @@ class Services:
         return cells(newest_steps(jobs))
 
     def current_stage(self, episode: str | EpisodeId) -> str:
-        """The person-facing name of the first stage not done ("" when none has started or all are done)."""
+        """The person-facing name of the stage the episode is in ("" when none has started or all are done)."""
         from fstk.ui.step_help import STAGE_OF_GROUP
-        from fstk.workspace.overview import DONE, GROUPS
+        from fstk.workspace.overview import current_group
 
-        c = self.stage_cells(episode)
-        if not any(c.values()):
-            return ""
-        for group, _ids in GROUPS:
-            if c.get(group) != DONE:
-                return STAGE_OF_GROUP[group]
-        return ""
+        return STAGE_OF_GROUP.get(current_group(self.stage_cells(episode)), "")
 
     def episode_status(self, episode: str | EpisodeId) -> tuple[str, str]:
         """(short status, tone) for the episode list, by stage (UI plan #14): needs you: <review> · <step> failed ·

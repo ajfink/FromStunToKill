@@ -17,7 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from fstk.core.rate import DIRECT, about
-from fstk.workspace.machines import DOWNLOADING, MachineStatus, duration_text, estimate, short_name
+from fstk.workspace.machines import DOWNLOADING, SENDING, MachineStatus, duration_text, estimate, short_name
 
 GIB = 1024 ** 3
 #: the steps that decide which computer is faster: both must have measured the ones still to do
@@ -67,10 +67,10 @@ class Offer:
 
 def occupied(ms: MachineStatus) -> str:
     """Why this computer has work of its own ("" = its queue is finished or blocked). A download does not count: it
-    needs no processor. Nor does what waits for that download."""
+    needs no processor. Nor does what waits for that download, nor sending files to another computer."""
     downloads = {j.episode for j in ms.running if j.kind == "intake" and j.step == DOWNLOADING}
     for j in ms.running:
-        if j.episode not in downloads:
+        if j.episode not in downloads and j.kind != SENDING:
             return f"is working on {j.episode}"
     for j in ms.queued:
         if j.kind != "intake" and j.episode not in downloads:

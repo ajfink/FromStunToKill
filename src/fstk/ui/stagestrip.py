@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QWidget
 from fstk.ui.colours import quiet_css, readable
 from fstk.ui.guide import STAGE_LINES
 from fstk.ui.step_help import STAGES
-from fstk.workspace.overview import DONE, FAILED, NEEDS, PARTLY, RUNNING
+from fstk.workspace.overview import DONE, FAILED, NEEDS, PARTLY, RUNNING, current_group, done_before
 
 #: a mark before the name, and what it says in the tooltip
 MARKS = {DONE: ("✓", "done"), RUNNING: ("▶", "running"), NEEDS: ("●", "waiting for you"),
@@ -57,18 +57,20 @@ class StageStrip(QWidget):
         return self.cells.get(group, "")
 
     def current(self) -> str:
-        """The first stage that is not done ("" when all are, or none has started)."""
-        if not any(self.cells.values()):
-            return ""
-        return next((name for name, _g in STAGES if self.state_of(name) != DONE), "")
+        """The stage the episode is in ("" when all are done, or none has started)."""
+        group = current_group(self.cells)
+        return next((name for name, g in STAGES if g == group), "")
 
     def set_cells(self, cells: dict[str, str]) -> None:
         """``cells``: {overview group: state}, as ``Services.stage_cells`` gives them."""
         self.cells = dict(cells or {})
-        now = self.current()
+        now, behind = self.current(), done_before(self.cells)
         for name, b in self.buttons.items():
             st = self.state_of(name)
             mark, words = MARKS.get(st, ("", st))
+            if dict(STAGES)[name] in behind:             # nothing to do here, and not where the episode is
+                st = DONE
+                mark, words = MARKS[DONE][0], "done before the episode's work started on this computer"
             b.setText(f"{mark} {name}".strip() + (" ⚑" if name in MAY_STOP else ""))
             weight = "600" if name == now else "400"
             color = (readable(COLORS[st]).name() if st in COLORS

@@ -21,7 +21,7 @@ releases yet.
 |---|---|
 | **Used on real discs** | *Deep Space Nine* and *Voyager* episodes from the Internet Archive, with and without a DVD, from several captures or a single one, on Windows, Apple Silicon Macs and Linux |
 | **Built, not yet tried on a real disc** | PAL discs, programs made on video, films on several sides, several episodes on one side, raw RF captures, Dolby Digital from RF |
-| **New** | Sending episodes to a faster computer automatically. It is tested with simulated computers and off by default |
+| **New** | Sending episodes to a faster computer automatically (off by default). It has worked between two real computers; sending both parts of a two-part episode has only been tested with simulated ones |
 
 If you try it on something in the second or third row, please [open an issue](https://github.com/ajfink/FromStunToKill/issues)
 and say how it went.

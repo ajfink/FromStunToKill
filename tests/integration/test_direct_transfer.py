@@ -284,6 +284,55 @@ def test_mtx_bring_prefers_a_shared_disk_over_the_network(tmp_path):
     assert out[0]["status"] == "present" and out[0]["how"].startswith("directly from ")
 
 
+@pytest.mark.parametrize("receiver", ["now", "an older app"])
+def test_the_sender_knows_how_much_of_the_whole_transfer_is_there(serving, monkeypatch, receiver):
+    """Owner 2026-12-24: "match the info on the sending machine as well". The receiver says with each file what it has
+    and how much there is in all; both computers then show the same share."""
+    pc, mac, folder, tree, server = serving
+    _apart(monkeypatch, mac)
+    monkeypatch.setattr(direct, "CHUNK", 64 * 1024)
+    _stack(pc, size=8 * 2**20)
+    if receiver != "now":
+        monkeypatch.setattr(direct, "PROGRESS_HEADER", "X-FSTK-Nothing")
+        real_open = direct.Remote.fetch
+
+        def fetch(self, *a, **k):
+            self.whole = None
+            return real_open(self, *a, **k)
+
+        monkeypatch.setattr(direct.Remote, "fetch", fetch)
+    tree.handoff(EP, to=SharedTree(mac).device, actor="a", send_media=True, via="direct")
+    mt = SharedTree(mac)
+    mt.adopt(EP, source=tree.device, actor="b")
+    assert server.episodes() == []
+    here, there = [], []
+
+    def progress(done, total, name):
+        here.append((done, total))
+        there.extend((r["done"], r["total"], r["what"]) for r in server.episodes())
+
+    done = mt.bring_media(EP, progress=progress)
+    assert still_missing(done["media"]) == []
+    whole = here[-1][1]
+    (row,) = server.episodes()
+    assert row["episode"] == str(EP) and row["what"] == "sent" and row["done"] == row["total"] == whole
+    assert [d for d, _t, _w in there] == sorted(d for d, _t, _w in there)      # it never goes back
+    if receiver == "now":
+        assert {t for _d, t, _w in there} == {whole}
+    monkeypatch.setattr(direct, "QUIET_S", -1)
+    assert server.episodes() == []                                 # nothing asked for a long time
+    server.forget(str(EP))
+    assert server._episodes == {}
+
+
+def test_a_resumed_transfer_does_not_count_what_was_there_as_speed(serving):
+    *_rest, server = serving
+    v = server._whole("DS9:S02E04", "a.mkv", "1000/9000", 500, 4000)
+    assert (v["done"], v["total"]) == (1500, 9000) and v["rate"].moved == 0
+    v = server._whole("DS9:S02E04", "b.flac", "5000/9000", 0, 4000)
+    assert v["done"] == 5000 and v["rate"].moved == 0
+
+
 def test_the_server_says_which_files_it_is_sending_while_it_sends_them(serving, monkeypatch):
     """The close warning and "Restart when idle" need to know a peer is fetching from this machine."""
     pc, mac, folder, tree, server = serving

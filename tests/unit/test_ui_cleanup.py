@@ -975,3 +975,74 @@ def test_the_download_row_says_what_is_done_after_the_last_file(qtbot):
              for c in range(panel.table.columnCount()) if panel.table.item(r, c)]
     assert not any("stalled" in x or "downloading" in x for x in texts), texts
     assert any("are here · Decoding the sound of capture P2" in x for x in texts), texts
+
+
+def test_an_episode_that_came_combined_is_where_it_works_not_at_download(services):  # noqa: F811
+    """Mac 2026-12-24, S02E04 taken over from the Legion: it was being lined up, and the list said "Download"."""
+    from fstk.workspace.overview import DONE, FAILED, NEEDS, RUNNING, current_group, done_before
+
+    came = {"Download": "", "Stack": DONE, "Align": RUNNING, "Audio": "", "Delivered": ""}
+    assert current_group(came) == "Align" and done_before(came) == {"Download"}
+    assert current_group({**came, "Align": FAILED}) == "Align"          # stopped there, not back at Download
+    assert current_group({"Download": RUNNING, "Stack": DONE}) == "Download"      # lined up while the rest downloads
+    assert current_group({"Download": DONE, "Stack": DONE, "Align": NEEDS, "Audio": RUNNING}) == "Audio"
+    assert current_group({"Download": DONE}) == "Stack" and current_group({"Download": "", "Stack": ""}) == ""
+    assert done_before({"Download": "", "Stack": ""}) == set()
+
+
+@pytest.mark.gui
+def test_the_stage_strip_marks_what_was_done_elsewhere(qtbot):
+    from fstk.ui.stagestrip import StageStrip
+    from fstk.workspace.overview import DONE, RUNNING
+
+    strip = StageStrip()
+    qtbot.addWidget(strip)
+    strip.set_cells({"Download": "", "Stack": DONE, "Align": RUNNING})
+    assert strip.current() == "Line up" and strip.buttons["Download"].text() == "✓ Download"
+    assert "before the episode's work started on this computer" in strip.buttons["Download"].toolTip()
+    strip.set_cells({})
+    assert strip.buttons["Download"].text() == "Download"
+
+
+@pytest.mark.gui
+def test_the_sending_computer_shows_the_transfer_like_the_receiving_one(services, qtbot, monkeypatch):  # noqa: F811
+    """Owner 2026-12-24: "match the info on the sending machine as well for further visibility"."""
+    from fstk.ui.app import MainWindow
+    from fstk.workspace.auto_share import occupied
+    from fstk.workspace.machines import SENDING, MachineStatus
+
+    w = MainWindow(services, actor="op")
+    qtbot.addWidget(w)
+    w.send_watch.stop()
+    published, rows = [], []
+    monkeypatch.setattr(w, "publish_machine_status", lambda: published.append(1))
+    monkeypatch.setattr(services, "sending_episodes", lambda: [dict(r) for r in rows])
+    ep = w._canonical(w.episodes.item(0))
+    w.banner.setVisible(False)
+    w.show_sending()
+    assert not published
+    rows.append({"episode": ep, "to": "Mac", "name": "master.mkv", "done": 27, "total": 100, "what": "sending",
+                 "line": "9.5 of 35.0 GiB · 118 MB/s · about 4 min left", "left_s": 240.0})
+    w.show_sending()
+    assert "files being sent 27%" in w.episodes.item(0).text() and published == [1]
+    assert w.banner.text().startswith(f"Sending {ep}'s media to Mac: 9.5 of 35.0 GiB · 118 MB/s · about 4 min left (master.mkv).")
+    (job,), _after = w._media_transfer_jobs()
+    assert (job.kind, job.step) == (SENDING, "9.5 of 35.0 GiB · 118 MB/s to Mac") and job.eta_utc
+    assert occupied(MachineStatus("a", "a", running=[job])) == ""       # sending keeps nobody from computing
+    monkeypatch.setattr(services, "media_server_sending", lambda: [{"episode": ep, "name": "master.mkv", "peer": "10.0.0.5"}])
+    assert w.transfers_here() == [f"sending {ep}'s media to Mac (9.5 of 35.0 GiB · 118 MB/s · about 4 min left)"]
+    monkeypatch.setattr(services, "media_server_sending", list)         # (closing would ask about a transfer)
+    w.banner.close_button.click()
+    rows[0]["line"] = "20.0 of 35.0 GiB"
+    w.show_sending()
+    assert w.banner.isHidden()                                          # closed by hand: it stays closed
+    w._sending_closed.clear()
+    w.set_banner("Something else happened.", "warn")
+    w.show_sending()
+    assert w.banner.text() == "Something else happened."                # and it covers nothing up
+    rows[0].update(what="sent", done=100)
+    w.show_sending()
+    assert "files sent, Mac checks them" in w.episodes.item(0).text()
+    rows.clear()
+    w.show_sending()
+    assert "files" not in w.episodes.item(0).text() and len(published) == 2 and w._media_transfer_jobs()[0] == []

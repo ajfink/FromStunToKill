@@ -192,6 +192,7 @@ def _fetch(remote, key: str, dst: Path, *, progress: Progress | None, done: int,
         if progress:
             progress(done + seen["n"], total, dst.name)
 
+    remote.whole = (done, total)                         # the sending computer shows the same figures
     remote.fetch(key, part, on_block=on_block, cancel=cancel)
     if expected is not None and part.stat().st_size != expected:     # never a short file under the final name
         raise TransferError(f"{key}: {part.stat().st_size} of {expected} bytes arrived; the part is kept and "

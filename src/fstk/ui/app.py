@@ -307,6 +307,7 @@ class Banner(QFrame):
         lay.addWidget(self.close_button)
         self.kind = ""                                  # "needs" (what to do next) or "event" (what just happened)
         self.closed_app_notice = False                  # the person closed an app notice: it is not put back
+        self.closed_text = ""                           # the message the person closed last
         self.setObjectName("banner")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setVisible(False)
@@ -317,6 +318,7 @@ class Banner(QFrame):
     def _hide_by_hand(self) -> None:
         if self.kind == "app":
             self.closed_app_notice = True
+        self.closed_text = self.label.text()
         self.setVisible(False)
 
     def show_message(self, text: str, tone: str, actions=(), kind: str = "event") -> None:
@@ -659,6 +661,14 @@ class MainWindow(QMainWindow):
         self.doorbell.setInterval(DOORBELL_MS)
         self.doorbell.timeout.connect(self.listen_for_doorbell)
         self.doorbell.start()
+        # an episode another machine is fetching from here: the same figures as on that machine (owner 2026-12-24)
+        self._sending: dict[str, dict] = {}
+        self._sending_said = ""                    # this window's own words about it in the banner
+        self._sending_closed: set[str] = set()     # … closed by hand: not put back for that episode
+        self.send_watch = QTimer(self)
+        self.send_watch.setInterval(DOORBELL_MS)
+        self.send_watch.timeout.connect(self.show_sending)
+        self.send_watch.start()
         self.machine_first = QTimer(self)                  # the first report soon after start (dies with the window)
         self.machine_first.setSingleShot(True)
         self.machine_first.setInterval(2000)
@@ -1055,6 +1065,8 @@ class MainWindow(QMainWindow):
         if moving is not None:                              # a hand-off's files on their way: what this episode does now
             share = f" {moving['done'] / moving['total']:.0%}" if moving.get("total") else ""
             status, tn = ("files arriving" if moving["how"] == "bring" else "files being sent") + share, "busy"
+        elif (going := (getattr(self, "_sending", None) or {}).get(canonical)) is not None:
+            status, tn = self._sending_words(going), "busy"
         code = canonical.split(":", 1)[-1]
         head = (title or code) if _is_film(canonical) else f"{code}  {title}"
         item.setText(f"{head}\n    {status}" if status else head)
@@ -1865,6 +1877,43 @@ class MainWindow(QMainWindow):
         with contextlib.suppress(FstkError, OSError):
             self.services.start_dvd_copy(episode, actor=self.actor)
 
+    @staticmethod
+    def _sending_words(row: dict) -> str:
+        """The episode list's words for files on their way to another computer."""
+        if row["what"] == "sent":
+            return f"files sent, {row['to']} checks them"
+        share = f" {row['done'] / row['total']:.0%}" if row["total"] else ""
+        return f"files being sent{share}"
+
+    def show_sending(self) -> None:
+        """Every couple of seconds: what other computers fetch from this one, in the episode list, the banner and the
+        shared status, as the receiving computer shows it."""
+        before = self._sending
+        now = self._sending = {r["episode"]: r for r in self.services.sending_episodes()}
+        if not now and not before:
+            return
+        for episode in {**before, **now}:
+            self._label_episode_of(episode)
+        if set(before) != set(now):
+            self.publish_machine_status()                    # the other machines see it start and end right away
+        ours = bool(self._sending_said) and self.banner.text() == self._sending_said
+        if ours and self.banner.isHidden() and self.banner.closed_text == self._sending_said:
+            self._sending_closed |= set(before)              # closed by hand
+        self._sending_closed &= set(now)
+        row = next((r for ep, r in now.items() if ep not in self._sending_closed), None)
+        if row is None:
+            if ours and not now:
+                self.banner.setVisible(False)
+            return
+        if not self.banner.isHidden() and not ours:
+            return                                           # something else is being said there
+        if row["what"] == "sent":
+            text = f"{row['episode']}'s media are all on {row['to']}, which checks them."
+        else:
+            text = f"Sending {row['episode']}'s media to {row['to']}: {row['line']} ({row['name']})."
+        self._sending_said = f"{text} Keep FromStunToKill open here until it has them."
+        self.set_banner(self._sending_said, "info")
+
     def transfers_here(self) -> list[str]:
         """Files being copied by this app right now, one line each: a hand-off's media being brought over or sent
         into the shared folder, and files another machine is fetching from this one (a direct hand-off)."""
@@ -1880,7 +1929,13 @@ class MainWindow(QMainWindow):
             lines.append(f"{way} {episode}'s media{size}")
         lines += [job.line() for job in list(self.services.dvd_copies.values()) if job.active]
         with contextlib.suppress(Exception):
-            for s in self.services.media_server_sending():
+            whole = {r["episode"]: r for r in self.services.sending_episodes()}
+            files = self.services.media_server_sending()
+            for ep in dict.fromkeys(s["episode"] for s in files if s.get("episode") in whole):
+                lines.append(f"sending {ep}'s media to {whole[ep]['to']} ({whole[ep]['line']})")
+            for s in files:
+                if s.get("episode") in whole:
+                    continue
                 total = int(s.get("total") or 0)
                 size = f" ({int(s.get('done') or 0) / 2**30:,.1f} of {total / 2**30:,.1f} GiB)" if total else ""
                 if total and s.get("line"):
@@ -1907,6 +1962,7 @@ class MainWindow(QMainWindow):
         """The window is going: stop what runs beside it."""
         self._closed = True
         self.awake_watch.stop()
+        self.send_watch.stop()
         if getattr(self, "hang_watch", None) is not None:
             self.hang_watch.stop()
         self.keep_awake.release()
@@ -2857,6 +2913,7 @@ class MainWindow(QMainWindow):
             self.set_banner(f"{which} {'are' if parts else 'is'} handed off to {device}. The media wait here: on {device}, "
                             "Episode › Bring the media over downloads them directly. Keep FromStunToKill open here until "
                             "then; if the firewall asks, allow it on Private networks.", "info")
+            self._sending_said = self.banner.text()      # how far it is takes this place once they are fetched
         elif send_media:
             for ep in episodes:
                 self.move_media("send", ep)
@@ -4008,6 +4065,9 @@ class MainWindow(QMainWindow):
             if left is not None and total > done:
                 eta = (datetime.now(UTC) + timedelta(seconds=left)).isoformat()
             moving.append(Job(episode, RECEIVING if p.get("how") == "bring" else SENDING, step, eta, "window"))
+        for episode, r in (getattr(self, "_sending", None) or {}).items():
+            eta = ((datetime.now(UTC) + timedelta(seconds=r["left_s"])).isoformat() if r["left_s"] is not None else "")
+            moving.append(Job(episode, SENDING, f"{r['line'].split(' · about')[0]} to {r['to']}", eta, "window"))
         for episode in sorted(waiting):
             kind = "remaining work"
             with contextlib.suppress(Exception):

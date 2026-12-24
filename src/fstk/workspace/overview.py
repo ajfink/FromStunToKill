@@ -80,6 +80,23 @@ def cells(steps: dict[str, str]) -> dict[str, str]:
     return out
 
 
+def done_before(cells: dict[str, str]) -> set[str]:
+    """The leading groups that never ran here although later ones have: the episode came from another computer after
+    them, or its captures from a folder. They are behind it, not ahead."""
+    names = [g for g, _ in GROUPS]
+    first = next((n for n, g in enumerate(names) if cells.get(g)), 0)
+    return set(names[:first])
+
+
+def current_group(cells: dict[str, str]) -> str:
+    """Where the episode is: the group that runs, else the first one not done ("" when none has started, or all are
+    done). Mac 2026-12-24: S02E04 came combined from the Legion, was being lined up, and read "Download"."""
+    names = [g for g, _ in GROUPS]
+    behind = done_before(cells)
+    return next((g for g in names if cells.get(g) == RUNNING), "") or (
+        next((g for g in names if g not in behind and cells.get(g) != DONE), "") if any(cells.values()) else "")
+
+
 def row(episode: str, title: str, machine: str, jobs: list[dict], *, mine: bool, waiting: list[str] | None = None,
         state: str = "") -> Row:
     return Row(episode, title, machine, mine, cells(newest_steps(jobs)), list(waiting or []), state)

@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP309 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP310 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP308 (CP307–308 pushed 2026-12-24 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP310 (Claude): the sending computer shows a transfer like the receiving one; an episode that came combined no longer reads "Download".
 - CP309 (Claude): README brought up to date, with a project status and new screenshots; the project is licensed GPL-2.0-or-later.
 - CP308 (Claude): both parts of a two-part episode go to a faster computer together, or not at all (ADR 0038); Part II finds where Part I ends on the DVD also when each part has its own copy of it.
 - CP307 (Claude): times left learned from earlier runs, downloads as a range (ADR 0037); automatic hand-offs are taken also while a question is on screen; parts of one story stay together; the pause for an app update says so.
@@ -5728,3 +5729,12 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Bundled plugins:** `vendor/vapoursynth-plugins/README.md` says where the source of each GPL and LGPL version is; akarin's wheel has no license text, so it is in `licenses/`.
 - **Checked:** the scripts of ds9redefined (that repository states no license) were compared with this one line by line: 7 of 1,347 longer lines are the same, all everyday Python (`except FileNotFoundError:`). Nothing of it is included.
 - Full suite on Linux: 1705 passed, 3 skipped; ruff passed.
+
+## CP310 — a transfer is shown on both computers; where an episode that came over stands (2026-12-24)
+
+- **Owner:** "Similar to the transfer status visible on a machine receiving an episode transfer, match the info on the sending machine as well for further visibility."
+- **The sending side** knew only single files. The receiver now says with each file how much of the whole it has (`X-FSTK-Progress`), and `MediaServer.episodes` makes one transfer of it, with the same amount, speed and time left. Shown as "files being sent 27%" in the episode list, in the banner (which covers no other message, and stays closed once closed), in the warning when the app is closed, and as "sending" in the shared status. With a receiver on an older version, only the files asked for so far are counted.
+- Sending does not make a computer count as busy for automatic sending.
+- **Owner** (M5 Mac, S02E04): "the label in the episode pane incorrectly labels it as downloading". It came combined from the Legion, so Download never ran there, and the label named the first stage not done. `overview.current_group`: the stage that runs; else the first one not done, leaving out leading ones that never ran here. The strip marks those as done, and its tooltip says that was before the work started on this computer. This also held for episodes added from a folder.
+- **Automatic sending worked between two real computers for the first time:** S02E04, combined on the Legion, was offered at 23:01:07 UTC, taken by the Mac 22 s later, complete and removed from the Legion at 23:04:44. The two parts of a two-part episode have still only been tried with simulated computers.
+- Full suite on Linux: 1711 passed, 3 skipped; ruff passed.

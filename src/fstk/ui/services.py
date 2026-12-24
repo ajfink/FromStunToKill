@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import threading
 import time
 from collections.abc import Callable
@@ -132,6 +133,8 @@ class Services:
         self._catalog = None
         #: DVD files being copied into working folders in this app, by episode (``start_dvd_copy``)
         self.dvd_copies: dict[str, DvdCopy] = {}
+        self._bring_locks: dict[str, threading.Lock] = {}      # two-part story taken over together → its parts' turn
+        self._bring_locks_guard = threading.Lock()
         self._dvd_turn = threading.Lock()               # one at a time: they usually come from the same drive
         self._dvd_checked: dict[str, float] = {}
 
@@ -277,8 +280,25 @@ class Services:
         media are not all here yet and nothing has run here. Without this, its intake planned an Archive download of
         captures that were on their way over (Legion 2026-12-02: a 303 GiB download blocked by disk space)."""
         ep = episode if isinstance(episode, EpisodeId) else EpisodeId.parse(str(episode))
-        return f"waiting for its media to come over from {self._adopted_from(ep)}" \
-            if ep.canonical in self._awaiting(ep) else ""
+        if ep.canonical in self._awaiting(ep):
+            return f"waiting for its media to come over from {self._adopted_from(ep)}"
+        if (other := self._part_still_coming(ep)):
+            return f"waiting for {other} to come over too: both parts start when all their files are here"
+        return ""
+
+    def _part_still_coming(self, ep: EpisodeId) -> str:
+        """The other part of a two-part story taken over together with this one, while its files are not all here."""
+        from fstk.workspace.shared import ADOPTED_MARKER
+
+        with contextlib.suppress(OSError, ValueError, FstkError):
+            marker = self.profile.episode_state_dir(ep) / ADOPTED_MARKER
+            together = (read_json(marker).get("together") or {}) if marker.is_file() else {}
+            if not together or self.ran_here(ep):
+                return ""
+            for part in together.get("parts") or []:
+                if part != ep.canonical and self._awaiting(EpisodeId.parse(part)):
+                    return part
+        return ""
 
     def _awaiting(self, ep: EpisodeId) -> list[str]:
         from fstk.workspace.shared import ADOPTED_MARKER, still_missing
@@ -392,14 +412,62 @@ class Services:
         return tree.adopt(EpisodeId.parse(str(episode)), source=source, actor=actor, fork=fork)
 
     def handoff(self, episode: str | EpisodeId, *, to: str, actor: str, note: str = "",
-                send_media: bool = False, via: str = "share", auto: dict | None = None) -> dict:
-        from fstk.workflow.queue import RUNNING
-        from fstk.workspace.removal import running_jobs
-
+                send_media: bool = False, via: str = "share", auto: dict | None = None,
+                together: dict | None = None) -> dict:
         tree = self.shared_tree()
         if tree is None:
             raise FstkError(self.shared_problem)
         ep = EpisodeId.parse(str(episode))
+        self._not_running(ep)
+        if (copy := self.dvd_copies.get(ep.canonical)) is not None:
+            copy.stop.set()                                 # not here yet: the DVD goes from where it is
+        out = tree.handoff(ep, to=to, actor=actor, note=note, send_media=send_media, via=via, auto=auto,
+                           together=together)
+        if send_media and via == "direct":
+            out["serving"] = self.start_media_server()
+        dropped = 0
+        if together is None:                                # (both parts leave the queue once both are handed off)
+            dropped = self.queue_store().drop_episode(ep.canonical)     # they would only stop at "handed off"
+        if dropped:
+            LOG_SETTINGS.info("handoff %s: %d waiting queue item(s) removed", ep, dropped)
+        return {**out, "queue_items_removed": dropped}
+
+    def handoff_both(self, parts, *, to: str, actor: str, note: str = "", send_media: bool = False,
+                     via: str = "share", auto: dict | None = None) -> list[dict]:
+        """Hand off both parts of a two-part story as one: both, or neither (ADR 0038). The other computer takes them
+        over together, and this one deletes its copies only when it has every file of both."""
+        eps = [EpisodeId.parse(str(p)) for p in parts]
+        for ep in eps:
+            self._not_running(ep)
+            if (why := self.frozen_reason(ep)):
+                raise FstkError(why)
+        together = {"id": secrets.token_hex(8), "parts": [ep.canonical for ep in eps]}
+        out: list[dict] = []
+        try:
+            for ep in eps:
+                out.append(self.handoff(ep, to=to, actor=actor, note=note, send_media=send_media, via=via, auto=auto,
+                                        together=together))
+        except (FstkError, OSError):
+            if any(self.frozen_reason(ep) for ep in eps):     # one went and the other did not: it comes back
+                self.reclaim(next(ep for ep in eps if self.frozen_reason(ep)), actor=actor)
+            raise
+        for ep in eps:
+            self.queue_store().drop_episode(ep.canonical)
+        return out
+
+    def together(self, episode: str | EpisodeId) -> list[str]:
+        """Both parts, in story order, when this is one part of a two-part story and both are on this computer and not
+        handed off; else []. A hand-off offers to send them together: the join needs both on one computer."""
+        with contextlib.suppress(FstkError, OSError, ValueError):
+            parts = self.pair_parts(episode)
+            if parts and not any(self.frozen_reason(p) for p in parts):
+                return parts
+        return []
+
+    def _not_running(self, ep: EpisodeId) -> None:
+        from fstk.workflow.queue import RUNNING
+        from fstk.workspace.removal import running_jobs
+
         store = self.queue_store()
         with contextlib.suppress(Exception):
             store.sync()
@@ -410,15 +478,6 @@ class Services:
             what = f"its {running[0].kind}" if running else busy[0]
             raise FstkError(f"{ep} is running on this machine ({what}). Stop it on the Queue tab first; it carries "
                             "on from where it stopped on the machine that takes it over.")
-        if (copy := self.dvd_copies.get(ep.canonical)) is not None:
-            copy.stop.set()                                 # not here yet: the DVD goes from where it is
-        out = tree.handoff(ep, to=to, actor=actor, note=note, send_media=send_media, via=via, auto=auto)
-        if send_media and via == "direct":
-            out["serving"] = self.start_media_server()
-        dropped = store.drop_episode(ep.canonical)          # its waiting items would only stop at "handed off"
-        if dropped:
-            LOG_SETTINGS.info("handoff %s: %d waiting queue item(s) removed", ep, dropped)
-        return {**out, "queue_items_removed": dropped}
 
     # ---------------------------------------------------------------- media sent directly (ADR 0014)
     def start_media_server(self) -> dict:
@@ -466,12 +525,13 @@ class Services:
         doc = tree.handoff_record(ep)
         return None if doc is None else {**doc, "taken_by": tree.adopted_by(ep)}
 
-    def reclaim(self, episode: str | EpisodeId, *, actor: str) -> None:
-        """Take back a hand-off nobody has adopted yet: the episode runs here again, its transfer copies go."""
+    def reclaim(self, episode: str | EpisodeId, *, actor: str) -> list[str]:
+        """Take back a hand-off nobody has adopted yet: the episode runs here again, its transfer copies go. Both parts
+        of a two-part story sent together come back together. Returns the episodes taken back."""
         tree = self.shared_tree()
         if tree is None:
             raise FstkError(self.shared_problem)
-        tree.reclaim(EpisodeId.parse(str(episode)), actor=actor)
+        return [ep.canonical for ep in tree.reclaim(EpisodeId.parse(str(episode)), actor=actor)]
 
     def media_gib(self, episode: str | EpisodeId) -> float:
         """GiB of the episode's media present on this machine that the work left needs (artifacts, and the captures
@@ -492,7 +552,19 @@ class Services:
         tree = self.shared_tree()
         if tree is None:
             raise FstkError(self.shared_problem)
-        return tree.bring_media(EpisodeId.parse(str(episode)), progress=progress, cancel=cancel)
+        ep = EpisodeId.parse(str(episode))
+        together = tree.adopted_together(ep).get("id")
+        if not together:
+            return tree.bring_media(ep, progress=progress, cancel=cancel)
+        with self._bring_locks_guard:                       # one part after the other: Part I first, and Part II
+            turn = self._bring_locks.setdefault(together, threading.Lock())      # finds the DVD they share here
+        while not turn.acquire(timeout=0.5):
+            if cancel is not None and cancel.is_set():
+                raise FstkError(f"stopped before {ep}'s files were asked for")
+        try:
+            return tree.bring_media(ep, progress=progress, cancel=cancel)
+        finally:
+            turn.release()
 
     def was_adopted(self, episode: str | EpisodeId) -> bool:
         from fstk.workspace.shared import ADOPTED_MARKER
@@ -3464,8 +3536,8 @@ class Services:
             return None, ["it is handed off already"]
         # joined with its other parts at the end, by the computer that has them all; Part II also starts on the DVD
         # where Part I ends. By its own record, not by whether the other part is here just now
-        if pair_of(m):
-            return None, ["it is one part of a two-part episode, and both are finished on one computer"]
+        if (link := pair_of(m)):
+            return self._pair_offer(tree, [EpisodeId.parse(p) for p in link["parts"]], ep if just_combined else None)
         if side_info(m):
             return None, ["it is one side of a film, and all sides are finished on one computer"]
         if [p for p in self.pending_reviews(ep) if not p.after]:
@@ -3499,6 +3571,73 @@ class Services:
                             combined_bytes=int(other + master))
         return offer, why
 
+    def _pair_offer(self, tree, parts: list[EpisodeId], just_combined: EpisodeId | None):
+        """``auto_share_offer`` for the two parts of a two-part story: both go as one, or neither (ADR 0038). When only
+        Part II is still to be combined, the offer says so (``combine_first``) and is asked for again after that."""
+        from fstk.workflow.plans import expects_efm
+        from fstk.workspace.auto_share import COMBINE, choose
+        from fstk.workspace.capture_release import captures_needed, decision, master_present
+        from fstk.workspace.dvdcopy import same_dvd
+        from fstk.workspace.space import GIB
+
+        stages: list[str] = []
+        nbytes, need, encodes, combine_first, manifests = 0.0, 0.0, 0.0, "", []
+        for n, ep in enumerate(parts, start=1):
+            ws, which = self.workspace(ep), f"Part {'I' * n} ({ep})"
+            if not ws.store.exists() or self.frozen_reason(ep):
+                return None, [f"{which} is not on this computer, and both parts are finished on one"]
+            m = ws.store.load()
+            manifests.append(m)
+            if [p for p in self.pending_reviews(ep) if not p.after]:
+                return None, [f"a review of {which} is still open here"]
+            if decision(ws.state_dir):
+                return None, [f"you chose to keep the captures of {which} here"]
+            kind, left = self.remaining_stages(ep)
+            if kind != "delivery" or not left:
+                return None, [f"the captures of {which} are not prepared yet" if left else f"{which} is finished"]
+            if "cadence-evidence" not in left:
+                return None, [f"{which} is already past combining"]
+            if expects_efm(m) and not m.is_set("audio.capture"):
+                return None, [f"the disc sound of {which} is not chosen yet, so its captures are still needed here"]
+            uncombined = COMBINE in left and ep != just_combined
+            if uncombined and not captures_needed(m, master_present=master_present(self.profile, ep, m)):
+                return None, [f"{which} is combined already"]        # they came from another computer that way
+            if uncombined and n == 1:
+                return None, [f"the captures of {which} are not combined yet"]
+            rows = [r for r in tree.media_inventory(ep) if r.get("needed", True)]
+            if uncombined:
+                captures = [r for r in rows if r.get("capture")]
+                if not captures or not all(r.get("present") for r in captures):
+                    return None, [f"not all captures of {which} are here"]
+                combine_first = ep.canonical
+            elif not any(r["artifact"] == "stack_master" and r.get("present") for r in rows):
+                return None, [f"the combined picture of {which} is not here"]
+            skip_dvd = n == 2 and same_dvd(m, manifests[0])          # the one DVD file is copied once
+            files = sum(int(r.get("bytes") or 0) for r in rows if r.get("present") and not r.get("capture")
+                        and not (skip_dvd and r["artifact"] == "dvd"))
+            if uncombined:                                          # what combining it is about to write here
+                files += sum(gib for step, _root, gib in self._delivery_writes(m, combined=False)
+                             if step == COMBINE) * GIB
+            writes = self._delivery_writes(m)
+            encodes += sum(gib for step, _root, gib in writes if step == "remux")
+            nbytes += files
+            need += files / GIB + sum(gib for _step, _root, gib in writes)
+            stages += [s for s in left if s != COMBINE]
+        both = tuple(ep.canonical for ep in parts)
+        return choose(self.machines(), both[0], stages, nbytes=int(nbytes), need_gib=round(need + encodes, 1),
+                      parts=both, combine_first=combine_first)       # ``encodes`` again: the joined file
+
+    def adopted_together(self, episode: str | EpisodeId) -> dict:
+        """{"id", "parts"} of the two-part story this episode was taken over with, else {}."""
+        tree = self.shared_tree()
+        return tree.adopted_together(EpisodeId.parse(str(episode))) if tree is not None else {}
+
+    def check_adoptable(self, episode: str | EpisodeId, *, source: str, handoff: dict) -> None:
+        tree = self.shared_tree()
+        if tree is None:
+            raise FstkError(self.shared_problem)
+        tree.check_adoptable(EpisodeId.parse(str(episode)), source=source, handoff=handoff)
+
     def auto_share_refusal(self, handoff: dict, running: list, queued: list) -> str:
         """The receiver's own look at an offer made by another computer ("" = take it)."""
         from fstk.workspace.auto_share import refusal
@@ -3511,13 +3650,17 @@ class Services:
         return refusal(me, float(need.get("need_gib") or 0.0), float(need.get("captures_gib") or 0.0))
 
     def auto_handoffs(self) -> list[dict]:
-        """This computer's own automatic hand-offs that nobody has taken yet: {"episode", "to", "age_s"}."""
+        """This computer's own automatic hand-offs that nobody has taken yet: {"episode", "to", "age_s"}. When one part
+        of a two-part story is taken over, the other is on its way to being: neither is listed."""
         from datetime import UTC, datetime
 
         out = []
         for ep in self.standing_direct_handoffs():
             with contextlib.suppress(OSError, ValueError, FstkError):
                 rec = self.handoff_record(ep)
+                parts = ((rec or {}).get("together") or {}).get("parts") or []
+                if any((self.handoff_record(p) or {}).get("taken_by") for p in parts):
+                    continue
                 if rec and rec.get("auto") is not None and not rec["taken_by"]:
                     age = (datetime.now(UTC) - datetime.fromisoformat(rec["utc"])).total_seconds()
                     out.append({"episode": ep.canonical, "to": rec["to"], "age_s": age})

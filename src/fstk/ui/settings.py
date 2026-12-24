@@ -69,12 +69,14 @@ AUTO_SHARE_TIP = (
     "faster computer, which finishes the episode. Its work joins the queue there and starts when the files have arrived.\n\n"
     "The other computer must have this on too, have nothing of its own to work on (downloads do not count), have the "
     "room for the whole episode, and be done sooner with the copying counted in. If it does not answer, the episode "
-    "carries on here.\n\nNot sent: an episode with a review still open, one whose captures you chose to keep, and the "
-    "two parts of a pair.")
+    "carries on here.\n\nNot sent: an episode with a review still open, one whose captures you chose to keep, and "
+    "one side of a film on several sides.\n\nThe two parts of a two-part episode go together or not at all: both are "
+    "combined here first, and the other computer needs room for both.")
 AUTO_SHARE_CAPTURES_TIP = (
     "An episode whose captures are prepared, and whose finished file is asked for, may go to a faster computer before it is "
     "combined. About 400 GB are copied, so it only happens when the episode is done at least 15 minutes sooner than by "
-    "combining it here and sending the rest then. The other computer needs this on too, and room for all the captures.")
+    "combining it here and sending the rest then. The other computer needs this on too, and room for all the captures.\n\nNot for two-part "
+    "episodes: their captures are always combined here.")
 DELETE_CAPTURES_TIP = ("Without asking, once an episode's captures are combined and its digital sound is chosen. Only captures "
                        "downloaded from the Archive: they can be downloaded again. Files you brought yourself are never "
                        "deleted.\n\nYou are still asked when a capture's sound could not be decoded. Episodes combined "

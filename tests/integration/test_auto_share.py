@@ -414,7 +414,7 @@ def test_the_parts_of_one_story_stay_together(two, monkeypatch):
     with a.services.workspace(EP).store.transaction(by="t", reason="linked") as m:
         m.doc["sources"]["pair"] = {"parts": ["VOY:S01E01", "VOY:S01E02"], "part": 1, "title": "Caretaker"}
     offer, why = a.services.auto_share_offer(EP, just_combined=True)
-    assert offer is None and "two-part episode" in why[0]
+    assert offer is None and "is not on this computer, and both parts are finished on one" in why[0]     # (ADR 0038)
 
 
 @pytest.mark.gui

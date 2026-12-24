@@ -57,10 +57,9 @@ def part_one_end(ctx, manifest) -> tuple[int | None, str]:
     if not store.exists():
         return 0, ""
     other = store.load()
-    from fstk.workspace.dvdcopy import original_of
+    from fstk.workspace.dvdcopy import same_dvd
 
-    mine, theirs = original_of(manifest), original_of(other)      # each part may read its own copy of the one file
-    if not theirs or Path(theirs) != Path(mine):
+    if not same_dvd(manifest, other):                       # each part may read its own copy of the one file
         return 0, ""                                        # each part has its own DVD file: nothing to continue from
     acts = (other.get("video.dvd_alignment") or {}).get("acts") or []
     if not acts:

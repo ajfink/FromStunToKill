@@ -21,7 +21,8 @@ Status: accepted (2026-12-24, CP305; owner: "S4. Proceed, but let's add a level 
 6. The receiver looks again with what is true at that moment, and takes the episode or says why not. Refused, or not
    answered within 8 minutes: the sender takes it back, carries on, and does not offer that episode again for an hour.
    The receiver takes no offer older than 4 minutes, so the two never both have it.
-7. Not sent: an episode with a review open, one whose captures the person chose to keep, and the parts of a pair.
+7. Not sent: an episode with a review open, one whose captures the person chose to keep, and the sides of a film.
+   (The two parts of a two-part episode go together since CP308: ADR 0038.)
 
 ## Also before the captures are combined (CP306; owner, on "should we also enable this for episode captures": "Yes")
 8. A second setting under the first, off by default: "Also before the captures are combined, sending the captures too".

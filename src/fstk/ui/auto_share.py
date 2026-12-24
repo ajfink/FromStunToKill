@@ -9,6 +9,9 @@ sender's copy are the ordinary hand-off's. This is only what a person would do b
 * taking: answer such a hand-off at once, yes or no, from what is true here now;
 * nobody took it, or it was refused: take it back and carry on here.
 
+The two parts of a two-part story go as one (ADR 0038). Part I stops after it is combined, Part II is combined next, and
+then both are handed over together, or neither.
+
 ``decide`` runs in the run's own thread and ``gate`` in the queue's; everything else on the window's thread, reading the shared folder in the
 background.
 """
@@ -55,7 +58,9 @@ class AutoShare:
         self._looking: set[str] = set()
         self._lock = threading.Lock()
         self._chosen: dict[str, Offer] = {}          # to be handed over as soon as its run has ended
+        self._first: Offer | None = None             # Part II is being combined before both parts go
         self._again_at: dict[str, float] = {}        # episode → not offered again before this
+        self._answered: set[tuple] = set()           # hand-offs of two parts, answered with their other part
         self._busy = self._once_more = False         # one look at a time
         self._said: dict[str, str] = {}              # episode → why it stays, as last written in the log
 
@@ -69,14 +74,74 @@ class AutoShare:
     # ------------------------------------------------------------------ sending
     def decide(self, episode: str, stage: str) -> bool:
         """Asked by the run as each step passes: does the rest go to another computer?"""
-        if stage != "stack-render" or not self.on() or not self._may_offer(episode):
+        if stage != "stack-render":
             return False
+        # Part II, combined ahead of its turn: it stops here in any case, the rest of it comes after Part I
+        ahead = self._no_longer_ahead(episode)
+        if not self.on() or not self._may_offer(episode):
+            return ahead
         offer = self._look(episode, just_combined=True)
+        if ahead and offer is None:
+            with self._lock:                             # nobody after all: Part I goes on at once
+                self._looked.update(dict.fromkeys(self._parts(episode), time.monotonic()))
+        return self._accept(offer) or ahead
+
+    def _accept(self, offer: Offer | None) -> bool:
+        """Remember what an offer asks for: its episodes wait to be handed over, or Part II is combined first."""
         if offer is None:
             return False
+        if offer.parts and not self._asked_for(offer):
+            self._say(offer.episode, "stays here: the finished file of both parts is not asked for yet, or Part II is "
+                                     "still being prepared")
+            return False
         with self._lock:
-            self._chosen[episode] = offer
+            if self._chosen or (self._first is not None and (offer.combine_first or self._first.parts == offer.parts)):
+                return False
+            if offer.combine_first:
+                self._first = offer
+                self.w.queue_runner.store.ahead.add(offer.combine_first)
+            else:
+                self._chosen.update(dict.fromkeys(offer.episodes, offer))
         return True
+
+    def _items(self, episode: str) -> list:
+        """The episode's queue items that wait or run."""
+        from fstk.workflow.queue import HELD, QUEUED, RUNNING
+
+        return [i for i in list(self.w.queue_runner.store.items)
+                if i.episode == episode and i.status in (QUEUED, HELD, RUNNING)]
+
+    def _asked_for(self, offer: Offer) -> bool:
+        """Both parts' finished files are in the queue, and nothing else of them is (Part II still being prepared would
+        keep Part I waiting for hours)."""
+        return all([i.kind for i in self._items(ep)] == ["delivery"] for ep in offer.parts)
+
+    def _parts(self, episode: str) -> list[str]:
+        group = next((i.group for i in self._items(episode) if i.group), "")
+        return group.removeprefix("pair:").split("+") if group else [episode]
+
+    def _no_longer_ahead(self, episode: str) -> bool:
+        """Part II takes its place behind Part I again. False: it was not ahead."""
+        store = self.w.queue_runner.store
+        with self._lock:
+            if self._first is not None and self._first.combine_first == episode:
+                self._first = None
+            if episode not in store.ahead:
+                return False
+            store.ahead.discard(episode)
+            return True
+
+    def _still_first(self) -> Offer | None:
+        """The pair whose Part II is combined next, while that is still going to happen: a Part II that failed, was
+        stopped or was removed from the queue lets Part I go on, and so does the setting turned off."""
+        first = self._first
+        if first is None:
+            return None
+        items = self._items(first.combine_first)
+        if items and (any(i.status == "running" for i in items) or self.on()):
+            return first
+        self._no_longer_ahead(first.combine_first)
+        return None
 
     def gate(self, episode: str, kind: str = "delivery") -> str:
         """Why the queue does not start this episode now ("" = it may). Asked by the queue twice a second: reading the
@@ -87,9 +152,15 @@ class AutoShare:
                 return f"goes to {short_name(offer.machine)}, which finishes it sooner"
             if kind != "delivery" or episode in self._looking:
                 return LOOKING if episode in self._looking else ""
+        if (first := self._still_first()) is not None and episode in first.parts:
+            return "" if episode == first.combine_first else (
+                f"waits while {first.combine_first} is combined: then both parts go to {short_name(first.machine)}")
+        with self._lock:
             if time.monotonic() - self._looked.get(episode, -1e9) < LOOK_AGAIN_S:
                 return ""
-        if not self.w.profile_has_shared() or not self.services.shares_captures() or not self._may_offer(episode):
+        # combined already, a two-part story is asked about here too: once Part I goes on it stays
+        if not self.on() or not self._may_offer(episode) or not (
+                self.services.shares_captures() or len(self._parts(episode)) == 2):
             return ""
         with self._lock:
             self._looking.add(episode)
@@ -103,9 +174,8 @@ class AutoShare:
         except Exception:
             LOG.exception("automatic sending: could not look for %s", episode)
         finally:
+            self._accept(offer)
             with self._lock:
-                if offer is not None and not self._chosen:
-                    self._chosen[episode] = offer
                 self._looked[episode] = time.monotonic()
                 self._looking.discard(episode)
         if offer is not None:
@@ -114,7 +184,9 @@ class AutoShare:
 
     def _may_offer(self, episode: str) -> bool:
         with self._lock:
-            return episode not in self._chosen and time.monotonic() >= self._again_at.get(episode, 0.0) and \
+            if self._first is not None and episode in self._first.parts:
+                return False                           # settled already: Part II is combined first
+            return time.monotonic() >= self._again_at.get(episode, 0.0) and \
                 not self._chosen                       # one at a time: the receiver's state must be seen to change
 
     def _look(self, episode: str, **kw) -> Offer | None:
@@ -122,11 +194,13 @@ class AutoShare:
             offer, why = self.services.auto_share_offer(episode, **kw)
         except (FstkError, OSError, ValueError) as exc:
             offer, why = None, [str(exc)]
-        text = offer.text() if offer else "stays here: " + "; ".join(why)
+        self._say(episode, offer.text() if offer else "stays here: " + "; ".join(why))
+        return offer
+
+    def _say(self, episode: str, text: str) -> None:
         if self._said.get(episode) != text:
             self._said[episode] = text
             LOG.info("automatic sending episode=%s: %s", episode, text)
-        return offer
 
     def tick(self) -> None:
         """About once a minute, and when another computer rings."""
@@ -140,21 +214,23 @@ class AutoShare:
 
     def _work(self) -> list[tuple[str, str, object]]:
         """In the background: (what, episode, detail) for the window's thread to do."""
-        from fstk.workflow.queue import QUEUED, RUNNING
+        from fstk.workflow.queue import HELD, QUEUED, RUNNING
 
         out: list[tuple[str, str, object]] = []
         try:
-            items = {i.episode: i for i in list(self.w.queue_runner.store.items) if i.status in (QUEUED, RUNNING)}
+            items = {i.episode: i for i in list(self.w.queue_runner.store.items) if i.status in (QUEUED, HELD, RUNNING)}
+            back: set = set()
             for rec in self.services.auto_handoffs():
-                if rec["age_s"] > WITHDRAW_AFTER_S:
+                if rec["age_s"] > WITHDRAW_AFTER_S and rec["episode"] not in back:
+                    back.update(((self.services.handoff_record(rec["episode"]) or {}).get("together") or {}).get("parts") or [])
                     out.append(("back", rec["episode"], f"{short_name(rec['to'].rsplit('-', 1)[0])} did not answer"))
             with self._lock:
                 chosen = dict(self._chosen)
-            for episode, offer in chosen.items():
-                item = items.get(episode)
-                if item is not None and item.status == RUNNING:
+            for offer in {o.episode: o for o in chosen.values()}.values():
+                mine = [items.get(ep) for ep in offer.episodes]
+                if any(i is not None and i.status == RUNNING for i in mine):
                     continue                                    # a step beside the combine is still finishing
-                out.append(("send", episode, offer) if item is not None else ("drop", episode, ""))
+                out.append(("send" if all(mine) else "drop", offer.episode, offer))
             if chosen or not self.on():
                 return out
             for episode, item in items.items():
@@ -163,15 +239,12 @@ class AutoShare:
                 if item.kind != "delivery" or not waits or not self._may_offer(episode):
                     continue
                 offer = self._look(episode)
-                if offer is None:
+                if not self._accept(offer):
                     continue
-                with self._lock:
-                    self._chosen[episode] = offer
-                if item.status == QUEUED:
-                    out.append(("send", episode, offer))
-                elif not self.w.queue_runner.end_waiting(item.id):       # it got its turn meanwhile: it stays
-                    with self._lock:
-                        self._chosen.pop(episode, None)
+                if item.status == RUNNING and not self.w.queue_runner.end_waiting(item.id):
+                    self._forget(offer)                         # it got its turn meanwhile: it stays
+                elif item.status == QUEUED and not offer.combine_first:
+                    out.append(("send", offer.episode, offer))
                 break
         except Exception:
             LOG.exception("automatic sending: could not look")
@@ -188,32 +261,41 @@ class AutoShare:
             elif what == "back":
                 self.take_back(episode, str(detail))
             else:
-                with self._lock:
-                    self._chosen.pop(episode, None)
+                self._forget(detail)
+
+    def _forget(self, offer: Offer) -> None:
+        with self._lock:
+            for episode in offer.episodes:
+                self._chosen.pop(episode, None)
+        if offer.combine_first:
+            self._no_longer_ahead(offer.combine_first)
 
     def _send(self, episode: str, offer: Offer) -> None:
+        how = {"to": offer.device, "actor": self.w.actor, "send_media": True, "via": "direct",
+               "note": "sent automatically", "auto": {"need_gib": offer.need_gib, "captures_gib": offer.captures_gib}}
         try:
-            self.services.handoff(episode, to=offer.device, actor=self.w.actor, send_media=True, via="direct",
-                                  note="sent automatically", auto={"need_gib": offer.need_gib, "captures_gib": offer.captures_gib})
+            if offer.parts:
+                self.services.handoff_both(offer.parts, **how)
+            else:
+                self.services.handoff(episode, **how)
         except (FstkError, OSError) as exc:
             LOG.warning("automatic sending of %s: %s", episode, exc)
-            self._rest(episode)
-            self.w.append_log(f"{episode} was not sent to {short_name(offer.machine)}: {exc}", "warn")
+            self._rest(*offer.episodes)
+            self.w.append_log(f"{' and '.join(offer.episodes)} not sent to {short_name(offer.machine)}: {exc}", "warn")
             return
-        with self._lock:
-            self._chosen.pop(episode, None)
-            self._again_at[episode] = time.monotonic() + AGAIN_S
+        self._rest(*offer.episodes)
         self.w.append_log(f"sent automatically: {offer.text()}")
-        if self.w.episode == episode:
-            self.w.show_episode(episode)
+        if self.w.episode in offer.episodes:
+            self.w.show_episode(self.w.episode)
         self.w.set_banner(f"{offer.text()}. Keep FromStunToKill open here until it has the files.", "info")
         self.w.queue_panel.refresh()
         self.w.publish_machine_status()
 
-    def _rest(self, episode: str) -> None:
+    def _rest(self, *episodes: str) -> None:
         with self._lock:
-            self._chosen.pop(episode, None)
-            self._again_at[episode] = time.monotonic() + AGAIN_S
+            for episode in episodes:
+                self._chosen.pop(episode, None)
+                self._again_at[episode] = time.monotonic() + AGAIN_S
 
     def is_mine(self, episode: str) -> bool:
         """This computer's standing hand-off of the episode was made by the app, not by a person."""
@@ -222,22 +304,25 @@ class AutoShare:
         return False
 
     def take_back(self, episode: str, why: str) -> None:
-        """Nobody took it: it carries on here, where it stopped."""
+        """Nobody took it: it carries on here, where it stopped. Both parts of a two-part story come back together."""
         self._rest(episode)
         try:
-            self.services.reclaim(episode, actor=self.w.actor)
+            back = self.services.reclaim(episode, actor=self.w.actor)
         except (FstkError, OSError) as exc:              # taken over after all, or the shared folder is away
             LOG.info("automatic sending: %s is not taken back: %s", episode, exc)
             return
-        self.w.append_log(f"{episode} carries on here: {why}")
-        self.w._queue_next_run(episode)
-        if self.w.episode == episode:
-            self.w.show_episode(episode)
+        self._rest(*back)
+        self.w.append_log(f"{' and '.join(back)} {'carry' if len(back) > 1 else 'carries'} on here: {why}")
+        for ep in back:                                    # in story order
+            self.w._queue_next_run(ep)
+        if self.w.episode in back:
+            self.w.show_episode(self.w.episode)
 
     # ------------------------------------------------------------------ taking
-    def incoming(self, item: dict) -> bool:
+    def incoming(self, item: dict, items: list[dict] | None = None) -> bool:
         """A hand-off another computer's app made by itself: answered here at once, without asking anybody. False: not
-        one of those, or it could not be answered just now (looked at again at the next check, while it is fresh)."""
+        one of those, or it could not be answered just now (looked at again at the next check, while it is fresh).
+        ``items``: all hand-offs waiting here, among them the other part of a two-part story."""
         from datetime import UTC, datetime
 
         handoff = item.get("handoff") or {}
@@ -245,25 +330,76 @@ class AutoShare:
             return False
         episode, source = item["episode"], item["from"]
         name = short_name(source.rsplit("-", 1)[0])
+        if (key := (episode, source, handoff.get("utc"))) in self._answered:
+            return True
+        parts = [item]
+        if (together := handoff.get("together")):
+            if self._begun(together):                    # its other part is here already: this one follows, however late
+                if not self._take(item, name):
+                    return False
+                self._answered.add(key)
+                self._taken([item], name)
+                return True
+            by_name = {i["episode"]: i for i in items or []
+                       if ((i.get("handoff") or {}).get("together") or {}).get("id") == together.get("id")}
+            parts = [by_name.get(p) for p in together.get("parts") or []]
         with contextlib.suppress(ValueError, TypeError):
             if (datetime.now(UTC) - datetime.fromisoformat(handoff["utc"])).total_seconds() > TAKE_WITHIN_S:
                 LOG.info("automatic hand-off of %s from %s is too old to take: its sender takes it back", episode, name)
                 return True
+        if not all(parts):
+            return False                                 # the other part is on its way: they are taken together
         running, queued = self.w.machine_jobs()
+        which = " and ".join(p["episode"] for p in parts)
         try:
-            why = item.get("blocked") or self.services.auto_share_refusal(handoff, running, queued)
+            why = next((p["blocked"] for p in parts if p.get("blocked")), "") or \
+                self.services.auto_share_refusal(handoff, running, queued)
             if why:
-                self.services.decline_handoff(episode, source=source, handoff=handoff, actor=self.w.actor, why=why)
-                self.w.append_log(f"did not take {episode} from {name}: {why}")
+                for p in parts:
+                    self.services.decline_handoff(p["episode"], source=source, handoff=p["handoff"], actor=self.w.actor,
+                                                  why=why)
+                    self._answered.add((p["episode"], source, p["handoff"].get("utc")))
+                self.w.append_log(f"did not take {which} from {name}: {why}")
                 return True
-            report = self.services.adopt(episode, source=source, actor=self.w.actor)
-        except (FstkError, OSError) as exc:
-            LOG.warning("automatic hand-off of %s from %s: %s", episode, name, exc)
-            self.w.append_log(f"could not take {episode} from {name}: {exc}", "warn")
+            if len(parts) > 1:                           # both can be taken over, before the first one is
+                for p in parts:
+                    self.services.check_adoptable(p["episode"], source=source, handoff=p["handoff"])
+        except (FstkError, OSError, ValueError) as exc:
+            LOG.warning("automatic hand-off of %s from %s: %s", which, name, exc)
+            self.w.append_log(f"could not take {which} from {name}: {exc}", "warn")
             return False
-        self.w.append_log(f"took over {episode} from {name} automatically: this computer finishes it sooner")
-        self.w.notify("Episode taken over", f"{episode} came from {name}")
-        self.w.refresh()
-        self.w._after_takeover(episode, report)
-        self.w.publish_machine_status()
+        taken = []
+        for p in parts:                                  # Part I first; a Part II that fails now follows at the next check
+            if not self._take(p, name):
+                break
+            self._answered.add((p["episode"], source, p["handoff"].get("utc")))
+            taken.append(p)
+        if taken:
+            self._taken(taken, name)
+        return key in self._answered
+
+    def _begun(self, together: dict) -> bool:
+        """The other part of this very hand-off was taken over here."""
+        with contextlib.suppress(FstkError, OSError, ValueError):
+            return any(self.services.adopted_together(p).get("id") == together.get("id")
+                       for p in together.get("parts") or [])
+        return False
+
+    def _take(self, item: dict, name: str) -> bool:
+        try:
+            item["report"] = self.services.adopt(item["episode"], source=item["from"], actor=self.w.actor)
+        except (FstkError, OSError) as exc:
+            LOG.warning("automatic hand-off of %s from %s: %s", item["episode"], name, exc)
+            self.w.append_log(f"could not take {item['episode']} from {name}: {exc}", "warn")
+            return False
         return True
+
+    def _taken(self, items: list[dict], name: str) -> None:
+        which = " and ".join(i["episode"] for i in items)
+        self.w.append_log(f"took over {which} from {name} automatically: this computer finishes "
+                          f"{'them' if len(items) > 1 else 'it'} sooner")
+        self.w.notify("Episode taken over", f"{which} came from {name}")
+        self.w.refresh()
+        for i in items:
+            self.w._after_takeover(i["episode"], i["report"])
+        self.w.publish_machine_status()

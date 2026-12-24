@@ -125,6 +125,9 @@ class QueueStore:
         self._flags: tuple[bool, bool] = (False, False)   # (running, sleep_when_done) as of that moment
         #: episode → its linked pair in story order (a special extended episode), else None; set by the app
         self.pair_resolver: Callable[[str], list[str] | None] | None = None
+        #: episodes that do not wait for the other part of their pair just now: Part II is combined before the rest of
+        #: Part I runs, so that both can go to another computer (ADR 0038). Not saved: a restart runs them in order
+        self.ahead: set[str] = set()
         self._load()
 
     @property
@@ -299,9 +302,18 @@ class QueueStore:
             if kind != "run":
                 self.items = [i for i in self.items if not (i.episode == episode and i.kind == kind
                                                             and i.status in (REVIEW, BLOCKED))]
-            self.items.append(it)
+            self.items.insert(self._place(it, parts or []), it)
             self.save()
             return it, True
+
+    def _place(self, new: Item, parts: list[str]) -> int:
+        """Where a new item goes: at the end, but Part I of a linked pair before its Part II that waits already (each
+        part joins the queue by itself when it was taken over from another computer)."""
+        if parts and new.episode == parts[0]:
+            for n, it in enumerate(self.items):
+                if it.episode == parts[1] and it.kind == new.kind and it.status in (QUEUED, HELD):
+                    return n
+        return len(self.items)
 
     def _drop_stopped(self, episode: str, kind: str, keep: str = "") -> None:
         """When a stopped job is restarted, other stopped items of the same work for the episode leave the queue: one
@@ -398,7 +410,8 @@ class QueueStore:
         with self.lock:
             seen: dict[str, list[Item]] = {}      # episode (or linked pair) → its earlier items that are not done
             for it in self.items:
-                earlier = seen.get(it.episode, []) + (seen.get(it.group, []) if paired(it) else [])
+                waits_for_part = paired(it) and it.episode not in self.ahead
+                earlier = seen.get(it.episode, []) + (seen.get(it.group, []) if waits_for_part else [])
                 earlier_open = any(holds(e, it) for e in earlier)
                 if it.status in (QUEUED, HELD):
                     if earlier_open or it.episode in active_episodes or (paired(it) and it.group in active_episodes):
@@ -420,7 +433,8 @@ class QueueStore:
             for e in self.items:
                 if e is item:
                     return None
-                if e.status != DONE and (e.episode == item.episode or (paired(item) and e.group == item.group)) \
+                if e.status != DONE and (e.episode == item.episode or (
+                        paired(item) and item.episode not in self.ahead and e.group == item.group)) \
                         and holds(e, item):
                     return e
         return None

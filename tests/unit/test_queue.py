@@ -829,6 +829,45 @@ def test_what_still_downloads_is_told_from_the_newest_run(tmp_path, monkeypatch)
     assert Services.download_queues(svc, "DS9:S02E04") is False
 
 
+def test_part_two_is_combined_ahead_and_then_both_run_in_order(env):
+    """ADR 0038, with real runs: Part I stops after its first step, Part II does its own, and when nobody takes them
+    Part I finishes before Part II goes on."""
+    _prof, tmp = env
+    store = QueueStore(tmp / "queue.json")
+    store.pair_resolver = lambda ep: list(EPS)
+    runner = make_runner(env, store)
+
+    def planner(episode, kind):
+        job = f"delivery-{episode[-2:]}"
+        path = tmp / f"{job}.plan.json"
+        path.write_text(json.dumps({"schema": PLAN_SCHEMA, "episode": episode, "job": job, "steps": [
+            {"id": "a", "stage": "t-compute", "params": {}, "after": []},
+            {"id": "b", "stage": "t-compute", "params": {}, "after": ["a"]}]}))
+        return path
+
+    order, combined = [], set()
+
+    def leave(episode, _stage):
+        if episode in combined:
+            return False
+        combined.add(episode)
+        if episode == EPS[0]:
+            store.ahead.add(EPS[1])
+        else:
+            store.ahead.discard(EPS[1])
+        return True
+
+    runner.planner, runner.leave_after = planner, leave
+    runner.share_gate = lambda ep, kind: "waits while Part II is combined" if store.ahead and ep == EPS[0] else ""
+    runner.on_event = lambda item, ev: order.append((store.get(item).episode, ev["step"])) \
+        if ev.get("kind") == "step-passed" else None
+    store.add(EPS[0], "delivery")
+    runner.start()
+    assert wait_for(lambda: all(i.status == DONE for i in store.items)), [(i.status, i.detail) for i in store.items]
+    assert order == [(EPS[0], "a"), (EPS[1], "a"), (EPS[0], "b"), (EPS[1], "b")]
+    runner.stop()
+
+
 def test_a_run_that_goes_to_another_computer_ends_right_after_that_step(env):
     """ADR 0036: asked as the step passes, before the next one starts; the item then waits, and does not start here
     again while it is on its way."""

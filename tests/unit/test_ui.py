@@ -108,19 +108,25 @@ def test_progress_panel_follows_a_run_and_persists(services, tmp_path, qtbot):
 
 
 @pytest.mark.gui
-def test_pause_button_drives_the_engine(services, tmp_path, qtbot):
+def test_pause_button_drives_the_engine(services, tmp_path, qtbot, monkeypatch):
+    import threading
+
     from fstk.tools.process import PAUSE
     from fstk.ui.app import MainWindow
+    from fstk.workflow.engine import Engine
 
+    # the run is over in milliseconds: it waits until Pause has been looked at
+    looked, real = threading.Event(), Engine.run
+    monkeypatch.setattr(Engine, "run", lambda self: looked.wait(20) and real(self))
     w = MainWindow(services, actor="op")
     qtbot.addWidget(w)
     w.start_plan(str(review_plan(tmp_path)))
-    qtbot.waitUntil(lambda: w._shown_engine() is not None or queue_idle(w), timeout=5000)
-    if w._shown_engine() is not None:                     # the Progress tab's Pause drives the queue's run
-        w.toggle_pause()
-        assert PAUSE.is_paused and w.pause_button.text() == "Resume"
-        w.toggle_pause()
-        assert not PAUSE.is_paused
+    qtbot.waitUntil(lambda: w._shown_engine() is not None, timeout=5000)
+    w.toggle_pause()                                      # the Progress tab's Pause drives the queue's run
+    assert PAUSE.is_paused and w.pause_button.text() == "Resume"
+    w.toggle_pause()
+    assert not PAUSE.is_paused
+    looked.set()
     qtbot.waitUntil(lambda: queue_idle(w), timeout=10000)
     assert not PAUSE.is_paused
 
@@ -939,7 +945,7 @@ def test_hand_off_stays_available_on_a_handed_off_episode(services, qtbot, monke
     monkeypatch.setattr(services, "handoff_record",
                         lambda ep: {"to": "mac-1", "transfer": "transfer/x", "taken_by": []})
     calls = []
-    monkeypatch.setattr(services, "reclaim", lambda ep, actor: calls.append(("reclaim", ep)))
+    monkeypatch.setattr(services, "reclaim", lambda ep, actor: calls.append(("reclaim", ep)) or [ep])
     monkeypatch.setattr(services, "peers", lambda: [])               # the hand-off window would come next
     monkeypatch.setattr(w, "move_media", lambda how, ep: calls.append((how, ep)))
     monkeypatch.setattr(w, "_handoff_choice", lambda ep, rec: choice)
@@ -999,7 +1005,7 @@ def test_a_declined_hand_off_is_told_on_the_sending_machine_with_take_it_back(se
     qtbot.addWidget(w)
     monkeypatch.setattr(w, "notify", lambda *a: None)
     taken = []
-    monkeypatch.setattr(services, "reclaim", lambda ep, actor: taken.append(ep))
+    monkeypatch.setattr(services, "reclaim", lambda ep, actor: taken.append(ep) or [ep])
     d = {"episode": "DS9:S01E20", "to": "MAC-11112222", "by": "b", "why": "", "utc": "2026-12-01T18:05:00Z"}
     w._declines_loaded([d])
     assert "MAC declined the hand-off of DS9:S01E20" in w.banner.label.text()

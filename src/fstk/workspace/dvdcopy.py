@@ -43,6 +43,30 @@ def original_of(manifest) -> str:
     return str(rec["original"]) if rec.get("state") == "here" and rec.get("path") == now and rec.get("original") else now
 
 
+def same_dvd(mine, theirs) -> bool:
+    """Whether two episodes' manifests name the same DVD file. Each part of a two-part story may read its own copy of
+    it: one fstk made, or one that came with a hand-off into that part's own folder. So the files are compared, not
+    where they are."""
+    from fstk.core.hashing import SCOPE_HEAD_TAIL, Fingerprint
+
+    from .media_transfer import own_name
+
+    a, b = original_of(mine), original_of(theirs)
+    if not a or not b:
+        return False
+    if a == b or Path(a) == Path(b):
+        return True
+    sums = [record_of(m).get("sha256") for m in (mine, theirs) if is_copy(m)]
+    if len(sums) == 2 and all(sums):
+        return sums[0] == sums[1]
+    try:
+        one, two = Path(dvd_path(mine)), Path(dvd_path(theirs))
+        return one.stat().st_size == two.stat().st_size and (
+            Fingerprint.of(one, scope=SCOPE_HEAD_TAIL).sha256 == Fingerprint.of(two, scope=SCOPE_HEAD_TAIL).sha256)
+    except OSError:                                    # one is not here (any more): its name is what is left to go by
+        return own_name(a).casefold() == own_name(b).casefold()
+
+
 def is_copy(manifest) -> bool:
     """The DVD the episode reads is a copy fstk made (or brought over from the machine that made it)."""
     rec = record_of(manifest)

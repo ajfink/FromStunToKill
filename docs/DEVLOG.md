@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP307 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP308 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP306 (CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP308 (Claude): both parts of a two-part episode go to a faster computer together, or not at all (ADR 0038); Part II finds where Part I ends on the DVD also when each part has its own copy of it.
 - CP307 (Claude): times left learned from earlier runs, downloads as a range (ADR 0037); automatic hand-offs are taken also while a question is on screen; parts of one story stay together; the pause for an app update says so.
 - CP306 (Claude): episodes can go to a faster computer with their captures (second setting); a stopped run shows one failure, not six; reviews of other episodes named; messages without internal names.
 - CP305 (Claude): lighter steps run beside heavy ones; the run goes on while a review waits; one episode downloads at a time, with three or four files when faster; combined episodes can go to a faster computer by themselves (ADR 0033-0036).
@@ -5704,3 +5705,15 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Owner:** S02E04's files were arriving on the Legion "but an episode entry isn't in the episode list". Reproduced with a note `removed-from-list.json` left from when a computer had the episode before: taking an episode over did not clear it. It does now, a note older than the takeover is ignored and removed, and the list says "files arriving 27%".
 - **Owner:** S02E06 read "Stopped at Encode video: the run was interrupted; run again to continue" while the app waited to update: "that's the update pause - make that clearer". The Progress tab, the episode list and the queue now say that the app updates itself, what it waits for, and that the run goes on by itself. When the pause happens is unchanged.
 - Full suite on Linux: 1674 passed, 3 skipped; ruff passed.
+
+## CP308 — both parts of a two-part episode go to a faster computer together (2026-12-24)
+
+- **Owner:** "Make recommendations for how the move-together version would work", then "Proceed" on the plan (project doc `claude/PLAN-PAIR-AUTO-SEND.md`, ADR 0038).
+- **Part II's place on the DVD, fixed first:** whether both parts read the same DVD was decided by comparing paths. A hand-off can bring the DVD into each part's own folder; Part II was then searched against the whole DVD. `dvdcopy.same_dvd` compares the files (recorded hash, else size and head/tail hash, else the name when one is gone). Found by reading the code, not in a run.
+- **Order here:** Part I stops after combining when a computer would take both; Part II is combined ahead of its turn (`QueueStore.ahead`, not saved); then the question is asked again. Nobody: Part I goes on, Part II waits as before.
+- **One offer, one answer:** `Services._pair_offer` counts both parts; `handoff_both` hands off both or neither; the records carry `together`. The receiver answers when it sees both. An older version is passed over (`auto_share_pairs` in the shared status).
+- **Files:** Part II's files come after Part I's, and the DVD they share is a second name of the same file where the drive allows. Neither part starts before all files of both are there; the sender deletes nothing before the receipt for both.
+- **By hand:** "Send both parts of this two-part episode" in the hand-off window, ticked; the other computer is asked once; taking back one takes back both.
+- **Not yet run between two real computers**: tested with two profiles, a shared folder and the real file server on one.
+- `test_pause_button_drives_the_engine` could lose a race with its own tiny run; it holds the run now.
+- Full suite on Linux: 1704 passed, 3 skipped; ruff passed.

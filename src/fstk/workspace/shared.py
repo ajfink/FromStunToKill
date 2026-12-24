@@ -470,8 +470,19 @@ class SharedTree:
                 if frozen_marker(self.profile, ep) != marker:
                     continue
                 receipt = self.received(ep, doc)
-                if receipt:
+                if receipt and all(self.received(other, rec) for other, rec in self._sent_with(ep, doc)):
                     out.append({"episode": ep.canonical, "to": doc["to"], "receipt": receipt})
+        return out
+
+    def _sent_with(self, episode: EpisodeId, handoff: dict) -> list[tuple[EpisodeId, dict]]:
+        """The other parts of a two-part story handed off together with this one, while those hand-offs stand here."""
+        together = handoff.get("together") or {}
+        out = []
+        for part in together.get("parts") or []:
+            other = EpisodeId.parse(str(part))
+            rec = self.handoff_record(other) if other != episode else None
+            if rec and (rec.get("together") or {}).get("id") == together.get("id"):
+                out.append((other, rec))
         return out
 
     def mark_released(self, episode: EpisodeId, receipt: dict) -> None:
@@ -685,8 +696,8 @@ class SharedTree:
         return set(vols) if isinstance(vols, list) else None
 
     def handoff(self, episode: EpisodeId, *, to: str, actor: str, note: str = "", send_media: bool = False,
-                via: str = "share", auto: dict | None = None) -> dict:
-        """``send_media`` with ``via``: "share" (copied into the shared folder, ADR 0010) or "direct" (the receiver
+                via: str = "share", auto: dict | None = None, together: dict | None = None) -> dict:
+        """``together``: {"id", "parts"} of a two-part story whose parts go as one (ADR 0038). ``send_media`` with ``via``: "share" (copied into the shared folder, ADR 0010) or "direct" (the receiver
         downloads them from this app over the network, ADR 0014; the record carries the random token it needs)."""
         if via not in ("share", "direct"):
             raise SharedError(f"unknown way to send the media: {via!r}")
@@ -710,6 +721,8 @@ class SharedTree:
             handoff["transfer"] = mt.transfer_folder(Path(""), episode, handoff["utc"]).as_posix()
         if auto is not None:                      # made by the app: the receiver answers by itself too (ADR 0036)
             handoff["auto"] = auto
+        if together is not None:
+            handoff["together"] = together
         atomic_write_json(marker, {"schema": "fstk-handoff-v1", "from": self.device, **handoff}, exclusive=True)
         atomic_write_json(self._own(episode) / "status.json", {**status, "state": "handed-off",
                                                                "updated_utc": utc_now_iso(), "handoff": handoff})
@@ -721,14 +734,24 @@ class SharedTree:
         return [p.device for p in self.presence(episode)
                 if not p.mine and (p.detail.get("adopted_from") or {}).get("device") == self.device]
 
-    def reclaim(self, episode: EpisodeId, *, actor: str) -> None:
+    def reclaim(self, episode: EpisodeId, *, actor: str) -> list[EpisodeId]:
+        """Take back a hand-off nobody has adopted. The parts of a two-part story sent together come back together, or
+        not at all. Returns the episodes taken back."""
         marker = frozen_marker(self.profile, episode)
         if not marker.is_file():
             raise SharedError(f"{episode} is not handed off on this device")
-        taken = self.adopted_by(episode)
-        if taken:
-            raise SharedError(f"{episode} was already adopted by {', '.join(taken)}; it continues there "
-                              "(hand it back from that device instead)")
+        parts = [episode, *(ep for ep, _rec in self._sent_with(episode, read_json(marker)))]
+        for ep in parts:
+            taken = self.adopted_by(ep)
+            if taken:
+                raise SharedError(f"{ep} was already adopted by {', '.join(taken)}; it continues there "
+                                  "(hand it back from that device instead)")
+        for ep in parts:
+            self._reclaim(ep, actor=actor)
+        return sorted(parts, key=lambda ep: ep.canonical)
+
+    def _reclaim(self, episode: EpisodeId, *, actor: str) -> None:
+        marker = frozen_marker(self.profile, episode)
         doc = read_json(marker)
         atomic_write_json(marker.with_name(f"handoff-reclaimed-{utc_stamp()}.json"),
                           {**doc, "reclaimed_by": actor, "reclaimed_utc": utc_now_iso()}, exclusive=True)
@@ -784,6 +807,24 @@ class SharedTree:
         return read_json(marker) if marker.is_file() else None
 
     # ------------------------------------------------------------------ adopt
+    def check_adoptable(self, episode: EpisodeId, *, source: str, handoff: dict) -> None:
+        """Raise when this hand-off could not be adopted now, without changing anything: both parts of a two-part story
+        are looked at before the first is taken over."""
+        status = read_json(self.episode_dir(source, episode) / "status.json")
+        now = status.get("handoff") or {}
+        if status.get("state") != "handed-off" or now.get("to") != self.device or now.get("utc") != handoff.get("utc"):
+            raise SharedError(f"{source} does not hand {episode} off to {self.device} any more")
+        self._verified_snapshot(self.episode_dir(source, episode) / "snapshots" / str(now.get("snapshot")))
+        if ManifestStore(self.profile.episode_state_dir(episode) / "manifest").exists():
+            raise SharedError(f"{episode} already has a workspace on this device")
+
+    def adopted_together(self, episode: EpisodeId) -> dict:
+        """{"id", "parts"} of the two-part story this episode was taken over with, else {}."""
+        with contextlib.suppress(OSError, ValueError, FstkError):
+            marker = self.profile.episode_state_dir(episode) / ADOPTED_MARKER
+            return dict((read_json(marker).get("together") or {}) if marker.is_file() else {})
+        return {}
+
     def adopt(self, episode: EpisodeId, *, source: str, actor: str, fork: bool = False) -> dict:
         """Create this device's workspace from a peer's snapshot. Returns an adoption report."""
         if source == self.device:
@@ -840,6 +881,8 @@ class SharedTree:
                   "unmapped_tokens": sorted(self.pmap.unmapped),
                   "downloads_localized": utc_now_iso(), "downloads_choices_dropped": dropped,
                   "note": "job state does not travel; plan the remaining stages on this device"}
+        if not fork and handoff.get("together"):
+            report["together"] = handoff["together"]
         atomic_write_json(state / ADOPTED_MARKER, report, exclusive=True)
         if not fork and (handoff.get("direct") or {}).get("token"):
             from .direct import Remote
@@ -979,6 +1022,7 @@ class SharedTree:
         if source and direct.get("token"):
             with contextlib.suppress(OSError, FstkError):
                 self.remember_peer(episode, str(source), handoff, remote)
+        self._link_partners_dvd(episode, rows)
         try:
             rows = mt.bring(rows, transfer=transfer, decode=self.pmap.decode_path, progress=progress, cancel=cancel,
                             remote=remote, archive_md5=archive_md5)
@@ -993,6 +1037,28 @@ class SharedTree:
                "transfer_removed": removed}
         atomic_write_json(latest, doc)
         return doc
+
+    def _link_partners_dvd(self, episode: EpisodeId, rows: list[dict]) -> None:
+        """Both parts of a two-part story read one DVD file: when the other part's is here already, this one gets it as
+        a second name of the same file, and ``bring`` checks it in place of copying it again. Where the drive cannot do
+        that, it is copied."""
+        from .episodes import partner_of
+
+        row = next((r for r in rows if r.get("artifact") == "dvd" and r.get("repoint") and r.get("status") == "missing"
+                    and r.get("local_path") and r.get("sha256")), None)
+        if row is None:
+            return
+        with contextlib.suppress(OSError, ValueError, FstkError):
+            partner = partner_of(ManifestStore(self._local_state(episode) / "manifest").load())
+            if partner is None:
+                return
+            theirs = ManifestStore(self.profile.episode_state_dir(partner) / "manifest").load().artifact("dvd") or {}
+            source, target = Path(str(theirs.get("path") or "")), Path(row["local_path"])
+            if target.exists() or not source.is_file() or source.stat().st_size != row.get("bytes") or \
+                    Fingerprint.of(source, scope=row.get("scope", SCOPE_HEAD_TAIL)).sha256 != row["sha256"]:
+                return
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.link(source, target)
 
     def _repoint(self, episode: EpisodeId, rows: list[dict]) -> None:
         """Files recorded by the sender's own path (the DVD) and now brought here: the episode reads them here."""

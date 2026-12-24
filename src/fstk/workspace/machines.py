@@ -56,6 +56,7 @@ class MachineStatus:
     space: list[dict] = field(default_factory=list)           # its drives: see ``publish``
     auto_share: bool = False                                  # sends and takes episodes by itself (ADR 0036)
     auto_share_captures: bool = False                         # … also ones not combined yet, with their captures
+    auto_share_pairs: bool = False                            # … both parts of a two-part story as one (ADR 0038)
 
     @property
     def work_space(self) -> dict:
@@ -166,7 +167,8 @@ def publish(devices_dir: Path, *, device: str, machine: str, os_name: str, runni
            "medians": {k: round(float(v), 1) for k, v in sorted(medians.items())},
            "rates": {k: round(float(v), 1) for k, v in sorted((rates or {}).items())},   # route → usual bytes/s
            "space": list(space or []), "auto_share": bool(auto_share),
-           "auto_share_captures": bool(auto_share and auto_share_captures)}
+           "auto_share_captures": bool(auto_share and auto_share_captures),
+           "auto_share_pairs": bool(auto_share)}         # an older app would take the two parts one by one
     atomic_write_json(status_path(devices_dir, device), doc)
     return doc
 
@@ -196,6 +198,7 @@ def read_all(devices_dir: Path, *, me: str, now: datetime | None = None) -> list
                 rates={str(k): float(v) for k, v in (d.get("rates") or {}).items()},
                 space=[_space(s) for s in d.get("space") or []], auto_share=d.get("auto_share") is True,
                 auto_share_captures=d.get("auto_share_captures") is True,
+                auto_share_pairs=d.get("auto_share_pairs") is True,
                 mine=folder.name == me,
                 build=dict(d.get("build") or {}) if isinstance(d.get("build"), dict) else {},
                 awaiting=[{k: str(a.get(k) or "") for k in ("episode", "review", "title")}

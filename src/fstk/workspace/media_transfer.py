@@ -323,6 +323,7 @@ def bring(rows: list[dict], *, transfer: Path | None, decode: Callable[[str], st
                 continue
             if not aside:
                 r["status"], r["how"] = "present", "already here (checked against the sender's)"
+                total -= int(r.get("bytes") or 0)              # nothing to copy
                 continue
         src, how = None, ""
         if r["artifact"] in staged and (transfer / staged[r["artifact"]]).is_file():

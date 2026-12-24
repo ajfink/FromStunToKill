@@ -32,6 +32,8 @@ projects, (B) a linked pair, (C) a linked pair joined into one delivered file.
   (`<Series> - S01E01-E02 - <title> - LD.mkv`, next to Part II's file, a chapter per part) once both parts'
   deliveries are approved. The two part files stay. Re-encoding is never done here: parts whose streams differ are
   refused with what differs.
+  **CP308:** both parts can go to another computer together, and "the same DVD file" is decided by the file, not by its
+  path (ADR 0038).
 * Part II's LD-only front (recap, its own main title) is trimmed like any episode's LD-only front matter, because
   the DVD continues straight on from Part I.
 * Tested on synthetic descriptors only: Part II lines up from where Part I ends, and Part I's alignment is

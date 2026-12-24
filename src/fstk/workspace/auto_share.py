@@ -9,6 +9,8 @@ Both computers must have the setting on. The receiver must have nothing of its o
 waiting but downloads), be faster at the work that is left, have the room for it, and be done sooner with the copying
 counted in. Nothing is assumed about work it has never done: a computer that has not measured the heavy steps is
 passed over.
+
+The two parts of a two-part story go as one (ADR 0038): one decision over both, once both are combined.
 """
 from __future__ import annotations
 
@@ -40,12 +42,23 @@ class Offer:
     there_s: float
     here_s: float                 # the best this computer can do: all of it, or combine and send the rest there
     captures_gib: float = 0.0     # of the copied files, the captures (0 = already combined)
+    parts: tuple[str, ...] = ()   # both parts of a two-part story, in story order (``episode`` is the first)
+    combine_first: str = ""       # the part still to be combined here before both can go
 
     @property
     def saves_s(self) -> float:
         return self.here_s - self.there_s - self.move_s
 
+    @property
+    def episodes(self) -> tuple[str, ...]:
+        return self.parts or (self.episode,)
+
     def text(self) -> str:
+        if self.parts:
+            first = f"{self.combine_first} is combined next, then both go" if self.combine_first else "both go"
+            return (f"{' and '.join(self.parts)}: {first} to {short_name(self.machine)}: the rest takes "
+                    f"{duration_text(self.there_s)} there and {duration_text(self.here_s)} here; copying "
+                    f"{self.nbytes / GIB:,.0f} GiB takes {about(self.move_s)}")
         what = "with its captures: the rest" if self.captures_gib else "the rest"
         return (f"{self.episode} goes to {short_name(self.machine)}{' ' if self.captures_gib else ': '}{what} takes "
                 f"{duration_text(self.there_s)} there and {duration_text(self.here_s)} here; copying "
@@ -88,10 +101,12 @@ def short_of_room(ms: MachineStatus, need_gib: float, captures_gib: float = 0.0)
 
 
 def choose(statuses: list[MachineStatus], episode: str, stages: list[str], *, nbytes: int, need_gib: float,
-           captures_gib: float = 0.0, combined_bytes: int = 0) -> tuple[Offer | None, list[str]]:
+           captures_gib: float = 0.0, combined_bytes: int = 0, parts: tuple[str, ...] = (),
+           combine_first: str = "") -> tuple[Offer | None, list[str]]:
     """(the best receiver or None, why each other computer was passed over). ``captures_gib``: the episode is not
     combined yet and would go with this much of captures; ``combined_bytes`` is then what would be copied after
-    combining it here, the other way to use that computer."""
+    combining it here, the other way to use that computer. ``parts``: both parts of a two-part story go, and every
+    figure counts both."""
     me = next((m for m in statuses if m.mine), None)
     if me is None:
         return None, ["this computer has not reported yet"]
@@ -109,6 +124,9 @@ def choose(statuses: list[MachineStatus], episode: str, stages: list[str], *, nb
             continue
         if captures_gib and not ms.auto_share_captures:
             why.append(f"{name} does not take captures")
+            continue
+        if parts and not ms.auto_share_pairs:
+            why.append(f"{name} has an older version, which does not take two parts together")
             continue
         if (busy := occupied(ms)):
             why.append(f"{name} {busy}")
@@ -129,7 +147,8 @@ def choose(statuses: list[MachineStatus], episode: str, stages: list[str], *, nb
         if captures_gib:                    # the other way: combine it here, then send what is left to do
             rest = [s for s in both if s != COMBINE]
             here_s = min(here_s, me.medians[COMBINE] + combined_bytes / rate + estimate(rest, ms.medians).seconds)
-        offer = Offer(episode, ms.device, ms.machine, nbytes, need_gib, nbytes / rate, there_s, here_s, captures_gib)
+        offer = Offer(episode, ms.device, ms.machine, nbytes, need_gib, nbytes / rate, there_s, here_s, captures_gib,
+                      parts, combine_first)
         if offer.saves_s < WORTH_S:
             why.append(f"{name} would save too little " + ("compared with combining it here first" if captures_gib
                                                            else "once the files are copied"))

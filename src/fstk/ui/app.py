@@ -2830,27 +2830,36 @@ class MainWindow(QMainWindow):
         else:
             self.set_banner(f"{what} — queued: it starts as soon as the current run ends.", "info")
 
-    def handoff_to(self, device: str, note: str, send_media: bool = False, via: str = "share") -> dict | None:
+    def handoff_to(self, device: str, note: str, send_media: bool = False, via: str = "share",
+                   parts: list[str] | None = None) -> dict | None:
+        """``parts``: both parts of a two-part story, handed off as one."""
         if not self.episode:
             return None
+        episodes = list(parts or [self.episode])
+        which = " and ".join(episodes)
         try:
-            h = self.services.handoff(self.episode, to=device, actor=self.actor, note=note, send_media=send_media,
-                                      via=via)
-        except FstkError as exc:
+            if parts:
+                h = self.services.handoff_both(parts, to=device, actor=self.actor, note=note, send_media=send_media,
+                                               via=via)[0]
+            else:
+                h = self.services.handoff(self.episode, to=device, actor=self.actor, note=note, send_media=send_media,
+                                          via=via)
+        except (FstkError, OSError) as exc:
             QMessageBox.warning(self, "Handoff not made", str(exc))
             return None
-        self.append_log(f"handed {self.episode} to {device} (snapshot {h['snapshot']}); this machine will not "
-                        "run it any more")
+        self.append_log(f"handed {which} to {device} (snapshot {h['snapshot']}); this machine will not "
+                        f"run {'them' if parts else 'it'} any more")
         self.show_episode(self.episode)
         if send_media and via == "direct":
             serving = h.get("serving") or {}
-            self.append_log(f"offering {self.episode}'s media to {device} on port {serving.get('port')} "
+            self.append_log(f"offering {which}'s media to {device} on port {serving.get('port')} "
                             f"({', '.join(serving.get('hosts') or [])})")
-            self.set_banner(f"{self.episode} is handed off to {device}. Its media wait here: on {device}, Episode › "
-                            "Bring the media over downloads them directly. Keep FromStunToKill open here until then; "
-                            "if the firewall asks, allow it on Private networks.", "info")
+            self.set_banner(f"{which} {'are' if parts else 'is'} handed off to {device}. The media wait here: on {device}, "
+                            "Episode › Bring the media over downloads them directly. Keep FromStunToKill open here until "
+                            "then; if the firewall asks, allow it on Private networks.", "info")
         elif send_media:
-            self.move_media("send", self.episode)
+            for ep in episodes:
+                self.move_media("send", ep)
         return h
 
     def _offer_direct_media(self) -> None:
@@ -3026,26 +3035,38 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "No other machine", self.services.shared_problem or
                                     "No other device has joined the shared workspace yet.")
             return
+        parts = self.services.together(self.episode)
         try:
             kind, rows = self.services.handoff_estimates(self.episode)
             stages = self.services.remaining_stages(self.episode)[1]
+            statuses = [ms for ms, _est in rows]
+            both_stages = [s for p in parts for s in self.services.remaining_stages(p)[1]]
         except (FstkError, OSError) as exc:
             QMessageBox.warning(self, "Hand off", str(exc))
             return
-        known = {ms.device for ms, _ in rows}
         for device in peers:                              # a machine that has not reported yet is still a choice
-            if device not in known:
-                ms = MachineStatus(device=device, machine=device.rsplit("-", 1)[0], stale=True)
-                rows.append((ms, estimate(stages, {})))
+            if device not in {ms.device for ms in statuses}:
+                statuses.append(MachineStatus(device=device, machine=device.rsplit("-", 1)[0], stale=True))
+                rows.append((statuses[-1], estimate(stages, {})))
         media = 0.0
         with contextlib.suppress(FstkError, OSError):
             media = self.services.media_gib(self.episode)
+        both = None
+        if parts:
+            size = 0.0
+            with contextlib.suppress(FstkError, OSError):
+                size = sum(self.services.media_gib(p) for p in parts)
+            both = (parts, [(ms, estimate(both_stages, ms.medians)) for ms in statuses], size)
         rates = {}
         with contextlib.suppress(Exception):
             rates = self.services.usual_rates()
-        dlg = HandoffDialog(self.episode, kind, rows, parent=self, media_gib=media, rates=rates)
+        dlg = HandoffDialog(self.episode, kind, rows, parent=self, media_gib=media, rates=rates, both=both)
         if dlg.exec() and dlg.chosen:
-            self.handoff_to(dlg.chosen, dlg.note.text(), dlg.send_media.isChecked(), dlg.media_way.currentData())
+            how = (dlg.chosen, dlg.note.text(), dlg.send_media.isChecked(), dlg.media_way.currentData())
+            if dlg.both_parts.isChecked():
+                self.handoff_to(*how, parts=parts)
+            else:
+                self.handoff_to(*how)
 
     def _handoff_choice(self, episode: str, record: dict) -> str | None:
         """Ask what to do with a standing hand-off: "send", "again", "back" or None (cancel)."""
@@ -3096,14 +3117,14 @@ class MainWindow(QMainWindow):
                 QMessageBox.information(self, "Hand off", "Its media are still being copied: stop that first.")
                 return False
             try:
-                self.services.reclaim(episode, actor=self.actor)
+                back = " and ".join(self.services.reclaim(episode, actor=self.actor))
             except (FstkError, OSError) as exc:
                 QMessageBox.warning(self, "Hand off", str(exc))
                 return False
-            self.append_log(f"took back the hand-off of {episode}; its copies in the shared folder were removed")
+            self.append_log(f"took back the hand-off of {back}; copies in the shared folder were removed")
             self.show_episode(episode)
             if choice == "back":
-                self.set_banner(f"{episode} runs on this machine again.", "good")
+                self.set_banner(f"{back}: back on this machine.", "good")
             return choice == "again"
         return False
 
@@ -4090,7 +4111,7 @@ class MainWindow(QMainWindow):
         for item in items or []:
             # sent by the other app itself: answered without asking, also while a question about another hand-off is
             # still open on screen (it may be nobody's turn at this computer for hours)
-            if self._handoff_key(item) not in asked and self.auto_share.incoming(item):
+            if self._handoff_key(item) not in asked and self.auto_share.incoming(item, items):
                 asked.add(self._handoff_key(item))
         if getattr(self, "_handoff_asking", False):
             return
@@ -4098,19 +4119,39 @@ class MainWindow(QMainWindow):
             key = self._handoff_key(item)
             if key in asked or (item.get("handoff") or {}).get("auto") is not None:
                 continue
-            asked.add(key)
+            both = self._handed_with(item, items)
+            if not both:                                 # its other part is on its way: asked about once, for both
+                continue
+            asked.update(self._handoff_key(i) for i in both)
             self._handoff_asking = True
             try:
-                self.ask_incoming_handoff(item)
+                self.ask_incoming_handoff(both[0], *both[1:])
             finally:
                 self._handoff_asking = False
             return                                       # one question at a time; the next check asks the next
 
-    def _handoff_choice_incoming(self, item: dict) -> str | None:
-        """"accept", "decline" or None (not now)."""
+    def _handed_with(self, item: dict, items: list[dict]) -> list[dict]:
+        """The hand-off, with the other part of a two-part story sent together with it, Part I first ([] = the other
+        part has not shown up yet). One whose other part was taken over here already is asked about by itself."""
+        together = (item.get("handoff") or {}).get("together") or {}
+        if not together:
+            return [item]
+        by_name = {i["episode"]: i for i in items
+                   if ((i.get("handoff") or {}).get("together") or {}).get("id") == together.get("id")}
+        both = [by_name[p] for p in together.get("parts") or [] if p in by_name]
+        if len(both) == len(together.get("parts") or []):
+            return both
+        with contextlib.suppress(FstkError, OSError, ValueError):
+            if any(self.services.adopted_together(p).get("id") == together.get("id") for p in together["parts"]):
+                return [item]
+        return []
+
+    def _handoff_choice_incoming(self, item: dict, other: dict | None = None) -> str | None:
+        """"accept", "decline" or None (not now). ``other``: the second part of a two-part story, sent with it."""
         h = item.get("handoff") or {}
         sender = str(item["from"]).rsplit("-", 1)[0]
-        rows = [r for r in h.get("media") or [] if r.get("present") and r.get("needed", True)]
+        rows = [r for i in (item, other or {}) for r in (i.get("handoff") or {}).get("media") or []
+                if r.get("present") and r.get("needed", True)]
         gib = sum(int(r.get("bytes") or 0) for r in rows) / 2**30
         if (h.get("direct") or {}).get("token"):
             media = f"Its media ({gib:,.1f} GiB) come directly from {sender} over the network."
@@ -4121,15 +4162,18 @@ class MainWindow(QMainWindow):
                      if not rows else f"{sender} did not send its media ({gib:,.1f} GiB): this machine downloads or "
                                       "renders what it needs, unless it reaches them on a shared disk.")
         title = f"{item['episode']}" + (f" — {item['title']}" if item.get("title") else "")
+        if other:
+            title = f"both parts of a two-part episode, {item['episode']} and {other['episode']},"
         box = QMessageBox(QMessageBox.Icon.Question, "Hand-off to this machine",
                           f"{sender} handed {title} to this machine.", parent=self)
         info = [media]
         if h.get("note"):
             info.insert(0, f"Note from {sender}: {h['note']}")
-        if item.get("blocked"):
-            info.append(f"It cannot be taken over yet: {item['blocked']}.")
+        blocked = item.get("blocked") or (other or {}).get("blocked")
+        if blocked:
+            info.append(f"It cannot be taken over yet: {blocked}.")
         box.setInformativeText("\n\n".join(info))
-        accept = None if item.get("blocked") else box.addButton("Accept", QMessageBox.ButtonRole.AcceptRole)
+        accept = None if blocked else box.addButton("Accept", QMessageBox.ButtonRole.AcceptRole)
         later = box.addButton("Not now", QMessageBox.ButtonRole.RejectRole)
         decline = box.addButton("Decline", QMessageBox.ButtonRole.DestructiveRole)
         box.setDefaultButton(accept or later)
@@ -4137,24 +4181,36 @@ class MainWindow(QMainWindow):
         clicked = box.clickedButton()
         return "accept" if accept is not None and clicked is accept else "decline" if clicked is decline else None
 
-    def ask_incoming_handoff(self, item: dict) -> None:
-        choice = self._handoff_choice_incoming(item)
-        episode, source = item["episode"], item["from"]
+    def ask_incoming_handoff(self, item: dict, other: dict | None = None) -> None:
+        choice = self._handoff_choice_incoming(item, other) if other else self._handoff_choice_incoming(item)
+        both = [i for i in (item, other) if i]
+        episode, source = " and ".join(i["episode"] for i in both), item["from"]
         LOG.info("action incoming-handoff episode=%s from=%s choice=%s", episode, source, choice)
         if choice == "accept":
+            reports = {}
             try:
-                report = self.services.adopt(episode, source=source, actor=self.actor)
+                if other:                                # both can be taken over, before the first one is
+                    for i in both:
+                        self.services.check_adoptable(i["episode"], source=source, handoff=i["handoff"])
+                for i in both:
+                    reports[i["episode"]] = self.services.adopt(i["episode"], source=source, actor=self.actor)
             except (FstkError, OSError) as exc:
+                for i in both:                           # what did not come over is asked about again
+                    if i["episode"] not in reports:
+                        self._handoffs_asked.discard(self._handoff_key(i))
                 QMessageBox.warning(self, "Not taken over", str(exc))
-                return
-            self.append_log(f"took over {episode} from {source}")
+                if not reports:
+                    return
+            self.append_log(f"took over {' and '.join(reports)} from {source}")
             self.refresh()
-            self.select_episode(episode)
-            self._after_takeover(episode, report)
+            self.select_episode(item["episode"])
+            for ep, report in reports.items():
+                self._after_takeover(ep, report)
         elif choice == "decline":
             try:
-                self.services.decline_handoff(episode, source=source, handoff=item.get("handoff") or {},
-                                              actor=self.actor)
+                for i in both:
+                    self.services.decline_handoff(i["episode"], source=source, handoff=i.get("handoff") or {},
+                                                  actor=self.actor)
             except (FstkError, OSError) as exc:
                 QMessageBox.warning(self, "Decline", str(exc))
                 return
@@ -4215,13 +4271,12 @@ class MainWindow(QMainWindow):
         told = getattr(self, "_declines_told", None)
         if told is None:
             told = self._declines_told = set()
-        for d in items or []:
-            key = (d["episode"], d["to"], d.get("utc"))
-            if key in told:
-                continue
-            told.add(key)
+        new = [d for d in items or [] if (d["episode"], d["to"], d.get("utc")) not in told]
+        mine = {d["episode"] for d in new if self.auto_share.is_mine(d["episode"])}     # (two parts come back as one)
+        for d in new:
+            told.add((d["episode"], d["to"], d.get("utc")))
             to = str(d["to"]).rsplit("-", 1)[0]
-            if self.auto_share.is_mine(d["episode"]):
+            if d["episode"] in mine:
                 self.auto_share.take_back(d["episode"], f"{to} did not take it" + (f": {d['why']}" if d.get("why") else ""))
                 continue
             text = f"{to} declined the hand-off of {d['episode']}" + (f": {d['why']}" if d.get("why") else "") + "."
@@ -4366,12 +4421,12 @@ class MainWindow(QMainWindow):
 
     def _take_back(self, episode: str) -> None:
         try:
-            self.services.reclaim(episode, actor=self.actor)
+            back = self.services.reclaim(episode, actor=self.actor)
         except (FstkError, OSError) as exc:
             QMessageBox.warning(self, "Take it back", str(exc))
             return
-        self.append_log(f"took back the hand-off of {episode}")
-        self.set_banner(f"{episode} runs on this machine again.", "good")
+        self.append_log(f"took back the hand-off of {' and '.join(back)}")
+        self.set_banner(f"{' and '.join(back)} {'run' if len(back) > 1 else 'runs'} on this machine again.", "good")
         if self.episode == episode:
             self.show_episode(episode)
 

@@ -244,44 +244,47 @@ class HandoffDialog(QDialog):
     """Pick the machine to hand an episode to, seeing what each is doing and how long the work would take there."""
 
     def __init__(self, episode: str, kind: str, rows: list, parent=None, *, media_gib: float | None = None,
-                 rates: dict[str, float] | None = None):
+                 rates: dict[str, float] | None = None, both: tuple[list[str], list, float] | None = None):
+        """``both``: (the two parts, rows, GiB) when the episode is one part of a two-part story and both are here."""
+        from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout
+
         super().__init__(parent)
         self.setWindowTitle(f"Hand off {episode}")
-        self.resize(1150, 360)
+        self.resize(1150, 420 if both else 360)
         self.chosen = ""
+        self._rates = rates or {}
+        self._one, self._both = ([episode], rows, media_gib or 0.0), both
         lay = QVBoxLayout(self)
-        lay.addWidget(QLabel(f"Who should run the rest of <b>{episode}</b> ({kind})? The times come from each "
-                             "machine's own past runs; a step a machine has never run is named, not guessed."))
+        self.question = QLabel()
+        self.question.setWordWrap(True)
+        lay.addWidget(self.question)
+        self._kind = kind
+        self.both_parts = QCheckBox("Send both parts of this two-part episode")
+        self.both_parts.setObjectName("both_parts")
+        self.both_parts.setToolTip("Both parts go to the same machine, which finishes them one after the other and joins "
+                                   "them into one file. This machine deletes its copies once the other has every file of "
+                                   "both.")
+        self.both_parts.setChecked(both is not None)
+        self.both_parts.setVisible(both is not None)
+        self.only_one = QLabel("The two parts can only be joined into one file on a machine that has both.")
+        self.only_one.setVisible(False)
+        self.both_parts.toggled.connect(self._show_parts)
+        lay.addWidget(self.both_parts)
+        lay.addWidget(self.only_one)
         self.tree = QTreeWidget()
-        from fstk.workspace.machines import media_move_text
-
         self.tree.setHeaderLabels(["Machine", "Now", "Free", f"The rest of the {kind} would take",
                                    "Moving the media would take", "Free space"])
         self.tree.setRootIsDecorated(False)
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.tree.header().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.tree.header().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        for ms, est in rows:
-            free = "now" if ms.state == "idle" else until(ms) or ms.state
-            move = "" if ms.mine else media_move_text((media_gib or 0) * 2**30, rates or {}, ms.rates)
-            item = QTreeWidgetItem([short_name(ms.machine) + (" (this one)" if ms.mine else ""),
-                                    ms.state + (f": {doing(ms)}" if ms.running else ""), free, est.text(), move, ms.space_text()])
-            item.setData(0, Qt.ItemDataRole.UserRole, "" if ms.mine else ms.device)
-            item.setForeground(1, readable(TONES.get(ms.state, "#616161")))
-            if ms.mine:
-                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsSelectable)
-            self.tree.addTopLevelItem(item)
         self.tree.itemSelectionChanged.connect(self._selected)
         lay.addWidget(self.tree, 1)
         self.note = QLineEdit()
         self.note.setPlaceholderText("Note for the other machine (what's done, what's next)")
         lay.addWidget(self.note)
-        from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout
-
-        size = f" ({media_gib:,.1f} GiB)" if media_gib else ""
-        self.send_media = QCheckBox(f"Send this episode's media{size}, so the other machine does not download or "
-                                    "render it again:")
-        self.send_media.setChecked(bool(media_gib))
+        self.send_media = QCheckBox()
+        self.send_media.setChecked(bool(both[2] if both else media_gib))
         self.media_way = QComboBox()
         self.media_way.addItem("directly over the network", "direct")
         self.media_way.addItem("through the shared folder", "share")
@@ -306,6 +309,35 @@ class HandoffDialog(QDialog):
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         lay.addWidget(self.buttons)
+        self._show_parts()
+
+    def _show_parts(self, *_checked) -> None:
+        """Fill the table and the size for both parts, or for the one."""
+        from fstk.workspace.machines import media_move_text
+
+        together = self._both is not None and self.both_parts.isChecked()
+        episodes, rows, gib = self._both if together else self._one
+        self.only_one.setVisible(self._both is not None and not together)
+        self.question.setText(f"Who should run the rest of <b>{' and '.join(episodes)}</b> ({self._kind})? The times come "
+                              "from each machine's own past runs; a step a machine has never run is named, not guessed.")
+        size = f" ({gib:,.1f} GiB)" if gib else ""
+        whose = "their" if together else "this episode's"
+        self.send_media.setText(f"Send {whose} media{size}, so the other "
+                                f"machine does not download or render {'them' if together else 'it'} again:")
+        chosen = self.chosen
+        self.tree.clear()
+        for ms, est in rows:
+            free = "now" if ms.state == "idle" else until(ms) or ms.state
+            move = "" if ms.mine else media_move_text(gib * 2**30, self._rates, ms.rates)
+            item = QTreeWidgetItem([short_name(ms.machine) + (" (this one)" if ms.mine else ""),
+                                    ms.state + (f": {doing(ms)}" if ms.running else ""), free, est.text(), move, ms.space_text()])
+            item.setData(0, Qt.ItemDataRole.UserRole, "" if ms.mine else ms.device)
+            item.setForeground(1, readable(TONES.get(ms.state, "#616161")))
+            if ms.mine:
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsSelectable)
+            self.tree.addTopLevelItem(item)
+            if chosen and ms.device == chosen:
+                self.tree.setCurrentItem(item)
 
     def _selected(self) -> None:
         items = self.tree.selectedItems()

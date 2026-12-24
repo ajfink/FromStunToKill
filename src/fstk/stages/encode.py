@@ -46,6 +46,14 @@ def finished_anyway(res, served: dict, frames: int) -> bool:
     return (len(stages) == 2 and process.interrupted_unasked(stages[0]) and stages[1].returncode == 0
             and served.get("frames") == frames)
 
+def encode_root(ctx) -> str:
+    """Where the encoded picture goes: the episode's working folder, so the folder for finished files holds finished
+    files only (ADR 0028). An attempt an earlier version left in the output folder is finished there: moving it, or
+    encoding for hours again, helps nobody."""
+    out = ctx.root("out")
+    return "out" if any(out.glob(f"{ctx.episode.code}-23.976-padfixed-video*.tmp.mkv")) else "work"
+
+
 @register
 class EncodeFinal(Stage):
     id = "encode-final"
@@ -79,11 +87,13 @@ class EncodeFinal(Stage):
         except (KeyError, TypeError, ValueError):
             raise GateError("encode-final needs planned_gib and estimate_basis (a defensible estimate)") from None
         m = ctx.manifest
-        out = ctx.root("out") / f"{ctx.episode.code}-23.976-padfixed-video.mkv"
-        rev = 2
-        while out.exists():          # a fresh encode after review choices: never overwrite, number the revision
-            out = ctx.root("out") / f"{ctx.episode.code}-23.976-padfixed-video-r{rev}.mkv"
+        stem = f"{ctx.episode.code}-23.976-padfixed-video"
+        root, name, rev = encode_root(ctx), f"{stem}.mkv", 2
+        # a fresh encode after review choices: never overwrite, number the revision (in either folder)
+        while any((ctx.root(r) / name).exists() for r in ("work", "out")):
+            name = f"{stem}-r{rev}.mkv"
             rev += 1
+        out = ctx.root(root) / name
         tmp = out.with_name(out.stem + ".tmp" + out.suffix)
         from .framefix import resolve_chain
 
@@ -155,9 +165,9 @@ class EncodeFinal(Stage):
         else:
             tail = ""
         return StepPlan(self.id, params, inputs=[script, master, *extra_inputs], outputs=[out, report],
-                        space=SpaceNeed("out", planned, basis),
+                        space=SpaceNeed(root, planned, basis),
                         summary=head + tail,
-                        data={"reuse": reuse, "encode_gib": encode_gib, "script": str(script), "master": str(master), "out": str(out), "tmp": str(tmp),
+                        data={"reuse": reuse, "encode_gib": encode_gib, "script": str(script), "master": str(master), "out": str(out), "tmp": str(tmp), "root": root,
                               "report": str(report), "frames": m.require("video.frames"),
                               "duration": m.require("video.duration_s"), "capture": m.require("audio.capture"),
                               "locked_dar": m.get("quality.dar"), "keyframes": keyframes, "convert_470m": convert,
@@ -305,7 +315,7 @@ class EncodeFinal(Stage):
             _attempt_record(tmp).unlink(missing_ok=True)
         out = StepOutput(report=Path(d["report"]), notes=list(notes))
         out.data["issues"] = issues
-        out.artifacts["padfixed_video"] = {"root": "out", "name": Path(d["out"]).name}
+        out.artifacts["padfixed_video"] = {"root": d["root"], "name": Path(d["out"]).name}
         if not issues:
             out.measure("deliverable.video_encoding", {**expected, "settings": d["settings"]["video"],
                                                        "description": d["description"],

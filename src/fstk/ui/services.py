@@ -2295,8 +2295,10 @@ class Services:
                         continue
                     if step["stage"] == "stack-render" and (it.kind == "reencode" or m.artifact("stack_master")):
                         continue                               # the master is already there
-                    root = "prores" if step["stage"] == "stack-render" else "out"
+                    root = "prores" if step["stage"] == "stack-render" else "work"
                     needs.append(Need(f"{label} ({step['id']})", self.profile.root(root, ep), float(gib)))
+                    if step["stage"] == "encode-final":        # and once more inside the finished file
+                        needs.append(Need(f"{label} (remux)", self.profile.root("out", ep), float(gib)))
         ledger = SpaceLedger.for_profile(self.profile)
         try:
             reservations = ledger.reservations()

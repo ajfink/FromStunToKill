@@ -66,9 +66,10 @@ class FoldersDialog(QDialog):
         apply_tips(self, {
             "data": "Where fstk keeps its own records: manifests, plans, reports and logs. Small; keep it on a "
                     "drive that is always there.",
-            "media": "Where the big working files go: the stacked master (~40 GB per episode), decoded audio and "
+            "media": "Where the big working files go: the stacked master (~40 GB per episode), decoded audio and the "
                      "encodes. Use a fast local drive with plenty of room.",
-            "out": "Optional separate folder for the finished files. Blank keeps them inside the working folder.",
+            "out": "Optional separate folder for the finished files, and only those: <folder>/DS9/S02E02/<name>.mkv. The "
+                   "encoded picture they are made from stays in the working folder. Blank keeps them there too.",
             "downloads": "The folder that holds the LaserDisc capture folders, one folder per disc side (each with its "
                          ".tbc and .tbc.json files; Archive downloads are named like DS9-S01E20-LaserDisc-Copies). "
                          "It is only read. Intake looks here first and downloads what is missing into it. Required "

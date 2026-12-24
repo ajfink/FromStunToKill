@@ -459,9 +459,7 @@ class Profile:
         if name in MEDIA_ROOTS:
             override = self.roots.get(name)
             if override:
-                base = Path(override)
-                component = episode.artifact_component
-                return base / component / episode.code if component else base / episode.code
+                return self._under_series(Path(override), episode)
             return self.episode_media_dir(episode) / MEDIA_ROOTS[name]
         if name in SOURCE_ROOTS:
             value = self.sources.get(name)
@@ -471,6 +469,20 @@ class Profile:
                 raise ConfigError(f"sources.{name} is not set in the machine profile")
             return Path(value)
         raise ConfigError(f"unknown root {name!r}")
+
+    @staticmethod
+    def _under_series(base: Path, episode: EpisodeId) -> Path:
+        """``base/<series>/<episode>`` for every series (owner 2026-12-23: DS9 like Voyager; ADR 0028). DS9 had no
+        series folder before: an episode that already has files in ``base/<episode>`` stays there whole."""
+        folder = base / episode.series / episode.code
+        if episode.artifact_component is None and not folder.is_dir():
+            before = base / episode.code
+            try:
+                if before.is_dir() and any(before.iterdir()):
+                    return before
+            except OSError:                       # out of reach: nothing is written either way
+                pass
+        return folder
 
     def effective_downloads_root(self) -> Path:
         """The capture folder in use: the one set in Settings, else the app's own ``captures`` folder."""

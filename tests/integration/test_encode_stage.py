@@ -86,7 +86,7 @@ def test_real_x265_encode_passes_every_check(env):
     st = state["steps"]["enc"]
     assert st["status"] == "passed", st.get("issues")                # no human review (owner, 2026-11-21)
     assert ws.store.load().artifact("padfixed_video")
-    out = prof.root("out", EP) / "S01E20-23.976-padfixed-video.mkv"
+    out = prof.root("work", EP) / "S01E20-23.976-padfixed-video.mkv"
     assert out.is_file() and not out.with_name(out.stem + ".tmp.mkv").exists()
     info = FFmpeg("ffmpeg", "ffprobe").probe(out).only("video")
     assert info.raw["profile"] == "Main 10" and info.raw.get("display_aspect_ratio") == "40:33"
@@ -99,7 +99,7 @@ def test_frame_count_disagreement_stops_before_encoding(env):
     state = run(env, "e2", frames=FRAMES + 1)
     st = state["steps"]["enc"]
     assert st["status"] == "failed" and "video.frames" in st["issues"][0]
-    assert not (prof.root("out", EP)).exists() or not any(prof.root("out", EP).iterdir())
+    assert not (prof.root("work", EP)).exists() or not any(prof.root("work", EP).iterdir())
 
 
 def test_default_encode_keeps_422_and_the_checks_know_it(env, tmp_path):
@@ -112,14 +112,14 @@ def test_default_encode_keeps_422_and_the_checks_know_it(env, tmp_path):
     state = run((prof, ws, y422), "e422")
     st = state["steps"]["enc"]
     assert st["status"] == "passed", st.get("issues")
-    out = prof.root("out", EP) / "S01E20-23.976-padfixed-video.mkv"
+    out = prof.root("work", EP) / "S01E20-23.976-padfixed-video.mkv"
     raw = FFmpeg("ffmpeg", "ffprobe").probe(out).only("video").raw
     assert raw["pix_fmt"] == "yuv422p10le" and raw["profile"] == "Rext"
 
 
 def test_a_previous_attempts_leftover_is_set_aside_not_blocking(env):
     prof, ws, _ = env
-    out = prof.root("out", EP) / "S01E20-23.976-padfixed-video.mkv"
+    out = prof.root("work", EP) / "S01E20-23.976-padfixed-video.mkv"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.with_name(out.stem + ".tmp.mkv").write_bytes(b"a failed attempt")
     st = run(env, "e-left")["steps"]["enc"]
@@ -173,7 +173,7 @@ def _fail_after_encoding(env, tmp_path, job="r1"):
                     "-frames:v", str(FRAMES), "-pix_fmt", "yuv420p10le", "-strict", "-1", str(other)], check=True)
     st = _run_counting(env, job, source=other)["steps"]["enc"]
     assert st["status"] == "failed" and CountingVs.encodes == 1
-    out = env[0].root("out", EP) / "S01E20-23.976-padfixed-video.mkv"
+    out = env[0].root("work", EP) / "S01E20-23.976-padfixed-video.mkv"
     return out, out.with_name(out.stem + ".tmp.mkv")
 
 
@@ -323,7 +323,7 @@ def test_the_color_conversion_can_be_turned_on_after_an_episode_was_encoded(env)
         st = state["steps"]["enc"]
         assert st["status"] == "passed", st.get("issues")
         video = ws.store.load().artifact("padfixed_video")["name"]
-        return CountingVs.encodes, FFmpeg("ffmpeg", "ffprobe").probe(prof.root("out", EP) / video).only("video").raw
+        return CountingVs.encodes, FFmpeg("ffmpeg", "ffprobe").probe(prof.root("work", EP) / video).only("video").raw
 
     encodes, raw = go("delivery-a")
     assert encodes == 1 and raw["color_primaries"] == "smpte170m"

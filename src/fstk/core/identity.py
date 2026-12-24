@@ -24,7 +24,7 @@ FILM_CODE_MAX = 48
 DEFAULT_SERIES = "DS9"
 FILM = "FILM"
 
-#: Known series. ``legacy_paths`` keeps v38's un-namespaced artifact paths for DS9.
+#: Known series. ``legacy_paths``: v38 kept DS9's files without a series folder; those are still found (ADR 0028).
 SERIES: dict[str, dict] = {
     "DS9": {"title": "Star Trek: Deep Space Nine", "legacy_paths": True},
     "VOY": {"title": "Star Trek: Voyager", "legacy_paths": False},
@@ -69,7 +69,7 @@ class EpisodeId:
 
     @property
     def artifact_component(self) -> str | None:
-        """Path namespace for artifacts; ``None`` keeps v38 DS9 paths unchanged."""
+        """The series folder of its artifacts before ADR 0028; ``None`` for DS9, which had none."""
         return None if (SERIES.get(self.series) or {}).get("legacy_paths") else self.series
 
     @property

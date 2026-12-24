@@ -15,7 +15,7 @@ from fstk.media.remux import (
     transcode_args,
 )
 
-from .base import ArtifactExists, Stage, StepOutput, StepPlan, ValueSet, register
+from .base import ArtifactExists, SpaceNeed, Stage, StepOutput, StepPlan, ValueSet, register
 
 #: Series as written in the delivered file's name (owner, 2026-11-30: "Deep Space 9 - S02E08 - Necessary Evil - LD.mkv").
 SERIES_FILE_NAMES = {"DS9": "Deep Space 9", "VOY": "Voyager", "TNG": "The Next Generation"}
@@ -138,7 +138,9 @@ class Remux(Stage):
                 chapters = [(f"Chapter {c['chapter']}", float(c["start_s"]))
                             for c in read_json(path).get("chapters") or []]
                 extra = [path]
+        size = sum(p.stat().st_size for p in inputs.values()) / 2**30
         return StepPlan(self.id, params, inputs=[*inputs.values(), *extra], outputs=[out, report],
+                        space=SpaceNeed("out", max(0.001, round(size * 1.05, 3)), "the picture, sound and subtitles, in one file"),
                         summary=describe_audio(settings, has_51=want_51)
                         + (" · SDH subtitles" if want_srt else ""),
                         data={**{k: str(v) for k, v in inputs.items()}, "out": str(out), "report": str(report),

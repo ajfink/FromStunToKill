@@ -5,8 +5,8 @@ After the ``delivery`` review approves the deliverable, these go:
 
 * a failed or cut-off attempt's file: ``*.previous-attempt.*`` (encode sets one aside, CP70), and any ``*.tmp.*``,
   ``*.tmp`` or ``*.partial*`` file a step was writing when it stopped;
-* earlier revisions of the encode and of the deliverable in the output folder (``…-padfixed-video-r2.mkv``,
-  ``…-r3.mkv``) that the manifest no longer names, and the audio a superseded remux encoded for them.
+* earlier revisions of the encode (``…-padfixed-video-r2.mkv``, in the working folder; before ADR 0028 in the output
+  folder) and of the deliverable in the output folder that the manifest no longer names, and the audio a superseded remux encoded for them.
 
 Never touched: anything the manifest names (the approved deliverable, its encode, masters, audio, scripts,
 descriptors…), reports, the captures and the DVD. Only the episode's own working folders are searched, every path
@@ -101,6 +101,11 @@ def find_leftovers(profile, episode: EpisodeId, manifest) -> list[Leftover]:
             enc = audio_root / "delivery" / p.stem if audio_root is not None else None
             if enc is not None and enc.is_dir() and enc.resolve(strict=False) not in keep:
                 found[enc] = Leftover(enc, f"audio encoded for {p.name}", _size(enc))
+    work_root = next((r for n, r in roots if n == "work"), None)
+    if work_root is not None and any("-padfixed-video" in k.name for k in keep):
+        for p in sorted(work_root.glob(f"{episode.code}-*-padfixed-video*.mkv")):
+            if p not in found and p.resolve(strict=False) not in keep:
+                found[p] = Leftover(p, "an earlier revision the approved output replaced", p.stat().st_size)
     return sorted(found.values(), key=lambda x: str(x.path))
 
 

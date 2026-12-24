@@ -52,7 +52,7 @@ def test_root_layout(tmp_path):
     assert p.root("manifest", DS9) == tmp_path / "data" / "episodes" / "DS9" / "S01E20" / "manifest"
     assert p.root("audio", DS9) == tmp_path / "media" / "ds9-s01e20" / "audio"
     assert p.root("avs", DS9) == p.root("scripts", DS9)
-    assert p.root("stack", DS9) == tmp_path / "fast" / "S01E20"
+    assert p.root("stack", DS9) == tmp_path / "fast" / "DS9" / "S01E20"
     assert p.root("stack", VOY) == tmp_path / "fast" / "VOY" / "S01E01"
     assert p.downloads_dir(DS9) == Path("/srv/dl/DS9-S01E20-LaserDisc-Copies")
     with pytest.raises(ConfigError, match="dvd_root"):

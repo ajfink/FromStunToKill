@@ -209,7 +209,7 @@ STEP_HELP: dict[str, tuple[str, str, str]] = {
     "encode-final": (
         "The one final video encode, with the episode's output settings (default x265 10-bit 4:2:2), checked "
         "frame by frame before it is used.",
-        "The delivered video stream.",
+        "The delivered video stream, kept in the working folder.",
         ""),
     "audio-quality": (
         "Finds clicks and digital gaps in the LD stereo and fills only short, clearly broken ones; checks channels, "

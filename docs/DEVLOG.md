@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP308 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP306 (CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
+**HEAD:** CP309 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP308 (CP307–308 pushed 2026-12-24 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
 **Updated:** 2026-12-22 by Claude (CP284: optional BT.470M → BT.709 conversion; earlier: 2026-12-21 by Claude (CP265: borderline LaserDisc sound timing is now a review, not a dead end; earlier: 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).))
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP309 (Claude): README brought up to date, with a project status and new screenshots; the project is licensed GPL-2.0-or-later.
 - CP308 (Claude): both parts of a two-part episode go to a faster computer together, or not at all (ADR 0038); Part II finds where Part I ends on the DVD also when each part has its own copy of it.
 - CP307 (Claude): times left learned from earlier runs, downloads as a range (ADR 0037); automatic hand-offs are taken also while a question is on screen; parts of one story stay together; the pause for an app update says so.
 - CP306 (Claude): episodes can go to a faster computer with their captures (second setting); a stopped run shows one failure, not six; reviews of other episodes named; messages without internal names.
@@ -5717,3 +5718,13 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Not yet run between two real computers**: tested with two profiles, a shared folder and the real file server on one.
 - `test_pause_button_drives_the_engine` could lose a race with its own tiny run; it holds the run now.
 - Full suite on Linux: 1704 passed, 3 skipped; ruff passed.
+
+## CP309 — README up to date; the project is GPL (2026-12-24)
+
+- **Owner:** "Make all the recommended updates; all the work we've done is GPL."
+- **README:** three things were wrong since CP250: color is converted for DS9 and Voyager by default (CP290), "Run to delivery" is "Make the finished file", and the run goes on while a review waits (CP305). Added: what has and has not been tried on real discs, PAL, sides, filled sound gaps, work between computers, sizes and times, the folder per series.
+- **Screenshots:** Progress taken again; a review (S02E13's moved 5.1, whose two edits do not line up) in place of Settings and About, which are removed. From the owner's debug bundles, no media: the review's chart was drawn again from its report, the finished file is marked as present. No frame of a program is shown.
+- **License:** the owner said GPL and named no version. Chosen: GPL-2.0-or-later, because TIVTC, MVTools, mvutensils and znedi3 are GPL-2.0 and akarin is LGPL-3.0; "2 or later" fits both. `LICENSE`, `pyproject.toml`, the README, Help › About and AGENTS.md say so, and a test keeps them the same.
+- **Bundled plugins:** `vendor/vapoursynth-plugins/README.md` says where the source of each GPL and LGPL version is; akarin's wheel has no license text, so it is in `licenses/`.
+- **Checked:** the scripts of ds9redefined (that repository states no license) were compared with this one line by line: 7 of 1,347 longer lines are the same, all everyday Python (`except FileNotFoundError:`). Nothing of it is included.
+- Full suite on Linux: 1705 passed, 3 skipped; ruff passed.

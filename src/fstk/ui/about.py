@@ -70,6 +70,12 @@ ACKNOWLEDGEMENTS: list[tuple[str, list[tuple[str, str, str]]]] = [
 ]
 
 
+LICENSE_HTML = (
+    '<p>FromStunToKill is free software under the <a href="https://www.gnu.org/licenses/old-licenses/gpl-2.0.html">GNU '
+    "General Public License</a>, version 2 or any later version. It comes with no warranty. You may share and change it "
+    'under those terms; the source code is on <a href="https://github.com/ajfink/FromStunToKill">GitHub</a>.</p>')
+
+
 def acknowledgements_html() -> str:
     """The Acknowledgements section: one list per group, each name linked to its project."""
     out = ["<h3>Acknowledgements</h3>",
@@ -93,7 +99,7 @@ class AboutDialog(QDialog):
         layout = QVBoxLayout(self)
         self.text = QTextBrowser(self)
         self.text.setOpenExternalLinks(True)
-        self.text.setHtml(f"<p>{info_html}</p><hr>{acknowledgements_html()}")
+        self.text.setHtml(f"<p>{info_html}</p>{LICENSE_HTML}<hr>{acknowledgements_html()}")
         layout.addWidget(self.text)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok, self)
         buttons.accepted.connect(self.accept)

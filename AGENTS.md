@@ -35,6 +35,9 @@ replacing or improving components (including Orc) is allowed.
 - UI: **PySide6** (optional extra `fstk[gui]`), over a service API; the UI never edits manifests directly.
 - **App first, CLI for scripting.** OpenCode/Qwen runbooks are retired.
 - **VapourSynth on every platform.** The old AviSynth processing chain is retired.
+- **License: GPL-2.0-or-later** (owner 2026-12-24: "all the work we've done is GPL"). Version 2 "or later" fits every
+  plugin the app loads (some are GPL-2.0, one is LGPL-3.0). Take in no code whose license does not allow that; a
+  project that states no license does not. Bundled files of others stay under `vendor/`, with their licenses and sources.
 - Existing profiles and episode manifests can be imported without changing their source files.
   Imported approvals are historical and must be reconfirmed.
 

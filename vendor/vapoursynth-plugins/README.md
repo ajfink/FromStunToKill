@@ -7,7 +7,7 @@ checked first.
 
 **Nothing here was compiled, patched or repackaged by FromStunToKill.** Each `.whl` is the unmodified file
 downloaded from PyPI on 2026-11-23; `LOCK.json` records its sha256 (equal to the digest PyPI publishes), its
-upstream repository and its licence. Searching GitHub first (2026-11-23) showed the work already exists upstream:
+upstream repository and its license. Searching GitHub first (2026-11-23) showed the work already exists upstream:
 the community macOS build repositories are archived in favor of these PyPI wheels, and the plugin authors publish
 macOS arm64 builds from their own GitHub Actions. A source build here would be less canonical and could differ from
 the Windows/Linux builds (TIVTC in particular decides field matching, so it must be the same code everywhere).
@@ -26,6 +26,26 @@ the Windows/Linux builds (TIVTC in particular decides field matching, so it must
 | vapoursynth-akarin | 1.5.0 | expression engine | https://github.com/Jaded-Encoding-Thaumaturgy/akarin-vapoursynth-plugin | LGPL-3.0 |
 | vapoursynth-vszip | 24.0.0 | image metrics / filters | https://github.com/dnjulek/vapoursynth-zip | MIT |
 | vsjetpack | 2.2.7 | QTempGaussMC and helpers (pure Python) | https://github.com/Jaded-Encoding-Thaumaturgy/vs-jetpack | MIT |
+
+## Licenses and source code
+
+These files are not FromStunToKill's and keep their own licenses, named in the table. The license texts are inside the
+wheels (`*.dist-info/licenses/`). The akarin wheel carries none, so the texts it refers to are in `licenses/` here
+(LGPL-3.0, and the GPL-3.0 it builds on).
+
+The source code of every GPL and LGPL package, in exactly the version included here, is published by its own project as
+a source archive (`.tar.gz`) beside the wheels:
+
+* vapoursynth 82: https://pypi.org/project/vapoursynth/82/#files
+* vapoursynth-tivtc 4: https://pypi.org/project/vapoursynth-tivtc/4/#files
+* vapoursynth-mvtools 29: https://pypi.org/project/vapoursynth-mvtools/29/#files
+* vapoursynth-mvutensils 9: https://pypi.org/project/vapoursynth-mvutensils/9/#files
+* vapoursynth-znedi3 3.3: https://pypi.org/project/vapoursynth-znedi3/3.3/#files
+* vapoursynth-eedi3 10.0: https://pypi.org/project/vapoursynth-eedi3/10.0/#files
+* vapoursynth-resize2 0.5.1: https://pypi.org/project/vapoursynth-resize2/0.5.1/#files
+* vapoursynth-akarin 1.5.0: https://pypi.org/project/vapoursynth-akarin/1.5.0/#files
+
+When a wheel is updated, update its line here too.
 
 ## How it is used
 

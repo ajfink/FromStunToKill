@@ -3,8 +3,8 @@
 FromStunToKill (`fstk`) turns LaserDisc captures into finished video files. It combines several captures of the
 same disc into one cleaner picture and decodes the disc's digital audio. It also restores the original film frames
 and encodes a single Matroska file, optionally checked against the DVD of the same program. The app
-started with *Star Trek: Deep Space Nine* and *Voyager* LaserDiscs; it works with any LaserDisc: films, and series
-you name yourself.
+started with *Star Trek: Deep Space Nine* and *Voyager* LaserDiscs. It is built to take any LaserDisc: films, and
+series you name yourself (see [Project status](#project-status) for what has been tried on real discs).
 
 **Output quality is the goal.** Every decision the app makes is measured on the disc itself, and nothing it cannot
 measure is guessed. When a decision needs a person (for example, whether picture and sound are in sync), the
@@ -12,29 +12,55 @@ app asks, shows you what it measured, and records your answer.
 
 ![A finished episode: the eight stages along the top, each stage done with its time, and the finished file](docs/screenshots/progress.png)
 
+## Project status
+
+FromStunToKill is in active development and changes often. It is updated from this branch; there are no numbered
+releases yet.
+
+| | |
+|---|---|
+| **Used on real discs** | *Deep Space Nine* and *Voyager* episodes from the Internet Archive, with and without a DVD, from several captures or a single one, on Windows, Apple Silicon Macs and Linux |
+| **Built, not yet tried on a real disc** | PAL discs, programs made on video, films on several sides, several episodes on one side, raw RF captures, Dolby Digital from RF |
+| **New** | Sending episodes to a faster computer automatically. It is tested with simulated computers and off by default |
+
+If you try it on something in the second or third row, please [open an issue](https://github.com/ajfink/FromStunToKill/issues)
+and say how it went.
+
 ## What it does
 
 - **Sources.** Downloads *Star Trek* LaserDisc captures from the Internet Archive's
   [Section 31](https://archive.org/details/@section_31) collection, or adds your own captures from a folder. Raw RF
   captures (`.ldf`, `.lds`, as made with a Domesday Duplicator) are decoded with ld-decode inside the app.
+- **Discs.** NTSC and PAL; film, or programs made on video. A film on several sides becomes one file; several episodes on
+  one side become a file each.
 - **Stacking.** Several captures of one disc are combined with [Decode-Orc](https://github.com/decode-orc/decode-orc),
   so dropouts and noise in one copy are filled from the others. With a single capture, dropout correction runs on it instead.
-- **Audio.** The disc's digital (EFM) stereo is decoded and corrected to the disc's measured clock. With a DVD, its
+- **Audio.** The disc's digital (EFM) stereo is decoded and corrected to the disc's measured clock. Where one capture's
+  sound has gaps, they are filled from the other captures of the disc. Analog sound can be used too. With a DVD, its
   5.1 track and subtitles are retimed to the LaserDisc picture. An optional lossy 5.1 compatibility track can be added.
 - **Picture.** The app measures the film cadence and restores the original film frames. Combed frames are repaired,
   as are the blank frames of CLV discs. Motion-compensated chroma cleanup removes color noise. The picture is
-  cropped to the measured image area. No color correction is applied.
+  cropped to the measured image area.
+- **Color.** For *Deep Space Nine* and *Voyager*, colors are converted from the 1953 NTSC standard (BT.470M) to
+  BT.709 by default; untick it for an episode to keep the disc's own colors. Other discs keep theirs. No other color
+  correction is applied.
 - **Delivery.** One x265 encode, remuxed with the audio, chapters and subtitles into
-  `<Series> - S01E03 - <Title> - LD.mkv` or `<Title> (<Year>) - LD.mkv`. Two-part episodes are joined into one file.
+  `<Series> - S01E03 - <Title> - LD.mkv` or `<Title> (<Year>) - LD.mkv`. Finished files go into a folder of your choice,
+  sorted by series. Two-part episodes are joined into one file.
 - **Quality checks.** Every delivery is checked against its own measurements, and a report is written for each episode.
-- **Several computers.** Windows PCs, Macs and Linux machines can share one queue and one shared folder. An episode
-  can be handed from one machine to another mid-way.
+- **Time and space.** Captures are lined up and their sound decoded while the rest still download. Once an episode no
+  longer needs its downloaded captures, the app can delete them (off by default).
+- **Several computers.** Windows PCs, Macs and Linux machines can work together through one shared folder. Each shows
+  what the others are doing, and an episode can be handed from one to another mid-way. If you turn it on, combined
+  episodes go to a faster, free computer by themselves; the two parts of a two-part episode always go together.
 
 ## Requirements
 
 - Windows 10/11, an Apple Silicon Mac with macOS 15 or newer, or Linux.
-- Plenty of disk space: one episode needs several hundred GiB while it is being worked on. The app checks free space
-  before every step.
+- Plenty of disk space: the captures of one episode are usually 300 to 600 GB. The app checks free space before every
+  step.
+- Time: after the download, an episode takes roughly 3 to 10 hours, depending on the computer. Runs can be stopped and
+  carry on where they were.
 - The launcher installs or finds everything else: a private Python, FFmpeg (with x265), VapourSynth and its plugins,
   Decode-Orc and 7-Zip. It asks before installing anything.
 
@@ -57,16 +83,16 @@ including offline install kits for more machines: [`INSTALL.md`](INSTALL.md).
 1. **Add an episode or film.** Pick one from the Archive catalog, or choose "Add from folder…" for your own captures.
 2. **Point it at the DVD** of the same program, if you have one. It is optional; without it the app delivers
    from the LaserDisc alone.
-3. **Run to delivery.** Steps run from the queue, and each step shows its progress. A step whose evidence is still
-   current is never run twice.
-4. **Answer the reviews.** The app stops for the decisions that need a person, such as the A/V sync check, and continues after you answer.
+3. **Download and prepare.** This fetches the captures, lines them up and decodes their sound.
+4. **Make the finished file.** This does everything from combining the captures to the checked file. Steps run from the
+   queue, and each shows its progress. A step whose result is still current is not run twice.
+5. **Answer the reviews.** Some decisions need a person, such as the check that picture and sound are in sync. By default
+   the run carries on with its own result meanwhile, and does that work again if you reject it. In Settings you can make
+   it wait for you instead, or skip reviews altogether.
 
-Everything the app does is also available on the command line: run the launcher with `cli --help`.
+![A review: the DVD's 5.1 sound measured against the LaserDisc's, with two edits that do not line up marked in red](docs/screenshots/review.png)
 
-<p>
-<img src="docs/screenshots/settings-video.png" alt="Settings, Video page: x265 10-bit, full color detail, constant quality" width="49%">
-<img src="docs/screenshots/about.png" alt="The About window's acknowledgements" width="40%">
-</p>
+Much of this can also be done on the command line: run the launcher with `cli --help`.
 
 ## Documentation
 
@@ -74,7 +100,9 @@ Everything the app does is also available on the command line: run the launcher 
 - [`docs/adr/`](docs/adr/): the design decisions, one per file (for example
   [several machines](docs/adr/0002-shared-multi-machine-workspace.md),
   [any LaserDisc](docs/adr/0015-titles-beyond-star-trek.md),
-  [raw RF decoding](docs/adr/0019-raw-rf-decoding.md)).
+  [raw RF decoding](docs/adr/0019-raw-rf-decoding.md),
+  [the color conversion](docs/adr/0026-optional-bt470m-conversion.md),
+  [automatic sending](docs/adr/0036-episodes-go-to-a-faster-computer.md)).
 - [`docs/stage-reference.md`](docs/stage-reference.md): every processing step, its inputs and outputs (generated).
 - [`docs/findings/`](docs/findings/): measurements behind the quality decisions.
 - [`docs/DEVLOG.md`](docs/DEVLOG.md): the development log and current plan.
@@ -89,10 +117,21 @@ pytest -q
 
 Read [`AGENTS.md`](AGENTS.md) before contributing: it has the project's rules (measured values only, no history
 rewrites, an ADR for each design decision) and the checkpoint log format. The code is in `src/fstk/`; its layout
-is described in [`docs/adr/0001-architecture.md`](docs/adr/0001-architecture.md).
+is described in [`docs/adr/0001-architecture.md`](docs/adr/0001-architecture.md). Contributions are taken under the
+project's own license (see below).
 
 Existing profiles and episode manifests can be imported without changing their source files (`fstk profile import`,
 `fstk manifest import`). See the [legacy import notes](docs/v38-reference.md).
+
+## License
+
+FromStunToKill is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+License as published by the Free Software Foundation, either version 2 of the License, or (at your option) any later
+version. It comes with no warranty. The full text is in [`LICENSE`](LICENSE).
+
+The VapourSynth plugins in [`vendor/`](vendor/vapoursynth-plugins/README.md) are other projects' unmodified builds, each
+under its own license; that page lists the licenses and where the source code is. The LaserDisc captures, DVDs and the
+programs on them are not part of this project and are not covered by its license.
 
 ## Acknowledgements
 

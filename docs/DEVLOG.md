@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP299 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP300 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP296 (CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP300 (Claude): each machine's processor, memory, graphics and system version in its shared `device.json`.
 - CP299 (Claude): the digital-sound choice can be restarted from a finished-file run; a new choice reaches the finished file.
 - CP298 (Claude): silenced digital sound filled from other captures (ADR 0029); two false alarms in the quality report; Clear working files.
 - CP297 (Claude): the folder for finished files holds finished files only, in a folder per series, DS9 included (ADR 0028).
@@ -5615,3 +5616,10 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - The row now has Restart from here in a finished-file run. The step is put into that run before the sound steps (`engine.with_sound_choice`), so one click redoes the choice, the sound steps, and the finished file and its checks. The picture is kept. It reads the decoded WAVs, not the captures, so it works after the captures are deleted (as on S02E02).
 - **Found on the way:** choosing another capture's sound in Reviews could leave the finished file on the old sound. The sound steps compared their old input file with itself, and it had not changed. They now also check that it is still the file the project names (`Stage.reads_artifacts`), on resume and when a new run takes finished steps over.
 - Full suite on Linux: 1529 passed, 3 skipped; ruff passed.
+
+## CP300 — each machine's basic properties in the shared folder (2026-12-23)
+
+- **Owner:** "Record basic system properties for devices in the files inside W:\FSTK Shared\devices. E.g., processor, RAM, OS version, etc."
+- `devices/<machine>/device.json` has a `system` block (`workspace/sysinfo.py`): model, processor, cores and threads, memory, graphics, system drive size, operating system with version and build. Each machine writes its own when the app starts, and again only when something changed.
+- No serial numbers, addresses or user names. What a system does not tell is left out; reading it never stops the app. On Windows it is read from the registry, so no console programs run.
+- Full suite on Linux: 1535 passed, 3 skipped; ruff passed.

@@ -4,10 +4,12 @@ Each machine gets an 8-hex instance id, created once and kept in a small machine
 to its profile (never in the shared tree, never in the code tree). The shared device folder is
 ``<DEVICE>-<ID>`` where DEVICE is the profile's machine name made path-safe. A ``device.json``
 marker inside that folder records which machine owns it; a folder whose marker names another
-machine or id is never reused.
+machine or id is never reused. The marker also holds the machine's basic properties (``system``: processor,
+memory, graphics, operating system), brought up to date when they change.
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import secrets
@@ -19,6 +21,8 @@ from fstk import __version__
 from fstk.core.errors import ConfigError
 from fstk.core.fsio import atomic_write_json, read_json, same_host, sweep_stale_temps
 from fstk.core.timeutil import utc_now_iso
+
+from .sysinfo import system_info
 
 IDENTITY_SCHEMA = "fstk-device-identity-v1"
 MARKER_SCHEMA = "fstk-shared-device-v1"
@@ -93,7 +97,8 @@ def claim_folder(devices_dir: Path, ident: DeviceIdentity, *, os_name: str) -> P
                           "fstk never writes into it — use a separate shared_root")
     folder.mkdir(parents=True, exist_ok=True)
     doc = {"schema": MARKER_SCHEMA, "machine": ident.machine, "instance_id": ident.instance_id,
-           "os": os_name, "created_utc": utc_now_iso(), "fstk_version": __version__}
+           "os": os_name, "created_utc": utc_now_iso(), "fstk_version": __version__,
+           "system": {**system_info(), "recorded_utc": utc_now_iso()}}
     try:
         atomic_write_json(marker, doc, exclusive=True)
     except FileExistsError:
@@ -101,6 +106,10 @@ def claim_folder(devices_dir: Path, ident: DeviceIdentity, *, os_name: str) -> P
         if not same_machine(have.get("machine"), ident.machine) or have.get("instance_id") != ident.instance_id:
             raise ConfigError(f"shared device folder {folder} is owned by {have.get('machine')!r}/"
                               f"{have.get('instance_id')!r}, not this machine; it is never reused") from None
+        known = {k: v for k, v in (have.get("system") or {}).items() if k != "recorded_utc"}
+        if known != system_info():               # first run since CP300, more memory, a system update…
+            with contextlib.suppress(OSError):   # worth knowing, never a reason to stop
+                atomic_write_json(marker, {**have, "system": doc["system"]})
     atomic_write_json(folder / "heartbeat.json", {"utc": utc_now_iso(), "fstk_version": __version__,
                                                   "pid": os.getpid()})
     now = time.monotonic()

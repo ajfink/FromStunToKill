@@ -99,11 +99,12 @@ def capture_names(manifest) -> list[str]:
 
 
 def plan_release(profile, episode: EpisodeId, manifest, *, busy_stages: set[str] | None = None,
-                 intake_queued: bool = False) -> ReleasePlan:
+                 intake_queued: bool = False, files_in=None) -> ReleasePlan:
     """What deleting the captures now would remove, or why it is not offered.
 
     ``busy_stages``: stages of this episode running right now; ``intake_queued``: an intake of this episode is
-    waiting in the queue (it would download them all again)."""
+    waiting in the queue (it would download them all again); ``files_in``: a folder's files and sizes as already known
+    ({name: size}), to show the plan without asking the drive for each file (never for deleting)."""
     plan = ReleasePlan(episode)
     sources = manifest.doc.get("sources") or {}
     if not sources.get("archive_item"):
@@ -127,7 +128,14 @@ def plan_release(profile, episode: EpisodeId, manifest, *, busy_stages: set[str]
         plan.why_not = f"this machine has no folder for them ({exc})"
         return plan
     plan.folder = Path(folder)
+    known = (files_in(plan.folder) or {}) if files_in is not None else {}
     for name in capture_names(manifest):
+        if files_in is not None:
+            for n in (name, name + ".partial"):
+                if n in known:
+                    plan.files.append(plan.folder / n)
+                    plan.bytes += known[n]
+            continue
         for p in (plan.folder / name, plan.folder / (name + ".partial")):
             if p.is_file() and not p.is_symlink():
                 plan.files.append(p)

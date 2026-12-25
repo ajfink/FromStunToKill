@@ -2,7 +2,7 @@
 and the hold ends by itself if the app goes away, however it ends.
 
 * Windows: ``SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)``, bound to the calling thread, so ``hold`` and
-  ``release`` are called from one lasting thread (the window's).
+  ``release`` are called from one lasting thread (``Keeper``'s).
 * macOS: ``caffeinate -i -w <this process>``.
 * Linux: a systemd ``sleep:idle`` inhibitor. Desktops suspend through logind, which refuses while the inhibitor is
   held. The holder is ``cat`` reading a pipe from this process: when the app ends, even killed, the pipe closes, ``cat``
@@ -14,6 +14,7 @@ import logging
 import os
 import subprocess
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 
@@ -53,6 +54,50 @@ def holder_command(system: str) -> list[str] | None:
     if system == "linux":
         return ["systemd-inhibit", "--what=sleep:idle", "--mode=block", "--who=FromStunToKill", f"--why={WHY}", "cat"]
     return None
+
+
+class Keeper:
+    """``KeepAwake`` on a thread of its own. Starting its helper program can take a minute while files are being copied to a
+    network drive: the window stood still for 67 s in it (Minty 2026-12-24)."""
+
+    def __init__(self, inner: KeepAwake | None = None):
+        self.inner = inner or KeepAwake()
+        self._wanted, self._ends = False, False
+        self._look = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def update(self, wanted: bool) -> bool:
+        """Ask for it, from a timer. Returns whether it was asked for: it is held a moment later."""
+        self._wanted = bool(wanted)
+        if self._thread is None and wanted:
+            self._thread = threading.Thread(target=self._run, name="keep-awake", daemon=True)
+            self._thread.start()
+        self._look.set()
+        return self._wanted
+
+    @property
+    def held(self) -> bool:
+        return self.inner.held
+
+    def release(self, wait: float = 3.0) -> None:
+        """The app closes. Should the thread be waiting still, the hold ends with the app anyway."""
+        self._wanted, self._ends = False, True
+        self._look.set()
+        if self._thread is not None:
+            self._thread.join(wait)
+            self._thread = None
+
+    def _run(self) -> None:
+        while True:
+            self._look.wait()
+            self._look.clear()
+            ends = self._ends
+            try:
+                self.inner.update(self._wanted)
+            except Exception:
+                LOG.exception("keeping the computer awake")
+            if ends:
+                return
 
 
 class KeepAwake:

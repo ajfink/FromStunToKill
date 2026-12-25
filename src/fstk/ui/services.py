@@ -137,6 +137,9 @@ class Services:
         self._bring_locks_guard = threading.Lock()
         self._dvd_turn = threading.Lock()               # one at a time: they usually come from the same drive
         self._dvd_checked: dict[str, float] = {}
+        from fstk.ui.seen import Seen
+
+        self.seen = Seen()                              # what the window shows of files on drives that may be slow
 
     # ---------------------------------------------------------------- catalog / intake
     def catalog(self):
@@ -182,32 +185,11 @@ class Services:
         tree = self.shared_tree()
         return tree.all_presence() if tree else {}
 
-    def presence_soon(self, episode: str | EpisodeId, wait: float = 1.5) -> list:
-        """``presence`` for the window's own thread: read on another one and waited for ``wait`` seconds at most. When
-        the shared folder does not answer in time, what was last known ([] before that); no second reading of the
-        same episode starts while one is still waiting."""
-        import threading
-
-        key = str(episode)
-        known = self.__dict__.setdefault("_presence_known", {})
-        waiting = self.__dict__.setdefault("_presence_waiting", set())
-        if key in waiting:
-            return known.get(key, [])
-        waiting.add(key)
-        done = threading.Event()
-
-        def read() -> None:
-            try:
-                known[key] = self.presence(episode)
-            except Exception:
-                LOG_SETTINGS.debug("presence of %s", key, exc_info=True)
-            finally:
-                waiting.discard(key)
-                done.set()
-
-        threading.Thread(target=read, name="presence-read", daemon=True).start()
-        done.wait(wait)
-        return known.get(key, [])
+    def presence_soon(self, episode: str | EpisodeId) -> list:
+        """``presence`` for the window's own thread (``ui.seen``): when the shared folder does not answer at once, what
+        was last known ([] before that), and the window is told when the answer comes and is another one."""
+        return self.seen.get(("presence", str(episode)), lambda: self.presence(episode), [],
+                             same=lambda found: [(p.device, p.state) for p in found])
 
     def presence(self, episode: str | EpisodeId) -> list:
         tree = self.shared_tree()
@@ -914,7 +896,13 @@ class Services:
 
         return one_pressing(files, m if m is not None else SimpleNamespace(get=lambda key: None))[0]
 
-    def _copies_on_disk(self, m) -> list[str]:
+    def _files_shown(self, folder: Path) -> dict[str, int] | None:
+        """``seen.files_in`` for showing: the window does not wait for a slow drive (name → size, None: no folder)."""
+        from fstk.ui.seen import files_in
+
+        return self.seen.get(("files", str(folder)), lambda: files_in(folder), None, same=lambda v: sorted(v or ()))
+
+    def _copies_on_disk(self, m, *, showing: bool = False) -> list[str]:
         """Capture labels whose TBC is in the episode's download folder, whole or in part (the pressing it uses)."""
         from fstk.stages.intake import copy_label
 
@@ -922,10 +910,10 @@ class Services:
             folder = self.profile.episode_downloads(m.episode, m.doc.get("sources") or {})
         except Exception:                               # no download folder for this kind of project
             return []
-        if not folder.is_dir():
-            return []
-        here = [p for p in folder.iterdir()
-                if p.is_file() and p.name.casefold().endswith(".tbc") and p.stat().st_size > 0]
+        from fstk.ui.seen import files_in
+
+        files = (self._files_shown(folder) if showing else files_in(folder)) or {}
+        here = [folder / name for name, size in files.items() if name.casefold().endswith(".tbc") and size > 0]
         return sorted({copy_label(p.name) for p in self._of_one_pressing(here, m) if copy_label(p.name)})
 
     def _copies_bound(self, m, catalog_bytes: int) -> int:
@@ -947,15 +935,17 @@ class Services:
         files = [(f.name, f.size) for f in self._of_one_pressing(listed, m)]
         return min(catalog_bytes, bound_bytes(files, count)) if files else catalog_bytes
 
-    def _count_for_captures_here(self, m, here: list[str]) -> int:
+    def _count_for_captures_here(self, m, here: list[str], *, showing: bool = False) -> int:
         """The count for a project that finds captures already in its folder and has none recorded: those captures.
         More only when they are an unfinished Archive download: then the app's default. (Minty 2026-12-21: S01E19's
         6 of 12 captures were finished by another machine; with no count the app asked for the other 6 too.)"""
+        from fstk.ui.seen import files_in
         from fstk.workspace import copies
 
         sources = m.doc.get("sources") or {}
         folder = self.profile.episode_downloads(m.episode, sources)
-        if sources.get("downloads_override") or (folder / "download-manifest.csv").is_file():
+        files = (self._files_shown(folder) if showing else files_in(folder)) or {}
+        if sources.get("downloads_override") or "download-manifest.csv" in files:
             return len(here)
         in_item = len((sources.get("catalog") or {}).get("capture_labels") or []) or copies.MAX_COPIES
         return max(len(here), min(copies.profile_default(self.app_prefs()), in_item))
@@ -1016,7 +1006,7 @@ class Services:
                    "taken from the app's captures setting when intake started")
         return n
 
-    def copies_status(self, episode: str | EpisodeId) -> dict[str, Any]:
+    def copies_status(self, episode: str | EpisodeId, *, showing: bool = False) -> dict[str, Any]:
         """What the copies controls show for an episode: its count (None = every copy), the lowest count it may be
         given (copies already downloaded or used: a count is only raised once copies are here), how many copies the
         item has, and the ranking's prediction for each count when the sidecars have been read."""
@@ -1024,7 +1014,7 @@ class Services:
 
         ws = self.workspace(episode)
         m = ws.store.load()
-        used, here = copies.in_use(m), self._copies_on_disk(m)
+        used, here = copies.in_use(m), self._copies_on_disk(m, showing=showing)
         count = copies.episode_count(m)
         report = copies.read_report(self.profile.root("reports", ws.episode) / "copy-ranking.json")
         in_item = len((m.doc["sources"].get("catalog") or {}).get("capture_labels") or []) or None
@@ -1035,7 +1025,7 @@ class Services:
             in_item = len(report.get("copies") or []) or in_item
         started = bool(used or here)
         current = (count if count is not None else max(used, len(here)) if used else
-                   self._count_for_captures_here(m, here) if here else None)
+                   self._count_for_captures_here(m, here, showing=showing) if here else None)
         floor = max(used, len(here), count or 0) if started else 1
         return {"count": count, "current": current, "default": copies.profile_default(self.app_prefs()),
                 "in_use": used, "on_disk": here, "in_item": in_item, "minimum": max(1, floor),
@@ -1893,10 +1883,14 @@ class Services:
                 rows.append(ValueRow(f"paths.{key}", "path", note or "—", "", origin, by, bool(note), "", ""))
                 return
             p = Path(str(path))
-            try:
-                there = p.is_dir() if kind == "folder" else p.is_file()
-            except OSError:
-                there = False
+
+            def look(p=p) -> bool:
+                try:
+                    return p.is_dir() if kind == "folder" else p.is_file()
+                except OSError:
+                    return False
+
+            there = self.seen.get((kind, str(p)), look, True)       # not known yet: nothing is said to be missing
             text = str(p) + ("" if there else f"   (no such {kind} on this machine yet)" if kind == "folder"
                              else "   (not on this machine)")
             rows.append(ValueRow(f"paths.{key}", "path", text, "", origin, by, True, "", note))
@@ -2613,8 +2607,9 @@ class Services:
                          if st.get("status") == "running" and (job, sid) != passed}
         return busy
 
-    def capture_release(self, episode: str | EpisodeId, passed: tuple[str, str] | None = None):
-        """Whether the episode's captures can be deleted now (``workspace.capture_release.ReleasePlan``).
+    def capture_release(self, episode: str | EpisodeId, passed: tuple[str, str] | None = None, *, showing: bool = False):
+        """Whether the episode's captures can be deleted now (``workspace.capture_release.ReleasePlan``). ``showing``: for
+        a button or a question only, from what is known of the folder; deleting plans it again from the drive itself.
 
         ``passed``: the (job, step id) a queue event has just announced as passed (see ``_busy_stages``)."""
         from fstk.workflow.queue import QUEUED, RUNNING
@@ -2627,15 +2622,16 @@ class Services:
         intake_waiting = any(i.episode == ep.canonical and i.kind == "intake" and i.status in (QUEUED, RUNNING)
                              for i in self.queue_store().items)
         return plan_release(self.profile, ep, ws.store.load(), busy_stages=self._busy_stages(ep, passed),
-                            intake_queued=intake_waiting)
+                            intake_queued=intake_waiting, files_in=self._files_shown if showing else None)
 
-    def capture_release_offer(self, episode: str | EpisodeId, passed: tuple[str, str] | None = None):
+    def capture_release_offer(self, episode: str | EpisodeId, passed: tuple[str, str] | None = None, *,
+                              showing: bool = False):
         """The release plan when the "Delete / Don't delete yet" prompt should appear: ready, and the person has not
         said "Don't delete yet" for this episode. Else None (the reason is logged: a prompt that never came used
         to leave nothing to find)."""
         from fstk.workspace.capture_release import decision
 
-        plan = self.capture_release(episode, passed)
+        plan = self.capture_release(episode, passed, showing=showing)
         if not plan.ready:
             LOG_SETTINGS.info("capture release not offered episode=%s: %s", episode, plan.why_not or "nothing to delete")
             return None
@@ -2708,6 +2704,7 @@ class Services:
         if not plan.ready:
             raise FstkError(f"the captures of {episode} are not deleted: {plan.why_not or 'nothing to delete'}")
         done = release(plan)
+        self.seen.forget()
         ws = self.workspace(episode)
         if done.files:
             record(ws.store, ws.episode, done, actor=actor)
@@ -3677,8 +3674,7 @@ class Services:
         entry = next((e for e in self.catalog().entries if e.identifier == sources["archive_item"]), None)
         if entry is None or not entry.selected_bytes:
             return None
-        folder = self.profile.episode_downloads(ep, sources)
-        have = sum(p.stat().st_size for p in folder.iterdir() if p.is_file()) if folder.is_dir() else 0
+        have = sum((self._files_shown(self.profile.episode_downloads(ep, sources)) or {}).values())
         return max(0, int(entry.selected_bytes) - have)
 
     def download_estimate(self, episode: str | EpisodeId) -> str:

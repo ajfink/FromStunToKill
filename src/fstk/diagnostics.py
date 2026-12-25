@@ -204,7 +204,9 @@ def build_bundle(profile, out: str | Path, *, episodes: list[str] | None = None,
     listing: list[str] = []
     skipped: list[str] = []
 
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+    # under its own name only once it is complete: a half-written one was picked up and sent (Minty 2026-12-25, 151 bytes)
+    part = out.with_name(f".{out.name}.partial")
+    with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as z:
         def add_text(arc: str, text: str) -> None:
             z.writestr(arc, redact(text))
             listing.append(arc)
@@ -265,4 +267,5 @@ def build_bundle(profile, out: str | Path, *, episodes: list[str] | None = None,
                   "their last part.\n\nFiles:\n" + "\n".join(f"  {a}" for a in listing)
                   + ("\n\nNot included:\n" + "\n".join(f"  {s}" for s in skipped) if skipped else ""))
         z.writestr("README.txt", readme)
+    os.replace(part, out)
     return {"path": str(out), "files": len(listing) + 1, "bytes": out.stat().st_size, "skipped": skipped}

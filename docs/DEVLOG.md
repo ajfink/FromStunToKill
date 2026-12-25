@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP315 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP312 (CP307–312 pushed 2026-12-24 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
+**HEAD:** CP316 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP315 (CP307–315 pushed 2026-12-24 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
 **Updated:** 2026-12-22 by Claude (CP284: optional BT.470M → BT.709 conversion; earlier: 2026-12-21 by Claude (CP265: borderline LaserDisc sound timing is now a review, not a dead end; earlier: 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).))
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP316 (Claude): the window no longer waits for slow or network drives when an episode is shown or work starts; short stops are logged.
 - CP315 (Claude): the captures may go to a faster computer just before they are combined, when both computers have that setting on (ADR 0043).
 - CP314 (Claude): "Download and prepare" also combines the captures, and a prepared episode goes on by itself, on a faster free computer or here (ADR 0042); downloads no longer wait for each other.
 - CP313 (Claude): after a hand-off the sender deletes only what the other computer copied; S02E08's captures were lost this way (ADR 0041).
@@ -5796,3 +5797,13 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - Combining is now the last step of intake, after the sound choice. Just before it the run asks (`AutoShare.decide`, `Services.lined_up`); if a flagged computer has room and is done sooner, the run ends there and the captures go. Asked again while the step waits for the heavy slot and when a stopped run starts again.
 - Tried with simulated computers, and the ending of the run with the real queue and engine; not yet with a real episode.
 - Full suite on Linux: 1834 passed, 6 skipped; ruff passed.
+
+## CP316 — a window that does not wait for the network (2026-12-25)
+
+- **Owner:** "I'm running into mild app responsiveness issues on Minty". Minty's captures folder, shared folder and app folder are on other computers' drives. The bundle sent was 151 bytes (attached while it was being written), so this rests on the Minty bundle of that morning and on measuring a simulated Minty.
+- **Showing an episode** asked the captures folder 18 to 30 questions on the window's thread. With 20 ms an answer a click took 671 ms, now 37 ms; a refresh 613 ms, now 18 ms. New `ui/seen.py`: asked on another thread, waited for 0.15 s at most, shown again when a slow drive answers with something new. What deletes still asks the drive itself. The other computers' state of an episode was waited for up to 1.5 s: the same now.
+- **Starting the keep-awake helper** held the window for 67 s, 21 s and 36 s on 2026-12-24, while files were copied to a network drive (`hang-watch` in the log). It runs on its own thread now (`keepawake.Keeper`).
+- A refresh showed the selected episode twice: once now.
+- The log notes stops of a second or more, in one line with the place, the same place at most every 10 minutes (it was 10 s and more only).
+- A debug bundle gets its name only when it is complete.
+- Full suite on Linux: 1840 passed, 6 skipped; ruff passed.

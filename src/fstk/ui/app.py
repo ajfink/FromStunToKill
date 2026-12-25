@@ -360,6 +360,8 @@ def _is_film(episode: str) -> bool:
 
 
 class MainWindow(QMainWindow):
+    files_answered = Signal()                                # a slow drive answered with something new (``ui.seen``)
+
     def __init__(self, services: Services, *, actor: str | None = None):
         super().__init__()
         from fstk.ui import theme
@@ -583,6 +585,12 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.overview, "All episodes")
         self.tabs.currentChanged.connect(
             lambda i: self.tabs.widget(i) is self.overview and self.overview.refresh())
+        self._files_known = QTimer(self)                      # a slow drive answered: the episode is shown again, once
+        self._files_known.setSingleShot(True)
+        self._files_known.setInterval(300)
+        self._files_known.timeout.connect(lambda: self.show_episode(self.episode) if self.episode else None)
+        self.files_answered.connect(self._files_known.start, Qt.ConnectionType.QueuedConnection)
+        self.services.seen.on_change = self.files_answered.emit
         QTimer.singleShot(0, self.sweep_stale_locks)         # before the queue resumes (3 s)
         self.queue_watch = QTimer(self)                        # a queue no window runs is picked up (see orphaned)
         self.queue_watch.setInterval(5000)
@@ -681,9 +689,9 @@ class MainWindow(QMainWindow):
         self.machine_first.setInterval(2000)
         self.machine_first.timeout.connect(self.publish_machine_status)
         self.machine_first.start()
-        from fstk.tools.keepawake import KeepAwake
+        from fstk.tools.keepawake import Keeper
 
-        self.keep_awake = KeepAwake()
+        self.keep_awake = Keeper()
         self.awake_watch = QTimer(self)                    # no sleep while work runs (CP276)
         self.awake_watch.setInterval(10_000)
         self.awake_watch.timeout.connect(self.check_awake)
@@ -1017,8 +1025,11 @@ class MainWindow(QMainWindow):
         if target is None and self.episodes.count():
             target = self.episodes.item(0)
         if target is not None:
+            same = bool(current) and self._canonical(target) == current
+            self.episodes.blockSignals(same)                 # the same one again: shown once, below, not twice
             self.episodes.setCurrentItem(target)
-            if current and self._canonical(target) == current:
+            self.episodes.blockSignals(False)
+            if same:
                 self.show_episode(current)
         else:
             self.show_no_episode()
@@ -1999,6 +2010,8 @@ class MainWindow(QMainWindow):
     def _closing(self) -> None:
         """The window is going: stop what runs beside it."""
         self._closed = True
+        self.services.seen.on_change = None
+        self._files_known.stop()
         self.awake_watch.stop()
         self.send_watch.stop()
         if getattr(self, "hang_watch", None) is not None:
@@ -3437,7 +3450,7 @@ class MainWindow(QMainWindow):
             self.progress_panel.set_captures_deletable(False, "this episode is being worked on elsewhere")
             return
         try:
-            plan = self.services.capture_release(episode, passed)
+            plan = self.services.capture_release(episode, passed, showing=True)
         except (FstkError, OSError, ValueError) as exc:
             self.progress_panel.set_captures_deletable(False, str(exc))
             return
@@ -3446,7 +3459,7 @@ class MainWindow(QMainWindow):
     def _capture_prompt(self, episode: str, passed: tuple[str, str] | None = None):
         """(text, tone, actions) of the "Delete / Don't delete yet" prompt when it applies now, else None."""
         try:
-            plan = self.services.capture_release_offer(episode, passed)
+            plan = self.services.capture_release_offer(episode, passed, showing=True)
         except (FstkError, OSError) as exc:
             LOG.info("capture release not offered episode=%s: %s", episode, exc)
             return None
@@ -4821,14 +4834,15 @@ class MainWindow(QMainWindow):
         with contextlib.suppress(FstkError, OSError, ValueError):
             if self.services.dvd_status(episode).get("state") == "set":
                 target = self.services.opening_pack_target(episode)
-        self.progress_panel.set_pack_target(str(target) if target else None, bool(target and target.is_file()))
+        saved = bool(target) and self.services.seen.get(("file", str(target)), target.is_file, False)
+        self.progress_panel.set_pack_target(str(target) if target else None, saved)
         self.progress_panel.set_more_copies(self._more_copies_possible(episode))
 
     def _more_copies_possible(self, episode: str) -> bool:
         """The item has more copies than the episode uses or is set to use (ADR 0021): Use more copies… is offered,
         also while the download runs (owner 2026-12-11)."""
         try:
-            st = self.services.copies_status(episode)
+            st = self.services.copies_status(episode, showing=True)
         except (FstkError, OSError, ValueError):
             return False
         now = st["current"] or st["count"]

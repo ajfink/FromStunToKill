@@ -1,0 +1,32 @@
+name: weekly
+
+# The picture chain with the newest versions pyproject.toml allows, once a week: a plugin release that breaks it is found
+# here first. Users keep the tested versions of vendor/vapoursynth-plugins/LOCK.json either way.
+on:
+  schedule:
+    - cron: "23 7 * * 1"
+  workflow_dispatch:
+
+jobs:
+  newest-packages:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      QT_QPA_PLATFORM: offscreen
+      FSTK_REQUIRE_VAPOURSYNTH: "1"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/ffmpeg
+      - name: Qt runtime libraries (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+      - run: python tools/ci_install.py --open
+      - run: python -m pip list
+      - run: python -m pytest -q tests/integration/test_real_picture_chain.py tests/unit/test_preflight.py

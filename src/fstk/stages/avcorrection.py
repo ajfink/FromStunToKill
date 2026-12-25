@@ -24,6 +24,7 @@ CORRECTABLE = {"ld": "LD stereo (default track)"}
 @register
 class AvCorrection(Stage):
     id = "av-correction"
+    tools = ()
     title = "Apply the A/V check's verdicts"
     description = ("Records one A/V review round (per-chunk in sync / audio early / audio late) and solves the "
                    "next offset/drift correction; the audio, remux and QC steps after it apply the correction.")

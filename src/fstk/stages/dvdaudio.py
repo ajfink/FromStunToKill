@@ -185,6 +185,7 @@ def waived_by_report(report_path: Path) -> str | None:
 @register
 class DvdLdAudio(Stage):
     id = "dvd-ld-audio"
+    tools = ("ffmpeg",)
     title = "LD stereo timed against the DVD (rate + origin)"
     description = ("Measures the LD audio clock against the DVD stereo through the picture alignment, "
                    "accepts it automatically when precise, and builds the exact-rate, sample-exact LD track.")

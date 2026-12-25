@@ -26,7 +26,8 @@ media = [
     "vapoursynth-bestsource",
     "vapoursynth-tivtc",
     "vapoursynth-mvtools",
-    "vapoursynth-mvutensils",  # namespace `mvu`: vsjetpack 2.2's QTempGaussMC motion search (its `denoise` extra)
+    "vapoursynth-mvutensils>=6,<10",  # vsjetpack 2.2 needs that range, but says so only in an extra pip does not read;
+    # namespace `mvu`: vsjetpack 2.2's QTempGaussMC motion search (its `denoise` extra)
     "vapoursynth-zsmooth",     # namespace `zsmooth`: vsrgtools' median/repair inside QTempGaussMC (vsjetpack `deinterlace` extra)
     "vapoursynth-znedi3",
     "vapoursynth-eedi3",

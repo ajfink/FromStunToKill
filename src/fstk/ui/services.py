@@ -2255,6 +2255,22 @@ class Services:
         except FstkError:
             return None
 
+    def finished_files(self) -> list[Path]:
+        """Every finished file this computer knows of: each episode's own, and those in the output folder."""
+        from fstk.quality.soundcheck import finished_files
+
+        folders = [Path(self.profile.roots["out"])] if self.profile.roots.get("out") else []
+        for ep in self.episodes():
+            with contextlib.suppress(FstkError, OSError):
+                folders.append(self.profile.root("out", ep))
+        return finished_files(folders)
+
+    def check_sound(self, path: Path, cancel=None):
+        from fstk.quality.soundcheck import check_file
+        from fstk.tools.ffmpeg import FFmpeg
+
+        return check_file(FFmpeg.from_profile(self.profile), path, cancel=cancel)
+
     def may_overwrite(self, episode: str | EpisodeId) -> bool:
         """A quick look: has this episode made anything yet that "Make the finished file" could replace?"""
         with contextlib.suppress(FstkError, OSError, ValueError):

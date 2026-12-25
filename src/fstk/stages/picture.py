@@ -70,6 +70,7 @@ def describe(choice: str, system: str | None) -> str:
 @register
 class PictureChoice(Stage):
     id = "picture"
+    tools = ()
     title = "How the picture is delivered"
     description = ("Not Star Trek, no DVD: film (pulldown removed or fields matched), every field a frame, or "
                    "interlaced. Recorded without asking when the film pattern is clear; asked otherwise.")

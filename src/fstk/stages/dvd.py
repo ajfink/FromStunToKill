@@ -20,6 +20,7 @@ class DvdProbe(Stage):
     """
 
     id = "dvd-probe"
+    tools = ("ffmpeg",)
     title = "Probe DVD reference"
     description = "Streams, PTS monotonicity, decoded frame count and SHA-256 of the DVD rip."
     requires = (ArtifactExists("dvd"),)

@@ -107,6 +107,7 @@ def retime_acceptance(ctx, report: Path) -> dict | None:
 @register
 class QcReport(Stage):
     id = "qc-report"
+    tools = ("ffmpeg",)
     title = "Delivery QC report"
     description = ("Full decode + single black frames, frame count, stream inventory, seekability, packet hashes, "
                    "subtitles and retime gaps; evidence for the human delivery review.")

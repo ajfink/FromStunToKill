@@ -31,6 +31,7 @@ def joined_film_stem(info: dict, episode) -> str:
 @register
 class SideJoin(_Join):
     id = "side-join"
+    tools = ("ffmpeg",)
     title = "Join the sides"
     description = ("Put the approved sides of a film on several sides end to end in one file (stream copy, a chapter "
                    "per side), and check it.")

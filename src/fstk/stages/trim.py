@@ -148,6 +148,7 @@ def side_change_end(flat: np.ndarray) -> int | None:
 @register
 class VideoTrim(Stage):
     id = "video-trim"
+    tools = ("ffmpeg", "vapoursynth")
     title = "Trims, DELTA and the encode script"
     description = ("Exact IVTC frame map (tagged probe); head at the program's fade-up (DVD origin, or the "
                    "established no-DVD fade-up); tail only if the LD has picture the DVD lacks; writes "

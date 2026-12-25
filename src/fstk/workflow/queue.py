@@ -29,7 +29,16 @@ from pathlib import Path
 from typing import Any
 
 from fstk.core.errors import FstkError
-from fstk.core.fsio import LockHeldError, atomic_write_json, exclusive_lock, move_aside, read_json, read_lock
+from fstk.core.fsio import (
+    LockBusyError,
+    LockHeldError,
+    atomic_write_json,
+    exclusive_lock,
+    move_aside,
+    read_json,
+    read_lock,
+    system_lock,
+)
 from fstk.core.timeutil import utc_now_iso
 
 LOG = logging.getLogger("fstk.queue")
@@ -220,6 +229,18 @@ class QueueStore:
             return changed
 
     def save(self) -> None:
+        """Merge what another window saved, then write. Reading, merging and writing are one step for the other window
+        too: two that saved at the same moment each lost what the other had added, and the next merge took the loss
+        for a removal (deep analysis 4, 2026-12-24)."""
+        with self.lock:                                    # this window's own threads first, always in this order
+            try:
+                with system_lock(self.path.with_name(self.path.name + ".guard"), timeout=5.0):
+                    self._merge_and_write()
+            except LockBusyError as exc:                   # never lose a change over it
+                LOG.warning("saving the queue without its lock: %s", exc)
+                self._merge_and_write()
+
+    def _merge_and_write(self) -> None:
         with self.lock:
             self.sync()
             atomic_write_json(self.path, {"schema": SCHEMA, "running": self.running,
@@ -872,42 +893,36 @@ class QueueRunner:
                     active_eps.add(running.episode)
                     if paired(running):
                         active_eps.add(running.group)
-            if self.store.running:
-                for it in self.store.eligible(active_eps):
-                    # a restart is waiting: start nothing new except a download, which the restart may stop and
-                    # which then resumes (owner 2026-12-02); its engine starts only the download step. When that is
-                    # done the item waits for the restart
-                    held = self.hold_new and it.id not in self._despite_restart
-                    if held and (not self._may_download(it)
-                                 or time.monotonic() < self._held_retry.get(it.id, 0.0)):
-                        continue
-                    # downloads are limited by disk space only (each reserves its size; one that does not fit is
-                    # blocked by the space check), not by the number of items running (owner 2026-12-01)
-                    if it.kind != "intake" and self.slots_used() >= self.max_active:
-                        continue
-                    if it.episode in active_eps or (paired(it) and it.group in active_eps):
-                        continue
-                    why = (self._share_wait(it) or self.gate(it.episode) or (self._dvd_wait(it.episode) if it.kind == "delivery" else "")
-                           or self.download_wait(it))
-                    if why:                          # its media are on their way here: it starts once they are
-                        if it.detail != why:
-                            it.detail = why
-                            self.store.save()
-                            self._changed(it.id)
-                        continue
+        # what may start is worked out without the lock: the checks read files and the shared folder, and the window
+        # needs the lock to answer a click (a check of 4 s froze it for 3.2 s; deep analysis 4, 2026-12-24)
+        if self.store.running:
+            for it in self.store.eligible(active_eps):
+                # a restart is waiting: start nothing new except a download, which the restart may stop and
+                # which then resumes (owner 2026-12-02); its engine starts only the download step. When that is
+                # done the item waits for the restart
+                held = self.hold_new and it.id not in self._despite_restart
+                if held and (not self._may_download(it)
+                             or time.monotonic() < self._held_retry.get(it.id, 0.0)):
+                    continue
+                # downloads are limited by disk space only (each reserves its size; one that does not fit is
+                # blocked by the space check), not by the number of items running (owner 2026-12-01)
+                if it.kind != "intake" and self.slots_used() >= self.max_active:
+                    continue
+                if it.episode in active_eps or (paired(it) and it.group in active_eps):
+                    continue
+                why = (self._share_wait(it) or self.gate(it.episode) or (self._dvd_wait(it.episode) if it.kind == "delivery" else "")
+                       or self.download_wait(it))
+                if why:                          # its media are on their way here: it starts once they are
+                    if it.detail != why:
+                        it.detail = why
+                        self.store.save()
+                        self._changed(it.id)
+                    continue
+                if self._start_item(it):
                     active_eps.add(it.episode)
                     if paired(it):
                         active_eps.add(it.group)
-                    if it.job:                       # a resumed item: its place counts from now (see HeavyGate)
-                        from fstk.workflow.engine import HEAVY
-
-                        HEAVY.expect(it.job, self.store.position(it))
-                    t = threading.Thread(target=self._run_item, args=(it,), name=f"queue-{it.episode}", daemon=True)
-                    self.active[it.id] = (t, None)
-                    it.status, it.started_utc, it.detail = RUNNING, utc_now_iso(), "starting"
-                    self.store.save()
-                    t.start()
-                    self._changed(it.id)
+        with self._lock:
             busy = bool(self.active)
             if not busy and not self.store.running:
                 self._release_runner_lock()
@@ -918,6 +933,24 @@ class QueueRunner:
                 with contextlib.suppress(Exception):
                     self.on_idle()
         self._was_busy = busy
+
+    def _start_item(self, it: Item) -> bool:
+        """Start a run of ``it``, unless it was stopped, held or removed while the checks were made."""
+        with self._lock, self.store.lock:
+            if self._stop.is_set() or not self.store.running or it.status != QUEUED or it not in self.store.items or it.id in self.active \
+                    or (self.hold_new and it.id not in self._despite_restart and not self._may_download(it)):
+                return False
+            if it.job:                                   # a resumed item: its place counts from now (see HeavyGate)
+                from fstk.workflow.engine import HEAVY
+
+                HEAVY.expect(it.job, self.store.position(it))
+            t = threading.Thread(target=self._run_item, args=(it,), name=f"queue-{it.episode}", daemon=True)
+            self.active[it.id] = (t, None)
+            it.status, it.started_utc, it.detail = RUNNING, utc_now_iso(), "starting"
+            self.store.save()
+            t.start()
+        self._changed(it.id)
+        return True
 
     def _note_download(self, it: Item, state: Any) -> None:
         """After a run: is there anything left to download? (``_may_download``)"""

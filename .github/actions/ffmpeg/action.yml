@@ -1,0 +1,23 @@
+name: FFmpeg
+description: Install FFmpeg and FFprobe on any of the three systems, and stop if they are missing
+runs:
+  using: composite
+  steps:
+    # Windows only: on Ubuntu its download failed now and then, and the video tests were then skipped in a green run
+    - uses: FedericoCarboni/setup-ffmpeg@v3
+      if: runner.os == 'Windows'
+    - name: FFmpeg (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y ffmpeg
+    # setup-ffmpeg has no Apple Silicon build
+    - name: FFmpeg (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      run: brew install ffmpeg
+    # without FFmpeg most video tests skip instead of failing, so stop here if it is missing
+    - name: FFmpeg is there
+      shell: bash
+      run: |
+        ffmpeg -version
+        ffprobe -version

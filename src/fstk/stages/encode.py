@@ -57,6 +57,7 @@ def encode_root(ctx) -> str:
 @register
 class EncodeFinal(Stage):
     id = "encode-final"
+    tools = ("ffmpeg", "vapoursynth")
     title = "Final encode (video only)"
     description = ("One fresh encode from the measured IVTC script with the episode's output settings "
                    "(default x265 CRF 14 / slow / grain, 10-bit 4:2:2); verified before use.")

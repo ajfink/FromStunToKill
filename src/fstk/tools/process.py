@@ -11,7 +11,11 @@ stderr). Behavior:
 * a ``cancel`` event or ``timeout`` stops the process tree (CTRL_BREAK → taskkill /T on
   Windows, SIGTERM → SIGKILL to the process group on POSIX);
 * producer→consumer pipelines (``vspipe | ffmpeg``) run with both processes monitored; a
-  failure in either stops both.
+  failure in either stops both;
+* ``Stream`` is the same for a tool this program itself reads from or writes to, block by block.
+
+Nothing else in the pipeline starts a process by itself (a test keeps it that way): a tool started on the side had no
+one to stop it, no log of what it said, and its exit code was easily left unread.
 
 The result never claims success. Callers must validate the artifact (PORTING §5: Orc,
 blackdetect and the downloader exit non-zero on success and zero on truncation).
@@ -38,6 +42,7 @@ LOG = logging.getLogger("fstk.process")
 LineCallback = Callable[[str, str], None]  # (stream_name, line)
 TAIL_LINES = 60
 STOP_GRACE_SECONDS = 8.0
+FIRST_LOOK_S = 0.01             # a short tool is noticed at once, a long one is looked at every ``poll_interval``
 
 
 @dataclass
@@ -87,16 +92,40 @@ def hidden() -> dict:
 
 
 def _popen_kwargs() -> dict:
+    """Its own process group (so the whole tree can be stopped), no window, and on Windows the priority. Elsewhere the
+    priority is set right after the start (``_start``): ``preexec_fn`` runs Python between fork and exec, which can
+    deadlock in a program with threads, and made each start take 32 ms in place of 1.5 with 1.5 GB in use."""
     if os.name == "nt":
         flag = {"normal": 0, "below_normal": 0x00004000, "idle": 0x00000040}[PRIORITY["value"]]
         return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW | flag}
-    nice = {"normal": 0, "below_normal": 10, "idle": 19}[PRIORITY["value"]]
-    if nice:
-        def lower() -> None:
-            with contextlib.suppress(OSError):
-                os.nice(nice)
-        return {"start_new_session": True, "preexec_fn": lower}
     return {"start_new_session": True}
+
+
+def _start(args: Sequence[str], **kwargs: Any) -> subprocess.Popen:
+    """Start one tool in its own group at the chosen priority."""
+    proc = subprocess.Popen(args, **kwargs, **_popen_kwargs())
+    nice = {"normal": 0, "below_normal": 10, "idle": 19}[PRIORITY["value"]]
+    if nice and os.name != "nt":
+        # the group, not the process: on Linux a priority belongs to a thread, and a wrapper may have started the tool
+        with contextlib.suppress(OSError):               # it may be done already
+            os.setpriority(os.PRIO_PGRP, proc.pid, min(19, os.getpriority(os.PRIO_PROCESS, 0) + nice))
+    return proc
+
+
+def kill_tree(proc: subprocess.Popen) -> None:
+    """End ``proc`` and its children at once: its output is not wanted any more, and there is nothing to finish."""
+    if proc.poll() is None:
+        if os.name == "nt":
+            psutil, children = _windows_process_tree(proc)
+            with contextlib.suppress(OSError):
+                proc.kill()
+            for child in children:                       # vspipe.exe is a small starter: the work is its child's
+                with contextlib.suppress(psutil.Error):
+                    child.kill()
+        else:
+            with contextlib.suppress(OSError):
+                os.killpg(proc.pid, signal.SIGKILL)
+    proc.wait()
 
 
 class PauseControl:
@@ -487,8 +516,7 @@ def run_pipeline(commands: Sequence[Sequence[str | os.PathLike]], *, log_path: P
             else:
                 stdout = subprocess.PIPE
             try:
-                p = subprocess.Popen(a, stdin=stdin, stdout=stdout, stderr=subprocess.PIPE, cwd=cwd,
-                                     env=full_env, **_popen_kwargs())
+                p = _start(a, stdin=stdin, stdout=stdout, stderr=subprocess.PIPE, cwd=cwd, env=full_env)
             except OSError as exc:
                 for q in procs:
                     stop_tree(q)
@@ -514,6 +542,7 @@ def run_pipeline(commands: Sequence[Sequence[str | os.PathLike]], *, log_path: P
         cancelled = timed_out = False
         paused_before = PAUSE.paused_total
         usage = _Usage(procs)
+        wait = min(FIRST_LOOK_S, poll_interval)
         while any(p.poll() is None for p in procs):
             usage.maybe_sample(log)
             if cancel is not None and cancel.is_set():
@@ -527,7 +556,8 @@ def run_pipeline(commands: Sequence[Sequence[str | os.PathLike]], *, log_path: P
                     stop_tree(p)
                 break
             PAUSE.sync(procs)
-            time.sleep(poll_interval)
+            time.sleep(wait)
+            wait = min(wait * 1.5, poll_interval)
         for p in procs:
             p.wait()
         for t in threads:
@@ -557,6 +587,114 @@ def run_pipeline(commands: Sequence[Sequence[str | os.PathLike]], *, log_path: P
         if out_file:
             out_file.close()
         log.close()
+
+
+class Stream:
+    """One tool that this program reads from (``read``, ``readline``) or writes to (``write``), a block at a time.
+
+    What the tool says is logged and kept (``said``), it is paused with everything else, and ``cancel`` stops it even
+    while this program waits for its next byte (before, only the arrival of a frame let a reader notice a cancel, so
+    a tool that hung could not be stopped). ``finish`` waits for its end and gives the exit code; leaving the ``with``
+    block earlier ends the tool.
+
+    ``pausable=False``: a writer that only takes what another tool gives waits by itself while that one is paused."""
+
+    def __init__(self, args: Sequence[str | os.PathLike], *, write: bool = False, log_path: Path | None = None,
+                 env: Mapping[str, str] | None = None, cwd: Path | None = None,
+                 cancel: threading.Event | None = None, redact: Callable[[str], str] | None = None,
+                 pausable: bool = True):
+        argv = _check_args(args)
+        self.args, self.name, self.cancel = argv, Path(argv[0]).stem, cancel
+        self.cancelled = False
+        self._pausable, self._started = pausable, time.monotonic()
+        self._log = _Log(log_path, redact)
+        self._tail: deque[str] = deque(maxlen=TAIL_LINES)
+        self._log.write(f"\n[{utc_now_iso()}] RUN: {_display(argv)}\n")
+        LOG.debug("STREAM %s", _display(argv)[:600])
+        try:
+            self.proc = _start(argv, stdin=subprocess.PIPE if write else subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL if write else subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd,
+                               env={**os.environ, **env} if env is not None else None)
+        except OSError as exc:
+            self._log.close()
+            raise ToolError(f"could not start {argv[0]}: {exc}") from exc
+        self._ended = threading.Event()
+        self._reader = threading.Thread(target=_pump, args=(self.proc.stderr, self.name, self._log, self._tail, None, None),
+                                        daemon=True, name=f"stderr-{self.name}")
+        self._reader.start()
+        self._watcher = threading.Thread(target=self._watch, daemon=True, name=f"watch-{self.name}")
+        self._watcher.start()
+
+    def _watch(self) -> None:
+        while not self._ended.wait(0.2) and self.proc.poll() is None:
+            if self.cancel is not None and self.cancel.is_set():
+                self.cancelled = True
+                PAUSE.release(self.proc)
+                kill_tree(self.proc)
+                return
+            if self._pausable:
+                PAUSE.sync([self.proc])
+
+    # ---- the tool's bytes
+    def read(self, size: int) -> bytes:
+        """Up to ``size`` bytes, fewer only at the end of what the tool writes."""
+        return self.proc.stdout.read(size)
+
+    def readline(self) -> bytes:
+        return self.proc.stdout.readline()
+
+    def write(self, data: bytes) -> None:
+        """Raises ToolError with what the tool said when it does not take any more."""
+        try:
+            self.proc.stdin.write(data)
+        except (OSError, ValueError) as exc:
+            code = self.finish()
+            raise ToolError(f"{self.name} stopped taking data (exit {code}): {self.said() or exc}") from None
+
+    def said(self) -> str:
+        """The last lines the tool wrote as messages ("" = none)."""
+        return "\n".join(line.split("] ", 1)[-1] for line in self._tail).strip()
+
+    # ---- its end
+    def finish(self, timeout: float | None = None) -> int | None:
+        """Close what is written to it, wait for its end, and give its exit code. A tool that is not done within
+        ``timeout`` seconds is ended."""
+        if self.proc.stdin is not None and not self.proc.stdin.closed:
+            with contextlib.suppress(OSError):
+                self.proc.stdin.close()
+        try:
+            self.proc.wait(timeout)
+        except subprocess.TimeoutExpired:
+            PAUSE.release(self.proc)
+            kill_tree(self.proc)
+        self._close()
+        return self.proc.returncode
+
+    def kill(self) -> None:
+        """End it now; nothing it still had to say or write matters."""
+        PAUSE.release(self.proc)
+        kill_tree(self.proc)
+        self._close()
+
+    def _close(self) -> None:
+        if self._ended.is_set():
+            return
+        self._ended.set()
+        self._reader.join(timeout=10)
+        for pipe in (self.proc.stdin, self.proc.stdout):
+            if pipe is not None:
+                with contextlib.suppress(OSError):
+                    pipe.close()
+        self._log.write(f"[{utc_now_iso()}] EXIT: {self.proc.returncode} after {time.monotonic() - self._started:.1f}s"
+                        f"{' (canceled)' if self.cancelled else ''}\n")
+        self._log.close()
+
+    def __enter__(self) -> Stream:
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        if not self._ended.is_set():
+            self.kill()
 
 
 def _display(args: Sequence[str]) -> str:

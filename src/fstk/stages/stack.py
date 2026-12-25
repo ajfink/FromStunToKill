@@ -187,6 +187,7 @@ def _refresh_progress(ctx, lo: float, hi: float, captures: int, *, measuring: bo
 @register
 class StackReference(Stage):
     id = "stack-reference"
+    tools = ("orc",)
     title = "Select stack reference (Orc refresh)"
     description = "Orc refresh loop; records reference, alignment map, stack frames and fit statistics."
     requires = (CapturesAtLeast(1), Custom("captures-present", _downloads_present))
@@ -509,6 +510,7 @@ def finished_render(ctx, partial: Path, project: Path, wanted: str, frames: int)
 @register
 class StackRender(Stage):
     id = "stack-render"
+    tools = ("ffmpeg", "orc")
     title = "Render weighted stack (Orc)"
     description = "Orc --process with artifact evidence validation; no human review (owner decision 2026-11-21)."
     requires = (ValueSet("stack.reference"), ValueSet("stack.alignment_map"), ValueSet("stack.frames"),

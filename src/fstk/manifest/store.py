@@ -13,14 +13,22 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from fstk.core.errors import ConcurrentModificationError, ManifestError
-from fstk.core.fsio import atomic_write_bytes, canonical_json, exclusive_lock
+from fstk.core.fsio import (
+    LockBusyError,
+    LockHeldError,
+    atomic_write_bytes,
+    canonical_json,
+    exclusive_lock,
+    system_lock,
+)
 from fstk.core.hashing import sha256_bytes
 from fstk.core.timeutil import utc_now_iso
 
@@ -29,6 +37,8 @@ from .model import Manifest, diff
 MANIFEST_NAME = "manifest.json"
 JOURNAL_NAME = "journal.jsonl"
 LOCK_NAME = ".manifest.lock"
+GUARD_NAME = ".manifest.guard"
+LOCK_WAIT_S = 10.0           # a save takes milliseconds; a slow disk or share takes longer
 JOURNAL_SCHEMA = "fstk-manifest-journal-v1"
 
 
@@ -67,9 +77,32 @@ class ManifestStore:
         return self.read().manifest
 
     # ------------------------------------------------------------------ writes
+    @contextmanager
+    def _locked(self, purpose: str) -> Iterator[None]:
+        """One writer at a time; the others wait. Two steps of an episode that ended together used to clash: the second
+        failed with "lock held" and was done again, and a lock left by a crash refused every save until the app was
+        started again (deep analysis 4, 2026-12-24).
+
+        The system's lock decides between windows and steps of this version; the lock file is kept beside it for a
+        window that still runs an older one (during an update), and one whose owner is gone is taken over."""
+        deadline = time.monotonic() + LOCK_WAIT_S
+        try:
+            with system_lock(self.directory / GUARD_NAME, timeout=LOCK_WAIT_S), ExitStack() as held:
+                while True:
+                    try:
+                        held.enter_context(exclusive_lock(self.lock_path, purpose=purpose, break_stale=True))
+                        break
+                    except LockHeldError:
+                        if time.monotonic() > deadline:
+                            raise
+                        time.sleep(0.05)
+                yield
+        except LockBusyError as exc:
+            raise ManifestError(f"{self.path} is being saved by another step or window for too long: {exc}") from None
+
     def create(self, manifest: Manifest, *, by: str, reason: str, origin: str = "fstk") -> Snapshot:
         payload = canonical_json(manifest.doc)
-        with exclusive_lock(self.lock_path, purpose="manifest-create"):
+        with self._locked("manifest-create"):
             if self.path.exists():
                 raise ManifestError(f"refusing to overwrite existing manifest {self.path}")
             atomic_write_bytes(self.path, payload, exclusive=True)
@@ -89,7 +122,7 @@ class ManifestStore:
         """
         if not by or not reason:
             raise ManifestError("manifest transactions need 'by' and 'reason'")
-        with exclusive_lock(self.lock_path, purpose=f"manifest:{stage or 'edit'}"):
+        with self._locked(f"manifest:{stage or 'edit'}"):
             snap = self.read()
             if expect_sha256 and snap.sha256 != expect_sha256:
                 raise ConcurrentModificationError(

@@ -5,10 +5,9 @@ never recreates archive paths (``e -so`` streams one member to stdout) and never
 """
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
-from fstk.core.errors import ArtifactError, ToolError
+from fstk.core.errors import ArtifactError, ToolError, WorkflowError
 from fstk.tools import process
 
 
@@ -17,13 +16,12 @@ class SevenZip:
         self.exe = str(exe)
 
     def list_slt(self, archive: Path) -> str:
-        res = subprocess.run([self.exe, "l", "-slt", str(archive)], capture_output=True, check=False,
-                             **process.hidden())
+        res = process.run([self.exe, "l", "-slt", str(archive)], capture_stdout=True)
         if res.returncode:
-            raise ToolError(f"7-Zip could not list {archive}: {res.stderr.decode('utf-8', 'replace')[-800:]}")
-        return res.stdout.decode("utf-8", "replace")
+            raise ToolError(f"7-Zip could not list {archive}: {res.describe()}")
+        return (res.stdout or b"").decode("utf-8", "replace")
 
-    def extract_member(self, archive: Path, member: str, expected_size: int, output: Path) -> None:
+    def extract_member(self, archive: Path, member: str, expected_size: int, output: Path, *, cancel=None) -> None:
         if output.exists() or output.is_symlink():
             raise ArtifactError(f"refusing to overwrite extracted file: {output}")
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -31,12 +29,13 @@ class SevenZip:
         if partial.exists():
             raise ArtifactError(f"an earlier extraction left {partial}; inspect and move it aside first")
         cmd = [self.exe, "e", "-so", "-y", "-bso0", "-bsp0", "-bse2", str(archive), member]
-        with partial.open("xb") as stream:
-            res = subprocess.run(cmd, stdout=stream, stderr=subprocess.PIPE, check=False, **process.hidden())
-            stream.flush()
+        res = process.run(cmd, stdout_path=partial, cancel=cancel)
+        if res.cancelled:                               # nothing to look into: the next run starts it again
+            partial.unlink(missing_ok=True)
+            raise WorkflowError("canceled by operator")
         if res.returncode:
             raise ToolError(f"7-Zip extraction failed ({res.returncode}); partial output kept at {partial}: "
-                            f"{res.stderr.decode('utf-8', 'replace')[-800:]}")
+                            f"{res.describe()}")
         actual = partial.stat().st_size
         if actual != expected_size:
             raise ArtifactError(f"extracted size {actual} differs from archive listing {expected_size}; "

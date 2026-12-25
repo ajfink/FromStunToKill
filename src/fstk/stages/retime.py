@@ -17,11 +17,10 @@ A/V check.
    episode and on both sides of every edit. Results go to
    ``reports/retime-audio-verification.json``, which QC's "retime output gaps" gate reads. The
    stage fails if the median offset exceeds 10 ms or fewer than 90% of confident chunks are within
-   20 ms.
+   20 ms, or if the 5.1 is silent where the LD has sound (``fstk.media.silence``).
 """
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -31,9 +30,11 @@ from fstk.core.fsio import atomic_write_bytes, atomic_write_json, read_json
 from fstk.core.hashing import sha256_file
 from fstk.core.timeutil import utc_now_iso, utc_stamp
 from fstk.media import dvd_audio as da
+from fstk.media.retime_chart import clock as at
 from fstk.media.retime_chart import headline, render_chart
 from fstk.media.retime_map import build_map, retime_srt
 from fstk.media.retime_render import RATE, render_51
+from fstk.media.silence import SOUND_RMS, WINDOW_S, silent_stretches, window_rms
 from fstk.qc.gates import parse_srt
 from fstk.quality import audio as qa
 from fstk.tools import process
@@ -43,6 +44,24 @@ from .base import ArtifactExists, Custom, Stage, StepOutput, StepPlan, ValueIs, 
 HOP = 0.005
 VERIFY = {"chunk_s": 10.0, "every_s": 20.0, "min_corr": 0.6, "max_median_ms": 10.0, "within_ms": 20.0,
           "min_within_fraction": 0.9}
+
+
+#: a stretch this long that is silent in the 5.1 alone is a broken render, not something to look at and approve
+BROKEN_S = 10.0
+
+
+def _dvd_has_sound(rmap, dvd_pcm: np.ndarray, a: float, b: float) -> bool:
+    """The DVD's own stereo has sound where the output's ``a``..``b`` comes from: the 5.1 should have it too."""
+    for p in rmap.pieces:
+        lo, hi = max(a, p.out_start_s), min(b, p.out_end_s)
+        if p.source != "dvd" or hi - lo < WINDOW_S:
+            continue
+        scale = (p.dvd_end_s - p.dvd_start_s) / max(p.out_end_s - p.out_start_s, 1e-9)
+        x = dvd_pcm[round((p.dvd_start_s + (lo - p.out_start_s) * scale) * da.SR):
+                    round((p.dvd_start_s + (hi - p.out_start_s) * scale) * da.SR)]
+        if len(x) and float((window_rms(x, da.SR) > SOUND_RMS).mean()) >= 0.5:
+            return True
+    return False
 
 
 def _clock_report(ctx, manifest):
@@ -87,6 +106,7 @@ def verification_report_for(reports: Path, map_name: str | None) -> Path:
 @register
 class DvdRetime(Stage):
     id = "dvd-retime"
+    tools = ("ffmpeg",)
     title = "Retime DVD 5.1 + subtitles onto the LD timeline"
     description = ("Audio-precise DVD→LD map (edits located automatically), exact-ratio 5.1 render with LD "
                    "fill, retimed English subtitles, and a self-check against the LD audio.")
@@ -161,7 +181,8 @@ class DvdRetime(Stage):
         try:
             render = render_51(rmap.pieces, total_s=total, dvd=dvd, dvd_selector=six, layout=layout,
                                ld_synced=synced, out=Path(d["fiveone"]), ffmpeg=str(ff.ffmpeg), use_soxr=ff.supports_soxr(),
-                               cancel=ctx.cancel, progress=lambda f: ctx.report(0.2 + 0.6 * f, "rendering the retimed 5.1"))
+                               cancel=ctx.cancel, progress=lambda f: ctx.report(0.2 + 0.6 * f, "rendering the retimed 5.1"),
+                               log_dir=ctx.log_dir)
         except (OSError, RuntimeError) as exc:
             raise ArtifactError(f"5.1 render failed: {exc}") from exc
         # subtitles
@@ -169,10 +190,11 @@ class DvdRetime(Stage):
         if d["srt_source"]:
             srt_text, srt_origin = Path(d["srt_source"]).read_text(encoding="utf-8-sig"), "srt_source artifact"
         elif text_sub is not None:
-            res = subprocess.run([ff.ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-i", str(dvd), "-map",
-                                  f"0:s:{text_sub}", "-f", "srt", "-"], capture_output=True, timeout=600,
-                                 **process.hidden())
-            if res.returncode == 0 and res.stdout.strip():
+            res = process.run([ff.ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-i", str(dvd), "-map",
+                               f"0:s:{text_sub}", "-f", "srt", "-"], capture_stdout=True, timeout=600,
+                              log_path=Path(ctx.log_dir) / "dvd-subtitles.log" if ctx.log_dir else None, cancel=ctx.cancel)
+            ctx.check_cancel()
+            if res.returncode == 0 and (res.stdout or b"").strip():
                 srt_text, srt_origin = res.stdout.decode("utf-8", "replace"), f"DVD subtitle stream 0:s:{text_sub}"
         cues, dropped = 0, []
         if srt_text:
@@ -195,15 +217,23 @@ class DvdRetime(Stage):
         measured = chunk_offsets(ld_out, five, times, chunk_s=VERIFY["chunk_s"])
         rows = [r for r in measured if r["corr"] >= VERIFY["min_corr"]]
         skipped = [r["t_s"] for r in measured if r["corr"] < VERIFY["min_corr"]]
+        # a stretch that is silent in the 5.1 is "too unlike" too: it is looked for by itself, and never left out
+        silent = [{"start_s": a, "end_s": b, "dvd_has_sound": _dvd_has_sound(rmap, dvd_pcm, a, b)}
+                  for a, b in silent_stretches(ld_out, five, da.SR)]
+        broken = [s for s in silent if s["dvd_has_sound"] and s["end_s"] - s["start_s"] >= BROKEN_S]
+        if broken:
+            raise ArtifactError("the retimed 5.1 is silent where the LaserDisc and the DVD have sound: "
+                                + ", ".join(f"{at(s['start_s'])} to {at(s['end_s'])}" for s in broken[:4])
+                                + ". Run the step again; if it stays, the DVD file is damaged there")
         offs = np.array([r["offset_ms"] for r in rows]) if rows else np.array([np.inf])
         median = float(np.median(offs))
         within = float(np.mean(np.abs(offs) <= VERIFY["within_ms"]))
         ok = abs(median) <= VERIFY["max_median_ms"] and within >= VERIFY["min_within_fraction"] and \
-            all(r["status"] == "PASS" for r in edge_rows)
+            all(r["status"] == "PASS" for r in edge_rows) and not silent
         verify = {"schema": "fstk-retime-verification-v1", "episode": str(ctx.episode), "status": "PASS" if ok else "FAIL",
                   "method": "retimed 5.1 downmix vs delivered LD audio, 10 s envelope correlation",
                   "thresholds": VERIFY, "chunks": rows, "median_offset_ms": median, "within_fraction": within,
-                  "gaps": edge_rows, "skipped_chunks": skipped, "created_utc": utc_now_iso()}
+                  "gaps": edge_rows, "skipped_chunks": skipped, "silent": silent, "created_utc": utc_now_iso()}
         _tone, summary = headline(verify)
         verify["review_summary"] = summary
         verify["chart"] = Path(d["chart"]).name

@@ -273,7 +273,7 @@ def cmd_docs_stages(args) -> int:
         if sid.startswith("t-"):
             continue
         lines += [f"## `{sid}` — {cls.title}", "", (cls.__doc__ or cls.description or "").strip(), "",
-                  f"- resource: {cls.resource or '—'}", f"- human review: {cls.review or '—'}" + (f" ({cls.review_when})" if cls.review_when else ""),
+                  f"- tools: {', '.join(cls.tools) or '—'}", f"- resource: {cls.resource or '—'}", f"- human review: {cls.review or '—'}" + (f" ({cls.review_when})" if cls.review_when else ""),
                   f"- requires: {', '.join(r.name for r in cls.requires) or '—'}",
                   f"- writes: {', '.join(cls.writes) or '—'}",
                   f"- artifacts: {', '.join(cls.writes_artifacts) or '—'}", ""]
@@ -384,6 +384,21 @@ def cmd_kit_build(args) -> int:
                      tools={k: v for k, v in prof.tools.items() if v}, fetch_orc=fetch_orc)
     print(f"kit ready: {base}")
     return 0
+
+
+def cmd_check_sound(args) -> int:
+    """Exit 1 when a file has a 5.1 that is silent where the LaserDisc has sound."""
+    from fstk.quality.soundcheck import SILENT, check_file, finished_files
+    from fstk.tools.ffmpeg import FFmpeg
+
+    profile = _profile(args)
+    folders = [Path(f) for f in args.folder] or [Path(p) for p in (profile.roots.get("out"), profile.media_root) if p]
+    ff, bad = FFmpeg.from_profile(profile), 0
+    for path in finished_files(folders, depth=6):
+        res = check_file(ff, path)
+        bad += res.status == SILENT
+        print(f"{path.name}: {res.text()}", flush=True)
+    return 1 if bad else 0
 
 
 def cmd_doctor(args) -> int:
@@ -834,6 +849,9 @@ def build_parser() -> argparse.ArgumentParser:
                     help="if the profile cannot be read, replace it with a fresh one without asking "
                          "(a damaged file is kept as <name>.bad-<stamp>)")
     st.set_defaults(func=cmd_setup)
+    d = sub.add_parser("check-sound", help="look for a 5.1 that is silent where the LaserDisc has sound (read-only)")
+    d.add_argument("folder", nargs="*", help="folders with finished files (default: the output and working folders)")
+    d.set_defaults(func=cmd_check_sound)
     d = sub.add_parser("doctor", help="read-only readiness report")
     d.add_argument("--no-profile", action="store_true", help="check the Python environment only")
     d.set_defaults(func=cmd_doctor)

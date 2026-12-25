@@ -30,6 +30,7 @@ def needs_ac3(episode, manifest) -> bool:
 @register
 class Ac3Sound(Stage):
     id = "ac3-sound"
+    tools = ("ffmpeg",)
     title = "Dolby Digital (AC-3) track"
     description = ("NTSC raw RF with Dolby Digital: the decoded AC-3 placed like the LD sound, cut to the picture, "
                    "as the file's 5.1 track.")

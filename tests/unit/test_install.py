@@ -1183,3 +1183,54 @@ def test_ac3_extras_are_never_installed_under_yes(tmp_path, monkeypatch):
                   run=lambda c: ran.append(c) or 1, run_text=lambda c: " libx265", doctor=_doctor_ok,
                   venv_bin=tmp_path / "x", orc_installer=lambda *a, **k: False)
     assert not [c for c in ran if c[-1] == "sox"]
+
+
+# ---------------------------------------------------------------- deep analysis 4 (2026-12-24)
+
+def test_the_launcher_stops_when_the_tested_plugin_versions_cannot_be_read(launch, tmp_path, monkeypatch):
+    """A share that did not answer for a moment got the newest plugins installed, which do not all work together."""
+    monkeypatch.setattr(launch.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(launch, "LOCK_FILE", tmp_path / "LOCK.json")
+    with pytest.raises(SystemExit, match="cannot be read"):
+        launch.requirements()
+    (tmp_path / "LOCK.json").write_text('{"packages": {}}', encoding="utf-8")
+    with pytest.raises(SystemExit, match="lists nothing"):
+        launch.requirements()
+
+
+def test_a_moment_without_the_list_is_waited_out(launch, tmp_path, monkeypatch):
+    path = tmp_path / "LOCK.json"
+    monkeypatch.setattr(launch, "LOCK_FILE", path)
+    monkeypatch.setattr(launch.time, "sleep",
+                        lambda _s: path.write_text('{"packages": {"numpy": {"version": "2.2"}}}', encoding="utf-8"))
+    assert launch.lock()["packages"]
+
+
+def test_both_lists_of_minimum_versions_say_the_same():
+    """pyproject.toml decides what is installed, tools/requirements.py what the check before a run accepts."""
+    import re
+    import tomllib
+
+    from fstk.tools.requirements import PACKAGES
+
+    meta = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    said = {}
+    for r in [*meta["dependencies"], *(x for extra in meta["optional-dependencies"].values() for x in extra)]:
+        m = re.match(r"([A-Za-z0-9_-]+)\s*>=\s*([0-9.]+)", r)
+        if m:
+            said[m[1].lower()] = m[2]
+    for req in PACKAGES:
+        assert req.minimum == said[req.name.lower().replace("-headless", "")], req.name
+
+
+def test_the_tested_plugins_are_within_the_ranges_pyproject_allows():
+    import tomllib
+
+    from packaging.requirements import Requirement as Req
+
+    locked = json.loads((ROOT / "vendor" / "vapoursynth-plugins" / "LOCK.json").read_text(encoding="utf-8"))["packages"]
+    media = {Req(r).name: Req(r) for r in tomllib.loads((ROOT / "pyproject.toml").read_text(
+        encoding="utf-8"))["project"]["optional-dependencies"]["media"]}
+    assert set(locked) == set(media)
+    for name, info in locked.items():
+        assert media[name].specifier.contains(info["version"]), name

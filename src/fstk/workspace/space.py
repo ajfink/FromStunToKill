@@ -30,7 +30,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from fstk.core.errors import SpaceError
-from fstk.core.fsio import atomic_write_json, pid_alive, process_start_time, same_host
+from fstk.core.fsio import (
+    LockBusyError,
+    atomic_write_json,
+    pid_alive,
+    process_start_time,
+    same_host,
+    system_lock,
+)
 from fstk.workspace.volumes import hint_for_space
 
 GIB = 1024 ** 3
@@ -139,38 +146,13 @@ class SpaceLedger:
     # ------------------------------------------------------------------ locking / IO
     @contextmanager
     def _locked(self) -> Iterator[None]:
-        lock_path = self.path.with_name(self.path.name + ".lock")
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with lock_path.open("a+b") as stream:
-            deadline = time.monotonic() + LOCK_TIMEOUT_S
-            while True:
-                try:
-                    if os.name == "nt":
-                        import msvcrt
-
-                        stream.seek(0)
-                        msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-                    else:
-                        import fcntl
-
-                        fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except OSError:
-                    if time.monotonic() > deadline:
-                        raise SpaceError(f"space ledger is locked by another process: {lock_path}") from None
-                    time.sleep(0.1)
-            try:
+        try:
+            with system_lock(self.path.with_name(self.path.name + ".lock"), timeout=LOCK_TIMEOUT_S) as held:
+                if not held:
+                    raise SpaceError(f"the drive of {self.path} offers no file locks; keep the data folder on another one")
                 yield
-            finally:
-                if os.name == "nt":
-                    import msvcrt
-
-                    stream.seek(0)
-                    msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
-                else:
-                    import fcntl
-
-                    fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+        except LockBusyError as exc:
+            raise SpaceError(f"space ledger is locked by another process: {exc}") from None
 
     def _read(self) -> list[dict]:
         if not self.path.exists():

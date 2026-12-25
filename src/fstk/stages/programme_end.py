@@ -73,6 +73,7 @@ def describe(choice: dict | None) -> str:
 @register
 class ProgrammeEnd(Stage):
     id = "programme-end"
+    tools = ("ffmpeg",)
     title = "Where the side ends"
     description = ("A film on several sides: 120 thumbnails, one per second of this side's last two minutes, to "
                    "choose where it ends before the next side; or cut only black or blank at the change.")

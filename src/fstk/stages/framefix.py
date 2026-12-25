@@ -127,6 +127,7 @@ def measure_grain(ctx, before: Path, after: Path, fixes: list[mf.Fix], details: 
 @register
 class FrameFixes(Stage):
     id = "frame-fixes"
+    tools = ("ffmpeg", "vapoursynth")
     title = "Operator frame fixes (interpolate / region patch / DVD)"
     description = ("Applies the frame fixes chosen in the final review to the chain the final encode reads "
                    "(before finishing). With none chosen it records an unchanged chain.")
@@ -234,6 +235,7 @@ def _clip_script(chain: Path, first: int, last: int) -> str:
 @register
 class FixPreview(Stage):
     id = "fix-preview"
+    tools = ("ffmpeg", "vapoursynth")
     title = "Preview one operator frame fix"
     description = ("Shows one proposed fix before it is chosen: the frames around it as captured and as fixed "
                    "(for the DVD, the conformed DVD frames beside the LD ones) and, for fixes up to 2 s, short clips "

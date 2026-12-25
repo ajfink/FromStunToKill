@@ -321,6 +321,7 @@ def _rel(path: Path, root: Path) -> str:
 @register
 class EfmDecode(Stage):
     id = "efm-decode"
+    tools = ("orc", "sevenzip")
     carry_over = False      # always planned again: it retries failed captures and re-decodes a changed WAV
     title = "Decode EFM audio (Orc EFMSink)"
     description = ("Per-capture Orc/EFMSink decode with log path-binding, PCM format and report checks; "
@@ -489,7 +490,7 @@ class EfmDecode(Stage):
                 raise GateError(f"not enough work space to unpack {efm.name}: need {size / GIB:.2f} GiB plus "
                                 f"{reserve / GIB:.1f} GiB reserve, free {free / GIB:.2f} GiB")
             say(0.0, f"{lead}{label}: extracting {member}")
-            zipper.extract_member(efm, member, size, target)
+            zipper.extract_member(efm, member, size, target, cancel=cancel or ctx.cancel)
             decode_input, decoded_root = target, "work"
         input_sha = (src_efm["sha256"] if decode_input == efm else sha256_file(decode_input))
 
@@ -740,6 +741,7 @@ def efm_comparison_rows(ctx, manifest) -> list[dict]:
 @register
 class EfmSelect(Stage):
     id = "efm-select"
+    tools = ()
     title = "Select the EFM audio capture"
     description = ("Chosen automatically: the unique Pareto-dominant verified decode, otherwise the least-bad "
                    "by audible damage (fewest silenced samples first). An operator may override with a note. "

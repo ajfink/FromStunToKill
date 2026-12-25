@@ -12,10 +12,9 @@ the chain as before; nothing is guessed).
 from __future__ import annotations
 
 import contextlib
-import subprocess
 from pathlib import Path
 
-from fstk.core.errors import ArtifactError
+from fstk.core.errors import ArtifactError, ToolError
 from fstk.tools import process
 
 #: Intra-only FFV1 (every frame a keyframe, so any frame boundary is a clean cut), with slice CRCs.
@@ -33,9 +32,8 @@ class SegmentWriter:
         self.ffmpeg, self.path, self.log = str(ffmpeg), Path(path), log
         self.index, self.write_from = first_index, write_from
         self.header: bytes | None = None
-        self.proc: subprocess.Popen | None = None
+        self.out: process.Stream | None = None
         self.written = 0
-        self._err = None
 
     def __call__(self, kind: str, data: bytes) -> None:
         if kind == "header":
@@ -44,11 +42,11 @@ class SegmentWriter:
         n, self.index = self.index, self.index + 1
         if n < self.write_from:
             return
-        if self.proc is None:
+        if self.out is None:
             self._start()
         try:
-            self.proc.stdin.write(data)
-        except (BrokenPipeError, OSError) as exc:
+            self.out.write(data)
+        except ToolError as exc:
             raise ArtifactError(f"the lossless writer stopped at frame {n}: {exc}") from None
         self.written += 1
 
@@ -56,40 +54,23 @@ class SegmentWriter:
         if self.header is None:
             raise ArtifactError("lossless writer: no y4m header before the first frame")
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._err = open(self.log, "ab") if self.log else subprocess.DEVNULL  # noqa: SIM115
-        self.proc = subprocess.Popen([self.ffmpeg, "-y", "-hide_banner", "-nostdin", "-v", "error",
-                                      "-f", "yuv4mpegpipe", "-i", "-", *FFV1_ARGS, "-f", "matroska", str(self.path)],
-                                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=self._err,
-                                     **process._popen_kwargs())
-        self.proc.stdin.write(self.header)
+        # no ``cancel``: a stopped scan still wants the frames it was given written out (``abort``)
+        self.out = process.Stream([self.ffmpeg, "-y", "-hide_banner", "-nostdin", "-v", "error",
+                                   "-f", "yuv4mpegpipe", "-i", "-", *FFV1_ARGS, "-f", "matroska", str(self.path)],
+                                  write=True, log_path=self.log, pausable=False)
+        self.out.write(self.header)
 
     def close(self) -> int:
         """Finish the file; the FFmpeg exit code (0 also when nothing was written)."""
-        if self.proc is None:
-            return 0
-        with contextlib.suppress(OSError):
-            self.proc.stdin.close()
-        code = self.proc.wait()
-        if self._err not in (None, subprocess.DEVNULL):
-            self._err.close()
-        return code
+        return 0 if self.out is None else self.out.finish()
 
     def abort(self) -> None:
         """The scan stopped early (a cancel, a restart, an error): let FFmpeg write out the frames it was given, then
         end. Killed at once it lost the ones it still held, up to 17 of 45 in a test, so the file could be shorter
         than the scan's saved progress and the next run had to give the intermediate up (2026-12-21). An FFmpeg that
         does not finish within ``FINISH_S`` is killed."""
-        if self.proc is not None and self.proc.poll() is None:
-            with contextlib.suppress(OSError):
-                self.proc.stdin.close()
-            try:
-                self.proc.wait(FINISH_S)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
-                self.proc.wait()
-        if self._err not in (None, subprocess.DEVNULL):
-            with contextlib.suppress(OSError):
-                self._err.close()
+        if self.out is not None:
+            self.out.finish(FINISH_S)
 
 
 def segments(folder: Path) -> list[tuple[int, Path]]:

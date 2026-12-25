@@ -87,6 +87,7 @@ def _ld_only(ctx, manifest):
 @register
 class DvdFreeAudio(Stage):
     id = "dvd-free-audio"
+    tools = ("ffmpeg",)
     title = "LD audio without a DVD (native rate + capture-pad origin)"
     description = ("Operator-chosen no-DVD route: native 44.1 kHz rate, ±2-frame audio vs stack duration "
                    "check, AudioSkip from capture-pad geometry, exact output sample budget.")

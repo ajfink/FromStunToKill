@@ -73,6 +73,7 @@ def capture_rows(ctx, m) -> list[dict]:
 @register
 class EpisodeReport(Stage):
     id = "episode-report"
+    tools = ("ffmpeg",)
     title = "Per-episode quality report and contact sheet"
     description = ("Gathers the quality and QC results into one report next to the deliverable, ranks the worst "
                    "moments and renders a contact sheet of them. Read-only with respect to the media.")

@@ -714,6 +714,7 @@ class MainWindow(QMainWindow):
                        stretch=[0, 4], min_px=140, **panes)
         self.split = splitter(Qt.Orientation.Vertical, [top, self.log], name="log", stretch=[4, 1], min_px=60, **panes)
         self.main_split = top
+        self._sound_check = None              # Run › Check the sound of finished files…, once opened
         outer = QWidget()
         ol = QVBoxLayout(outer)
         ol.setContentsMargins(0, 0, 0, 0)
@@ -826,6 +827,9 @@ class MainWindow(QMainWindow):
         self.run_button = A("Run a plan file… (advanced)", self.choose_and_run,
                             "Run a saved plan file for this episode (advanced; Download and prepare and Make the finished file write "
                             "and run the usual plans for you).")
+        self.sound_check_action = A("Check the sound of finished files…", self.open_sound_check,
+                                    "Look for a 5.1 that is silent where the LaserDisc has sound (possible in files "
+                                    "finished before CP311). Reads the finished files and changes nothing.")
         self.settings_button = A("Settings…", self.open_settings,
                                  "Video and audio quality (defaults and per episode), folders, tools, logging",
                                  "Ctrl+,")
@@ -855,7 +859,7 @@ class MainWindow(QMainWindow):
         self._fill_episode_menu(self.episode_menu)
         m = bar.addMenu("&Run")
         for a in (self.intake_button, self.deliver_button, self.no_dvd_run_action, None, self.pause_action,
-                  self.cancel_action, None, self.run_button):
+                  self.cancel_action, None, self.sound_check_action, self.run_button):
             m.addSeparator() if a is None else m.addAction(a)
         self.how_action = A("How it works", lambda: self.show_guide("how"),
                             "The eight stages an episode goes through, and when the app stops for you", "F1")
@@ -3299,6 +3303,18 @@ class MainWindow(QMainWindow):
         item = self._find_episode(EpisodeId.parse(canonical).canonical if ":" in canonical or canonical else canonical)
         if item is not None:
             self.episodes.setCurrentItem(item)
+
+    def open_sound_check(self) -> None:
+        """Run › Check the sound of finished files… (its own window; the app goes on beside it)."""
+        from fstk.ui.soundcheck_view import SoundCheckDialog
+
+        LOG.info("action sound-check-open")
+        if self._sound_check is None:
+            self._sound_check = SoundCheckDialog(self.services.finished_files, self.services.check_sound, self)
+        else:
+            self._sound_check.refresh()
+        self._sound_check.show()
+        self._sound_check.raise_()
 
     def open_leftovers(self) -> None:
         """Episode › Remove leftover files…: the approval-time cleanup, again (it was refused or skipped)."""

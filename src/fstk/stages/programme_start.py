@@ -92,6 +92,7 @@ def describe(choice: dict) -> str:
 @register
 class ProgrammeStart(Stage):
     id = "programme-start"
+    tools = ("ffmpeg",)
     title = "Where the program starts"
     description = ("No DVD: 120 thumbnails, one per second of the first two minutes, for the person to pick where the "
                    "program starts, or 'Include everything'. Star Trek asks only when the opening pack and the "

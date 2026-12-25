@@ -102,6 +102,7 @@ def track_title(kind: str, layout: str) -> str:
 @register
 class SoundTracks(Stage):
     id = "sound-tracks"
+    tools = ("ffmpeg",)
     title = "Which sound to deliver"
     description = ("No DVD, not Star Trek or analogue sound present: digital (EFM) and/or analogue (ld-decode) "
                    "sound; with both, the person picks one or both as separate tracks. Titles from what is measured.")

@@ -65,12 +65,13 @@ def judge(req: Requirement, found: str | None) -> tuple[str, str]:
 
 
 #: Python packages (distribution names). Ranges are what we have run; widen them only after a test.
+#: The minimums are pyproject's (a test keeps the two the same).
 PACKAGES = (
-    Requirement("numpy", "1.26"),
-    Requirement("opencv-python", "4.8", required=False),          # either the full or the headless wheel
-    Requirement("opencv-python-headless", "4.8", required=False),
-    Requirement("Pillow", "10.0"),
-    Requirement("soxr", "0.3"),
+    Requirement("numpy", "2.2"),
+    Requirement("opencv-python", "4.10", required=False),          # either the full or the headless wheel
+    Requirement("opencv-python-headless", "4.10", required=False),
+    Requirement("Pillow", "11"),
+    Requirement("soxr", "0.5"),
     Requirement("vsjetpack", "2.2", "2", required=False),         # vsdeinterlace/vstools/vskernels bundle
 )
 #: Executables whose version we can read.

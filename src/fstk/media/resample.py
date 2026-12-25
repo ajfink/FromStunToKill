@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import hashlib
 import math
-import subprocess
 import wave
 from pathlib import Path
 from typing import Any
@@ -35,12 +34,11 @@ CHUNK_FRAMES = 1 << 18
 DITHER_SEED = 0x46535443  # "FSTC": fixed so a rebuild is byte-identical
 
 
-def _encoder(ffmpeg: str, out: Path, log: Path | None) -> subprocess.Popen:
+def _encoder(ffmpeg: str, out: Path, log: Path | None, cancel=None) -> process.Stream:
     args = [ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-f", "s32le", "-ar", str(OUT_RATE), "-ac", "2",
             "-i", "-", "-c:a", "flac", "-compression_level", "8", "-sample_fmt", "s32",
             "-bits_per_raw_sample", str(BITS), "-f", "flac", str(out)]
-    err = open(log, "ab") if log else subprocess.DEVNULL  # noqa: SIM115 - closed by the caller via proc
-    return subprocess.Popen(args, stdin=subprocess.PIPE, stderr=err, **process.hidden())
+    return process.Stream(args, write=True, log_path=log, cancel=cancel)
 
 
 class _Quantiser:
@@ -88,7 +86,7 @@ def correct_and_sync(native: Path, *, rate_hz: float, start_sample: int, target_
             raise ValueError(f"native audio must be 16-bit stereo PCM WAV: {native}")
         total_in = w.getnframes()
         stream = soxr.ResampleStream(rate_hz, OUT_RATE, 2, dtype="float32", quality=QUALITY)
-        enc = {k: _encoder(ffmpeg, p, logs[k]) for k, p in tmp.items()}
+        enc = {k: _encoder(ffmpeg, p, logs[k], cancel) for k, p in tmp.items()}
         quant = _Quantiser()
         hashes = {k: hashlib.sha256() for k in tmp}
         written = {"corrected": 0, "synced": 0}
@@ -97,7 +95,7 @@ def correct_and_sync(native: Path, *, rate_hz: float, start_sample: int, target_
             if start_sample < 0:          # origin before the WAV: lead silence in the synced track
                 lead = min(-start_sample, target_samples)
                 zeros = np.zeros((lead, 2), np.int32).astype("<i4").tobytes()
-                enc["synced"].stdin.write(zeros)
+                enc["synced"].write(zeros)
                 hashes["synced"].update(zeros)
                 written["synced"] += lead
             read = 0
@@ -112,7 +110,7 @@ def correct_and_sync(native: Path, *, rate_hz: float, start_sample: int, target_
                 y = stream.resample_chunk(x, last=last)
                 if len(y):
                     data = quant(y)
-                    enc["corrected"].stdin.write(data)
+                    enc["corrected"].write(data)
                     hashes["corrected"].update(data)
                     written["corrected"] += len(y)
                     # the part of this chunk that falls inside [start_sample, start_sample + target)
@@ -120,7 +118,7 @@ def correct_and_sync(native: Path, *, rate_hz: float, start_sample: int, target_
                     b = min(pos + len(y), start_sample + target_samples) - pos
                     if b > a:
                         part = data[a * 8:b * 8]
-                        enc["synced"].stdin.write(part)
+                        enc["synced"].write(part)
                         hashes["synced"].update(part)
                         written["synced"] += b - a
                     pos += len(y)
@@ -131,20 +129,19 @@ def correct_and_sync(native: Path, *, rate_hz: float, start_sample: int, target_
             if written["synced"] < target_samples:              # tail silence
                 pad = target_samples - written["synced"]
                 zeros = np.zeros((pad, 2), np.int32).astype("<i4").tobytes()
-                enc["synced"].stdin.write(zeros)
+                enc["synced"].write(zeros)
                 hashes["synced"].update(zeros)
                 written["synced"] += pad
         except BaseException:
             for p in enc.values():
                 p.kill()
+            if cancel is not None and cancel.is_set():
+                raise InterruptedError("cancelled") from None
             raise
-        finally:
-            for p in enc.values():
-                if p.stdin and not p.stdin.closed:
-                    p.stdin.close()
-            codes = {k: p.wait() for k, p in enc.items()}
+        codes = {k: p.finish() for k, p in enc.items()}
     if any(codes.values()):
-        raise RuntimeError(f"FLAC encoder failed {codes}; partial output kept at {list(tmp.values())}")
+        said = "; ".join(p.said() for p in enc.values() if p.said())
+        raise RuntimeError(f"FLAC encoder failed {codes}{': ' + said if said else ''}; partial output kept at {list(tmp.values())}")
     expected_corrected = math.floor(total_in * OUT_RATE / rate_hz)
     tmp["corrected"].rename(corrected)
     tmp["synced"].rename(synced)

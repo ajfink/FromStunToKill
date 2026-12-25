@@ -155,29 +155,28 @@ class VapourSynth:
         ``tee(kind, data)``: also hands over the y4m stream as read — ``("header", line)`` once, then
         ``("frame", b"FRAME...\n" + bytes)`` before each frame is yielded — so the same read can be written
         elsewhere (the lossless intermediate) without running the chain a second time."""
-        import subprocess
-        import tempfile
-
+        from fstk.core.errors import WorkflowError
         from fstk.quality.frames import frame_bytes, split_frames
 
         formats = {"420p10": "yuv420p10le", "422p10": "yuv422p10le", "420": "yuv420p", "422": "yuv422p"}
-        with tempfile.TemporaryFile() as err:
-            # The child gets this process's environment plus our additions: ``self.env()`` alone is only the
-            # additions, and an empty environment stops vspipe's Python before it writes a byte (PC-A
-            # 2026-11-24 14:51: no SYSTEMROOT/PATH on Windows → "missing y4m header ''").
-            proc = subprocess.Popen(self.serve(script, first, last), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                    stderr=err, env={**os.environ, **self.env()}, **process._popen_kwargs())
+
+        def stopped() -> None:
+            # never a quiet early end: a reader would take the frames so far for the whole clip
+            # (Legion 2026-12-10: video-quality passed on 1393 of 66178 frames when the app closed)
+            if cancel is not None and cancel.is_set():
+                raise WorkflowError("canceled by operator")
+
+        # ``Stream`` gives the tool this process's environment plus our additions: ``self.env()`` alone is only the
+        # additions, and an empty environment stops vspipe's Python before it writes a byte (PC-A
+        # 2026-11-24 14:51: no SYSTEMROOT/PATH on Windows → "missing y4m header ''").
+        with process.Stream(self.serve(script, first, last), env=self.env(), cancel=cancel) as proc:
 
             said = ""
 
             def why() -> str:
                 nonlocal said
-                try:
-                    code = proc.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    code = None
-                err.seek(0)
-                said = tail = err.read()[-1500:].decode("utf-8", "replace").strip()
+                code = proc.finish(timeout=10)
+                said = tail = proc.said()[-1500:]
                 hexcode = f" (0x{code & 0xFFFFFFFF:08X})" if isinstance(code, int) and (code < 0 or code > 255) else ""
                 text = f"vspipe exit {code}{hexcode}" + (f": {tail}" if tail else " with no message")
                 # the failure was silent in the app log (a second machine 2026-12-01: exit 4294967295, no message): keep the
@@ -193,44 +192,34 @@ class VapourSynth:
                         pass
                 return text
 
-            try:
-                head = (proc.stdout.readline() or b"").decode("ascii", "replace")
-                tags = {t[0]: t[1:] for t in head.split()[1:] if t}
-                if not head.startswith("YUV4MPEG2") or "W" not in tags or "H" not in tags or tags.get("C") not in formats:
-                    reason = why()
-                    kind = SilentStart if not head and not said else ToolError
-                    raise kind(f"unsupported or missing y4m header from {script}: {head.strip()!r} ({reason})")
-                width, height, pix = int(tags["W"]), int(tags["H"]), formats[tags["C"]]
-                per = frame_bytes(width, height, pix)
+            head = (proc.readline() or b"").decode("ascii", "replace")
+            stopped()
+            tags = {t[0]: t[1:] for t in head.split()[1:] if t}
+            if not head.startswith("YUV4MPEG2") or "W" not in tags or "H" not in tags or tags.get("C") not in formats:
+                reason = why()
+                kind = SilentStart if not head and not said else ToolError
+                raise kind(f"unsupported or missing y4m header from {script}: {head.strip()!r} ({reason})")
+            width, height, pix = int(tags["W"]), int(tags["H"]), formats[tags["C"]]
+            per = frame_bytes(width, height, pix)
+            if tee is not None:
+                tee("header", head.encode("ascii"))
+            while True:
+                line = proc.readline()
+                stopped()
+                if not line:
+                    break
+                if not line.startswith(b"FRAME"):
+                    raise ToolError(f"y4m stream out of sync reading {script}")
+                buf = proc.read(per)
+                stopped()
+                if len(buf) < per:
+                    raise ToolError(f"truncated frame from {script} ({why()})")
                 if tee is not None:
-                    tee("header", head.encode("ascii"))
-                while True:
-                    line = proc.stdout.readline()
-                    if not line:
-                        break
-                    if not line.startswith(b"FRAME"):
-                        raise ToolError(f"y4m stream out of sync reading {script}")
-                    buf = proc.stdout.read(per)
-                    while len(buf) < per:
-                        more = proc.stdout.read(per - len(buf))
-                        if not more:
-                            raise ToolError(f"truncated frame from {script}")
-                        buf += more
-                    if tee is not None:
-                        tee("frame", line + buf)
-                    yield split_frames(buf, width, height, pix)[0]
-                    if cancel is not None and cancel.is_set():
-                        # never a quiet early end: a reader would take the frames so far for the whole clip
-                        # (Legion 2026-12-10: video-quality passed on 1393 of 66178 frames when the app closed)
-                        from fstk.core.errors import WorkflowError
-
-                        raise WorkflowError("canceled by operator")
-                if proc.wait() != 0:
-                    raise ToolError(f"vspipe failed reading {script}: {why()}")
-            finally:
-                if proc.poll() is None:
-                    proc.kill()
-                proc.wait()
+                    tee("frame", line + buf)
+                yield split_frames(buf, width, height, pix)[0]
+                stopped()
+            if proc.finish() != 0:
+                raise ToolError(f"vspipe failed reading {script}: {why()}")
 
     def scan(self, script: Path, *, width: int = 48, height: int = 36, name: str = "pad-scan",
              cancel=None, blackdetect: str = "blackdetect=d=0:pix_th=0.10:pic_th=0.98") -> ScriptScan:

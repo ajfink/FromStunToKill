@@ -7,8 +7,6 @@ executable answer its version flag with exit 0. Any problem stops the plan befor
 """
 from __future__ import annotations
 
-import inspect
-import re
 from collections.abc import Iterable, Mapping
 
 from fstk.stages.base import get_stage
@@ -19,29 +17,16 @@ ADAPTERS: dict[str, tuple[str, ...]] = {
     "vapoursynth": ("vspipe",),
     "orc": ("orc",),
     "sevenzip": ("sevenzip",),
+    "archive": (),                       # the download client is part of the app
+    "lddecode": (),                      # fstk's own install; see ``lddecode_note``
 }
 VERSION_ARGS: dict[str, list[str]] = {"ffmpeg": ["-version"], "ffprobe": ["-version"], "vspipe": ["--version"]}
-_TOOL_CALL = re.compile(r"""\.tool\(\s*["']([a-z0-9_]+)["']\s*\)""")
-_CACHE: dict[str, frozenset[str]] = {}
 
 
 def stage_tools(stage_id: str) -> frozenset[str]:
-    """Adapters a stage uses: its declared ``tools`` if it has them, otherwise every ``ctx.tool("…")`` in its
-    module (conservative: a module's stages share helpers)."""
-    if stage_id in _CACHE:
-        return _CACHE[stage_id]
-    stage = get_stage(stage_id)
-    declared = getattr(stage, "tools", None)
-    if declared is not None:
-        found = frozenset(declared)
-    else:
-        try:
-            src = inspect.getsource(inspect.getmodule(type(stage)))
-        except (OSError, TypeError):
-            src = ""
-        found = frozenset(_TOOL_CALL.findall(src))
-    _CACHE[stage_id] = found
-    return found
+    """The adapters a stage says it uses. (They were searched for in the text of its file, which missed calls in
+    helpers of other files and found nothing where the source could not be read.)"""
+    return frozenset(get_stage(stage_id).tools)
 
 
 def plan_tools(plan: Mapping) -> set[str]:
@@ -91,7 +76,26 @@ def tool_problems(profile, adapters: Iterable[str], *, skip: Iterable[str] = (),
                 problems.append(f"{name} at {path} does not work (`{name} {' '.join(args)}` exits {code}{why})")
     if "vapoursynth" in set(adapters) - skipped:
         problems += vapoursynth_problems()
+    if "lddecode" in set(adapters) - skipped and (note := lddecode_note(profile)) and warnings is not None:
+        warnings.append(note)
     return problems
+
+
+def lddecode_note(profile) -> str:
+    """ld-decode is installed by the step that first needs it: say so before the run, in case there is no internet
+    ("" = it is there)."""
+    from pathlib import Path
+
+    from fstk.config.profile import current_os
+    from fstk.install import lddecode as inst
+
+    configured = (getattr(profile, "tools", None) or {}).get("lddecode")
+    if configured and Path(configured).is_file():
+        return ""
+    system = current_os()
+    if inst.executable(inst.venv_dir(inst.default_tools_dir(system)), system).is_file():
+        return ""
+    return f"ld-decode {inst.VERSION} is not installed yet: the decode step installs it, which needs the internet"
 
 
 def vapoursynth_problems(probe=None) -> list[str]:

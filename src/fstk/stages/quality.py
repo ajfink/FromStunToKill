@@ -139,6 +139,7 @@ class ScanCheckpoint:
 @register
 class VideoQuality(Stage):
     id = "video-quality"
+    tools = ("ffmpeg", "vapoursynth")
     title = "Picture quality: measure, conceal dropouts, crop/aspect lock, chroma cleanup"
     description = ("One sequential pass over the chain: levels, grain, chroma noise, dropouts, active "
                    "area. Builds the finishing script (LD-only dropout concealment, locked crop, MVTools chroma "

@@ -53,6 +53,7 @@ def left_summary(skipped: list, rate: int = 48000) -> dict:
 @register
 class AudioQuality(Stage):
     id = "audio-quality"
+    tools = ("ffmpeg",)
     title = "Audio quality: clicks/gaps, channels/phase, loudness, DVD 5.1 path, subtitle alignment"
     description = ("Detects clicks and digital gaps in the LD stereo (fills only short, clearly-defective ones by "
                    "prediction, bit-identical elsewhere), checks channels/phase/layout, measures R128 loudness and "

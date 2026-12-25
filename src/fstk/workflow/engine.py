@@ -63,6 +63,8 @@ from fstk.workspace.space import SpaceLedger
 from fstk.workspace.volumes import hint_for_space
 
 LOG = logging.getLogger("fstk.engine")
+#: a state that could not be saved is tried again after each of these seconds
+SAVE_AGAIN_S = (0.2, 0.5, 1.0, 2.0, 4.0, 8.0, 15.0)
 PLAN_SCHEMA = "fstk-workflow-plan-v1"
 STATE_SCHEMA = "fstk-workflow-state-v1"
 TERMINAL = ("passed", "failed", "cancelled", "blocked")
@@ -480,8 +482,20 @@ class Engine:
                 self._emit("tool-version-drift", changes=drift)
 
     def _save(self) -> None:
-        with self._state_lock:
-            atomic_write_json(self.state_path, self.state)
+        """Save the run's state. A disk that refuses for a moment (a virus scanner, a drive waking up, a share that is
+        away) is asked again for about half a minute: one refused save used to end the whole run, and the step that
+        had just passed was done again (deep analysis 4, 2026-12-24)."""
+        for left in range(len(SAVE_AGAIN_S), -1, -1):
+            try:
+                with self._state_lock:
+                    atomic_write_json(self.state_path, self.state)
+                return
+            except OSError as exc:
+                if not left:
+                    LOG.error("the state of %s could not be saved: %s", self.job, exc)
+                    raise
+                LOG.warning("the state of %s was not saved (%s); trying again", self.job, exc)
+                time.sleep(SAVE_AGAIN_S[-left])
 
     def _load_or_init(self) -> None:
         digest = plan_digest(self.plan)

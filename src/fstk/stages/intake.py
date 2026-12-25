@@ -180,6 +180,7 @@ def rank_copies(ctx, dest: Path, groups: dict[str, list], count: int | None) -> 
 @register
 class ArchiveDownload(Stage):
     id = "archive-download"
+    tools = ("archive",)
     carry_over = False      # always planned again: it resumes and re-checks partial downloads
     title = "Download captures from the Internet Archive"
     description = "Live metadata, space gate, resumable size+MD5-verified download of TBC/JSON/EFM files."
@@ -521,6 +522,7 @@ def _copies_in_use(ctx, folder: Path, scan: dict) -> tuple[dict, str]:
 @register
 class CaptureInventory(Stage):
     id = "capture-inventory"
+    tools = ()
     title = "Inventory captures"
     description = "Pair TBC/JSON/EFM files, derive capture labels, confirm identity, record the inventory."
     requires = (Custom("capture-folder", _folder_present),)

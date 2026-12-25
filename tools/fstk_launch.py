@@ -257,11 +257,21 @@ LOCK_FILE = APP / "vendor" / "vapoursynth-plugins" / "LOCK.json"
 
 
 def lock() -> dict:
-    """The pinned VapourSynth + plugin set (see vendor/vapoursynth-plugins/README.md)."""
-    try:
-        return json.loads(LOCK_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {"packages": {}}
+    """The pinned VapourSynth + plugin set (see vendor/vapoursynth-plugins/README.md). Without it nothing is installed:
+    the newest plugins do not all work together (mvutensils 11 breaks the picture repair), and a share that did not
+    answer for a moment used to be enough to get them."""
+    problem = ""
+    for wait in (0.5, 1.0, 2.0, 0.0):
+        try:
+            doc = json.loads(LOCK_FILE.read_text(encoding="utf-8"))
+            if doc["packages"]:
+                return doc
+            problem = "it lists nothing"
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            problem = str(exc)
+        time.sleep(wait)
+    raise SystemExit(f"FromStunToKill was not started: the list of tested plugin versions cannot be read ({LOCK_FILE}: "
+                     f"{problem}). Check that the app folder is reachable and complete, then start it again.")
 
 
 def _name(requirement: str) -> str:

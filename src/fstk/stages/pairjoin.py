@@ -507,6 +507,7 @@ class _Join(Stage):
 @register
 class PairJoin(_Join):
     id = "pair-join"
+    tools = ("ffmpeg",)
     title = "Join the two parts"
     description = ("Put the approved Part I and Part II of a two-part story end to end in one file (stream copy, a "
                    "chapter per part), and check it.")

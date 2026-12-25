@@ -20,6 +20,7 @@ import re
 import secrets
 import socket
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -463,6 +464,60 @@ def _unlink_lock(path: Path) -> None:
             if attempts > len(_LOCK_UNLINK_BACKOFF_S):
                 raise LockReleaseError(path, attempts) from exc
             time.sleep(_LOCK_UNLINK_BACKOFF_S[attempts - 1])
+
+
+class LockBusyError(FstkError):
+    """Another program (or thread) held a ``system_lock`` for longer than the caller waits."""
+
+
+@contextmanager
+def system_lock(path: str | os.PathLike, *, timeout: float = 10.0) -> Iterator[bool]:
+    """Hold ``path`` by a lock of the operating system: it is let go when the program that holds it ends, however it
+    ends, so nothing has to judge whether an owner is still alive. For short sections; waits up to ``timeout``, then
+    raises ``LockBusyError``. The file itself stays.
+
+    Yields True; False where the drive offers no such locks (some network shares), and then nothing is held: the caller
+    goes on as it did before there was a lock."""
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    deadline, wait = time.monotonic() + timeout, 0.005
+    with p.open("a+b") as stream:
+        held = False
+        while True:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+
+                    stream.seek(0)
+                    msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                held = True
+                break
+            except OSError as exc:
+                if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK, errno.EDEADLK, errno.EINTR):
+                    logging.getLogger("fstk.fsio").warning("no system lock on %s: %s", p, exc)
+                    break
+                if time.monotonic() > deadline:
+                    raise LockBusyError(f"in use by another window or program: {p}") from None
+                time.sleep(wait)
+                wait = min(wait * 1.5, 0.1)
+        try:
+            yield held
+        finally:
+            if held:
+                with contextlib.suppress(OSError):          # closing the file lets go of it too
+                    if os.name == "nt":
+                        import msvcrt
+
+                        stream.seek(0)
+                        msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+                    else:
+                        import fcntl
+
+                        fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
 @contextmanager

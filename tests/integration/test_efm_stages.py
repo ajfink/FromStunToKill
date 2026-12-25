@@ -86,7 +86,7 @@ class FakeSevenZip:
         name = Path(archive).name[:-3]
         return f"----------\nPath = {name}\nSize = {len(self.payloads[name])}\nFolder = -\n"
 
-    def extract_member(self, archive, member, size, output):
+    def extract_member(self, archive, member, size, output, cancel=None):
         assert not Path(output).exists()
         Path(output).write_bytes(self.payloads[member])
 

@@ -82,6 +82,7 @@ class Remux(Stage):
     """Stream-copy only; LD stereo default; packet-identity proof per copied stream."""
 
     id = "remux"
+    tools = ("ffmpeg",)
     title = "Remux (stream copy)"
     description = ("Combine the verified encode with LD stereo, the retimed DVD 5.1 and SRT when present, and a "
                    "compatibility stereo track and, when asked for, a 5.1 compatibility track made from the DVD 5.1, each in the "

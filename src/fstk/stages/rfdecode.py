@@ -101,6 +101,7 @@ def _rf_present(ctx, manifest):
 @register
 class RfDecode(Stage):
     id = "rf-decode"
+    tools = ("lddecode", "sevenzip")
     title = "Decode the RF captures"
     description = ("Raw RF captures: ld-decode makes each one a TBC capture with its JSON, analogue sound and EFM, "
                    "into the project's own folder; the intake goes on from there.")

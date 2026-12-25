@@ -135,6 +135,38 @@ def test_retime_places_dvd_51_and_subtitles_on_the_ld_timeline(env):
     assert abs(int(h) * 3600 + int(mi) * 60 + int(sec) + int(ms) / 1000 - first) < 0.01
 
 
+def _mute(env, tmp_path, *, both: bool, a: int = 200, b: int = 230) -> dict:
+    """Silence ``a``..``b`` in the DVD's 5.1 (``both``: in its stereo as well) once the LaserDisc's sound is lined up, then
+    run the retime step."""
+    prof, ws = env
+    assert run(prof, "a1")["steps"]["audio"]["status"] == "passed"
+    dvd = tmp_path / "dvd.mkv"
+    new, off = tmp_path / "new.mkv", f"volume=0:enable='between(t,{a},{b})'"
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(dvd), "-map", "0", "-c", "copy", "-c:a", "flac", "-filter:a:0", off,
+                    *(["-filter:a:1", off] if both else []), str(new)], check=True, timeout=300)
+    new.replace(dvd)
+    plan = {"schema": PLAN_SCHEMA, "episode": str(EP), "job": "rt",
+            "steps": [{"id": "rt", "stage": "dvd-retime", "params": {}, "after": []}]}
+    return Engine(prof, plan, actor="op", tool_overrides={"ffmpeg": FFmpeg("ffmpeg", "ffprobe")}).run()["steps"]["rt"]
+
+
+def test_a_hole_in_the_51_alone_stops_the_step(env, tmp_path):
+    """Deep analysis 4: the check left the silent part out as "too unlike to compare" and passed."""
+    st = _mute(env, tmp_path, both=False)
+    assert st["status"] == "failed", st
+    assert "silent where the LaserDisc and the DVD have sound" in json.dumps(st)
+
+
+def test_silence_the_dvd_itself_has_is_shown_for_review(env, tmp_path):
+    prof, _ws = env
+    st = _mute(env, tmp_path, both=True)
+    assert st["status"] == "awaiting-review", st
+    ver = json.loads((prof.root("reports", EP) / "retime-audio-verification.json").read_text())
+    (s,) = ver["silent"]
+    assert ver["status"] == "FAIL" and not s["dvd_has_sound"] and 28 <= s["end_s"] - s["start_s"] <= 31
+    assert "silent where the LD has sound" in ver["review_summary"]
+
+
 def _evidence(st):
     from pathlib import Path
     return [Path(fp["path"]) for fp in st["outputs"]]

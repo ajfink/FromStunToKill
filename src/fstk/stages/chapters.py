@@ -30,6 +30,7 @@ def needs_disc_chapters(episode, manifest) -> bool:
 @register
 class DiscChapters(Stage):
     id = "disc-chapters"
+    tools = ("vapoursynth",)
     title = "The disc's chapters"
     description = ("Not Star Trek: reads the chapter numbers the disc carries (in the reference capture's VBI) and "
                    "places them on the delivered picture, for the file's chapters.")

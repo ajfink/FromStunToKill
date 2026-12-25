@@ -107,6 +107,7 @@ def _reusable(ctx, key: str, source: Path) -> Path | None:
 @register
 class DvdAlignment(Stage):
     id = "dvd-alignment"
+    tools = ("ffmpeg",)
     title = "DVD picture alignment"
     description = ("Sequential 48×36 descriptors of the stack master and DVD; continuity-constrained "
                    "alignment with an unmatched state; dense and reverse checks; auto-accepted when "

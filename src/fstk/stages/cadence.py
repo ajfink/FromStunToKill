@@ -74,6 +74,7 @@ def cadence_issues_plain(analysis: dict) -> list[str]:
 @register
 class CadenceEvidence(Stage):
     id = "cadence-evidence"
+    tools = ("ffmpeg", "vapoursynth")
     title = "Measure cadence (TFM) and build the repair map"
     description = ("Full-side VapourSynth TFM log, cadence analysis, and repair ranges; accepted automatically "
                    "inside the established ranges, otherwise held for review.")

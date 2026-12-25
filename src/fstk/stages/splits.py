@@ -107,6 +107,7 @@ def output_frame_for(master_frame: int, probe_map: dict[int, int]) -> int:
 @register
 class EpisodeSplits(Stage):
     id = "episode-splits"
+    tools = ("ffmpeg", "vapoursynth")
     title = "Where each episode starts"
     description = ("Several episodes on one side: suggests where each episode starts (the black between them), shows "
                    "the two minutes around each, and records the points the person keeps or picks.")
@@ -281,6 +282,7 @@ def split_audio_plan(layout: list[dict]) -> list[dict]:
 @register
 class EpisodeSplit(Stage):
     id = "episode-split"
+    tools = ("ffmpeg",)
     title = "One file per episode"
     description = ("Several episodes on one side: once the side's delivery is approved, one file per episode (picture "
                    "copied from its key frame, sound cut at the exact sample), checked.")

@@ -339,6 +339,9 @@ class Stage:
     title: ClassVar[str] = ""
     description: ClassVar[str] = ""
     requires: ClassVar[tuple[Requirement, ...]] = ()
+    #: the tool adapters its work asks for (``ctx.tool``), also through helpers: looked at before a run starts. Every
+    #: stage says so, "()" included (a test compares it with the code)
+    tools: ClassVar[tuple[str, ...]] = ()
     writes: ClassVar[tuple[str, ...]] = ()
     writes_artifacts: ClassVar[tuple[str, ...]] = ()
     resource: ClassVar[str | None] = None

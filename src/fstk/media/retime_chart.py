@@ -40,8 +40,12 @@ def headline(rep: dict) -> tuple[str, str]:
     if bad:
         where = ", ".join(clock(float(g.get("expected_start_s", 0))) for g in bad[:4])
         parts.append(f"{len(bad)} edit(s) do not line up (at {where})")
+    silent = rep.get("silent") or []
+    if silent:
+        where = ", ".join(f"{clock(float(s['start_s']))} to {clock(float(s['end_s']))}" for s in silent[:4])
+        parts.append(f"it is silent where the LD has sound ({where})")
     text = "The retimed 5.1 does not match the LD audio: " + "; ".join(parts or ["see the chart"]) + "."
-    if bad and abs(median) <= float(th.get("max_median_ms", 10.0)) and within >= float(th.get("min_within_fraction", 0.9)):
+    if bad and not silent and abs(median) <= float(th.get("max_median_ms", 10.0)) and within >= float(th.get("min_within_fraction", 0.9)):
         text += (" Everywhere else the two line up, so this is local to the edit(s): listen to the seconds around "
                  "them, in the 5.1 and the LD stereo, before deciding.")
     return "bad", text

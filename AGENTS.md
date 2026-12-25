@@ -68,6 +68,8 @@ docs/  DEVLOG.md, adr/, findings/, specs/, archive/
   Record deliberate behavior changes in the test name/docstring and in DEVLOG.
 - Every manifest field is declared in `fstk/manifest/registry.py`; never write ad hoc keys.
 - New architectural decisions get an ADR in `docs/adr/NNNN-title.md`.
+- Start tools only through `fstk.tools.process` (`run`, `run_pipeline`, `Stream`), and name them in the stage's `tools`
+  (ADR 0039; tests check both).
 - **US English** in everything a person reads (app text, messages, docs, comments): color, center, program, gray,
   behavior, canceled, analyze, -ize (owner, 2026-12-17). Data keys, stage ids, file and schema names that already
   use UK spelling (`programme-start`, `video.programme_start`, status `cancelled`) stay as they are: renaming them

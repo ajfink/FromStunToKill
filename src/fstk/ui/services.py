@@ -345,6 +345,8 @@ class Services:
         ep = EpisodeId.parse(str(episode))
         record = tree.handoff_record(ep)
         receipt = tree.received(ep, record or {}) if record else None
+        if record and record.get("cancel"):
+            raise FstkError(f"the hand-off of {ep} is being canceled: its copy here stays")
         if receipt is None:
             raise FstkError(f"{ep} has no confirmed hand-off from this machine")
         theirs = []
@@ -423,6 +425,10 @@ class Services:
             copy.stop.set()                                 # not here yet: the DVD goes from where it is
         out = tree.handoff(ep, to=to, actor=actor, note=note, send_media=send_media, via=via, auto=auto,
                            together=together)
+        if auto is None:
+            from fstk.workspace import handoff_cancel
+
+            handoff_cancel.keep_here(self.profile, ep, False)
         if send_media and via == "direct":
             out["serving"] = self.start_media_server()
         dropped = 0
@@ -550,6 +556,138 @@ class Services:
         if tree is None:
             raise FstkError(self.shared_problem)
         return [ep.canonical for ep in tree.reclaim(EpisodeId.parse(str(episode)), actor=actor)]
+
+    # ---- canceling a hand-off (ADR 0040, ``workspace.handoff_cancel``)
+    def _tree(self):
+        tree = self.shared_tree()
+        if tree is None:
+            raise FstkError(self.shared_problem)
+        return tree
+
+    def handoff_side(self, episode: str | EpisodeId) -> str:
+        """"out": handed off from here and not finished. "in": taken over here, and it can still be given back. "" =
+        there is no hand-off to cancel."""
+        from fstk.workspace import handoff_cancel
+
+        ep = EpisodeId.parse(str(episode))
+        with contextlib.suppress(FstkError, OSError, ValueError):
+            if self.frozen_reason(ep):
+                return "out"
+            if self.was_adopted(ep) and (tree := self.shared_tree()) is not None and handoff_cancel.came_from(tree, ep):
+                return "in"
+        return ""
+
+    def handoff_open(self, episode: str | EpisodeId) -> bool:
+        """``handoff_side`` as far as this machine's own records say (no look at the shared folder): for the menu."""
+        from fstk.workspace import handoff_cancel
+
+        ep = EpisodeId.parse(str(episode))
+        return bool(self.frozen_reason(ep) or handoff_cancel.unfinished_from(self.profile, ep))
+
+    def adopted_from_name(self, episode: str | EpisodeId) -> str:
+        return self._adopted_from(EpisodeId.parse(str(episode)))
+
+    def cancel_handoff(self, episode: str | EpisodeId, *, actor: str) -> tuple[str, list[str]]:
+        """Sender: ("back" or "asked", the episodes). Neither is sent automatically again."""
+        from fstk.workspace import handoff_cancel
+
+        what, eps = handoff_cancel.cancel(self._tree(), EpisodeId.parse(str(episode)), actor=actor)
+        for ep in eps:
+            handoff_cancel.keep_here(self.profile, ep, True, by=actor)
+        return what, [str(ep) for ep in eps]
+
+    def take_back_now(self, episode: str | EpisodeId, *, actor: str) -> list[str]:
+        """Sender: without waiting for the other computer's answer, or after it."""
+        return [str(ep) for ep in self._tree().reclaim(EpisodeId.parse(str(episode)), actor=actor, force=True)]
+
+    def pending_cancels(self) -> list[dict]:
+        """Sender: the cancels still open. One the other computer refused is dropped here: the hand-off stands."""
+        from fstk.workspace import handoff_cancel
+
+        tree = self.shared_tree()
+        if tree is None:
+            return []
+        stale = {ms.device: ms.stale for ms in self.machines()}
+        out = handoff_cancel.pending(tree)
+        for c in out:
+            c["reachable"] = not stale.get(c["to"], True)
+            if c["state"] == handoff_cancel.REFUSED:
+                handoff_cancel.withdraw(tree, EpisodeId.parse(c["episodes"][0]))
+        return out
+
+    def cancel_requests(self) -> list[dict]:
+        """Receiver: hand-offs other computers want back (``handoff_cancel.requests``), with ``begun``: why this one does
+        not give them back by itself ("" = it does)."""
+        from fstk.workspace import handoff_cancel
+
+        tree = self.shared_tree()
+        if tree is None:
+            return []
+        return [{**r, "begun": self.begun_here(r["taken"])} for r in handoff_cancel.requests(tree)]
+
+    def begun_here(self, episodes) -> str:
+        """Work on these taken-over episodes has started here ("" = not yet)."""
+        for ep in map(EpisodeId.parse, map(str, episodes)):
+            running = [i for i in self.queue_store().items if i.episode == str(ep) and i.status == "running"]
+            if running or self.ran_here(ep):
+                return f"{self.profile.machine} has already started working on {ep}"
+        return ""
+
+    def refuse_cancel(self, request: dict, *, actor: str) -> None:
+        from fstk.workspace import handoff_cancel
+
+        for ep, c in request["cancels"].items():
+            handoff_cancel.refuse(self._tree(), EpisodeId.parse(ep), source=request["from"], request=c,
+                                  why=request["begun"], actor=actor)
+
+    def handed_in_with(self, episode: str | EpisodeId) -> list[str]:
+        """The parts handed over together with this taken-over episode, itself included, in order."""
+        return list(self.adopted_together(episode).get("parts") or [str(EpisodeId.parse(str(episode)))])
+
+    def give_back(self, episodes, *, actor: str, request: dict | None = None) -> list[dict]:
+        """Receiver: delete what came over and what was made of it here, and tell the sender to carry on. All of
+        ``episodes`` can be given back, or nothing is touched. ``request``: the sender asked (else somebody here did)."""
+        from fstk.workspace import handoff_cancel
+
+        tree = self._tree()
+        todo = []
+        eps = sorted(map(EpisodeId.parse, map(str, episodes)), key=lambda e: (not self.was_adopted(e), str(e)))
+        for ep in eps:
+            if request:
+                c = request["cancels"][str(ep)]
+                source, handoff = request["from"], {"utc": c["handoff_utc"], "snapshot": c.get("snapshot")}
+                taken = handoff_cancel.taken_from(tree, ep, source, c)
+            elif not self.was_adopted(ep):                          # the other part, still on its way here
+                source, taken = todo[0][1], False
+                handoff = handoff_cancel.offered(tree, ep, source)
+                if not handoff:
+                    continue
+            else:
+                came = handoff_cancel.came_from(tree, ep)
+                if not came:
+                    raise FstkError(f"{ep} cannot be given back: the computer it came from no longer has its copy, or "
+                                    "cannot be read in the shared folder")
+                source, handoff, taken = came["from"], came["handoff"], True
+            if not handoff_cancel.sender_has_it(tree, ep, source, handoff["utc"]):
+                raise FstkError(f"{source} does not say that it still has {ep}: nothing was deleted here")
+            if taken:
+                self._not_running(ep)
+            todo.append((ep, source, handoff, taken))
+        out = []
+        why = "canceled there" if request else f"given back by {actor}"
+        for ep, source, handoff, taken in todo:
+            if not taken:                                          # it had only been offered
+                tree.decline(ep, source=source, handoff=handoff, actor=actor, why=why)
+                continue
+            self.queue_store().drop_episode(str(ep))
+            out.append(handoff_cancel.give_back(tree, ep, source=source, handoff=handoff, actor=actor, why=why))
+        return out
+
+    def keep_here(self, episode: str | EpisodeId, *, actor: str) -> None:
+        """Automatic sending passes this episode over from now on, until somebody hands it off."""
+        from fstk.workspace import handoff_cancel
+
+        handoff_cancel.keep_here(self.profile, EpisodeId.parse(str(episode)), True, by=actor)
 
     def media_gib(self, episode: str | EpisodeId) -> float:
         """GiB of the episode's media present on this machine that the work left needs (artifacts, and the captures
@@ -3562,6 +3700,10 @@ class Services:
             return None, [self.shared_problem or "no shared folder"]
         if self.frozen_reason(ep):
             return None, ["it is handed off already"]
+        from fstk.workspace.handoff_cancel import stays_here
+
+        if any(stays_here(self.profile, p) for p in {ep, *map(EpisodeId.parse, (pair_of(m) or {}).get("parts") or [])}):
+            return None, ["its hand-off was canceled, so it is not sent by itself again"]
         # joined with its other parts at the end, by the computer that has them all; Part II also starts on the DVD
         # where Part I ends. By its own record, not by whether the other part is here just now
         if (link := pair_of(m)):

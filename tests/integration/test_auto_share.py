@@ -155,6 +155,9 @@ class Window:
 
     notify = set_banner
 
+    def cancel_handoff_buttons(self, episode):
+        return []
+
     def _after_takeover(self, episode, report):
         self.taken.append((episode, report))
 

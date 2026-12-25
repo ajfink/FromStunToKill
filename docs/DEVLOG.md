@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP311 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP310 (CP307–310 pushed 2026-12-24 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
+**HEAD:** CP312 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP311 (CP307–311 pushed 2026-12-24 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
 **Updated:** 2026-12-22 by Claude (CP284: optional BT.470M → BT.709 conversion; earlier: 2026-12-21 by Claude (CP265: borderline LaserDisc sound timing is now a review, not a dead end; earlier: 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).))
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP312 (Claude): a hand-off can be canceled on either computer until the other one has every file (ADR 0040).
 - CP311 (Claude): a DVD that cannot be read to its end no longer gives a 5.1 with silence in it; a check for files finished before; saving waits its turn; one way to start tools; GitHub renders a real QTGMC repair (ADR 0039).
 - CP310 (Claude): the sending computer shows a transfer like the receiving one; an episode that came combined no longer reads "Download".
 - CP309 (Claude): README brought up to date, with a project status and new screenshots; the project is licensed GPL-2.0-or-later.
@@ -5753,3 +5754,15 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **GitHub (H):** new job `picture-chain`: a QTGMC repair through the real VapourSynth on each system, with the plugin versions users get. `weekly.yml` runs the same with the newest ones allowed. The unit tests also run on Python 3.15. Tried here on Linux with both plugin sets.
 - Left for later: the split of the largest files (E), F, G, and the rest of A.
 - Full suite on Linux: 1777 passed, 6 skipped; ruff passed. On Python 3.15 (beta 4): 1775 passed, 6 skipped. The picture chain with the real plugins: 3 passed.
+
+## CP312 — canceling a hand-off (2026-12-25, ADR 0040)
+
+- **Owner:** "We need a mechanism for cancelling handoffs". A hand-off could be taken back only before the other computer accepted it, and an automatic one is accepted within seconds.
+- **Episode › Other computers › Cancel the hand-off…** on both computers, and a button in the banner while files are copied. The other computer stops its copy, deletes what it received and answers; then the episode carries on here. Rules in `workspace/handoff_cancel.py`, what the window asks and says in `ui/handoff_cancel.py`.
+- Refused by the other computer when it has begun to work on the episode; possible there, where it asks first. With no answer the episode can be taken back without waiting.
+- A canceled episode is not sent automatically again until somebody hands it off by hand.
+- Fixed with it: an episode removed again on the computer that took it over could not be taken back; an acceptance and a take-back at the same moment left it on both computers.
+- The banner's buttons are no longer made anew every two seconds while the figures of a copy change: a click could be lost.
+- **CP311 on GitHub:** all system and picture checks passed (Windows, Mac, Linux; Python 3.15 on Linux) except the Linux tests on Python 3.12, where one new test looked at a process that ended between two looks. Test fixed. It was the first real run of the new way of starting tools on Windows and the Mac.
+- Tried with two simulated computers only.
+- Full suite on Linux: 1799 passed, 6 skipped, and one test added after it; ruff passed.

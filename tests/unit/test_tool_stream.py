@@ -65,10 +65,17 @@ def test_leaving_early_ends_the_tool_and_what_it_started():
     with process.Stream(py(code)) as s:
         child = int(s.readline())
     assert s.proc.poll() is not None
+
+    def alive() -> bool:
+        try:
+            return psutil.Process(child).status() != "zombie"
+        except psutil.NoSuchProcess:                       # gone between two looks (GitHub, CP311)
+            return False
+
     end = time.monotonic() + 10
-    while psutil.pid_exists(child) and psutil.Process(child).status() != "zombie" and time.monotonic() < end:
+    while alive() and time.monotonic() < end:
         time.sleep(0.05)
-    assert not psutil.pid_exists(child) or psutil.Process(child).status() == "zombie"
+    assert not alive()
 
 
 def test_pause_holds_a_tool_that_is_read():

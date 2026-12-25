@@ -60,6 +60,7 @@ from fstk.media import convert470m
 from fstk.ui.auto_share import AutoShare
 from fstk.ui.colours import quiet_css, tone
 from fstk.ui.details import DetailsPanel
+from fstk.ui.handoff_cancel import HandoffCancel
 from fstk.ui.progress_panel import ProgressPanel
 from fstk.ui.services import Services
 from fstk.ui.step_help import plain, step_name
@@ -324,22 +325,27 @@ class Banner(QFrame):
     def show_message(self, text: str, tone: str, actions=(), kind: str = "event") -> None:
         from fstk.ui.visual import tone_colour
 
-        while self.buttons.count():
+        actions = list(actions)
+        shown = [self.buttons.itemAt(i).widget() for i in range(self.buttons.count())]
+        same = [w.text() for w in shown if w is not None] == [label for label, _slot in actions]
+        while not same and self.buttons.count():
             w = self.buttons.takeAt(0).widget()
             if w is not None:
                 w.hide()
                 w.setParent(None)
                 w.deleteLater()
+        self.slots = [slot for _label, slot in actions]
         self.label.setText(text)
         self.kind = kind
         self.setStyleSheet(f"#banner {{ background: {tone_colour(tone)}; border-radius: 4px; }} "
                            "#banner QLabel { color: white; font-weight: 600; background: transparent; } "
                            "#banner QToolButton { color: white; }")
-        for label, slot in actions:
+        # the figures of a copy change every two seconds: its buttons stay, or a click between press and release is lost
+        for n, (label, _slot) in enumerate([] if same else actions):
             b = QPushButton(label)
             # clicked(bool) would hand ``checked`` (False) to the slot, replacing a lambda's bound default:
             # "Restart from here" restarted step False (2026-12-02). Call each action with no arguments.
-            b.clicked.connect(lambda _checked=False, act=slot: act())
+            b.clicked.connect(lambda _checked=False, n=n: self.slots[n]())
             self.buttons.addWidget(b)
         self.setVisible(bool(text))
 
@@ -545,6 +551,7 @@ class MainWindow(QMainWindow):
 
         self.queue_runner = services.queue_runner(actor=self.actor)
         self.auto_share = AutoShare(self)
+        self.handoff_cancel = HandoffCancel(self)
         self.queue_runner.leave_after, self.queue_runner.share_gate = self.auto_share.decide, self.auto_share.gate
         self.queue_panel = QueuePanel(self.queue_runner, current_episode=lambda: self.episode,
                                       episodes=lambda: [str(e) for e in self.services.episodes()],
@@ -790,6 +797,9 @@ class MainWindow(QMainWindow):
                                  "back for corrections.")
         self.handoff_button = A("Hand off to another machine…", self.ask_handoff,
                                 "Freeze this episode here and hand it to another machine (shared workspace)")
+        self.cancel_handoff_action = A("Cancel the hand-off…", lambda: self.handoff_cancel.ask(),
+                                       "Stop a hand-off, on either computer, until the other one has every file: it deletes "
+                                       "what it received, and the episode carries on where it came from")
         self.bring_media_action = A("Bring the media over", self.bring_media,
                                     "For an episode handed over from another machine: copy its media (captures, "
                                     "master, audio…) here from the shared folder or a shared disk, checking each file")
@@ -1230,9 +1240,19 @@ class MainWindow(QMainWindow):
         self._fill_episode_menu(menu)
         menu.exec(self.episodes.viewport().mapToGlobal(pos))
 
+    def _update_cancel_handoff(self) -> None:
+        """Asked again as the menu opens: an episode can be handed over or arrive while it is shown."""
+        episode = self.episode
+        on = False
+        if episode:
+            with contextlib.suppress(FstkError, OSError, ValueError):
+                on = self.auto_share.going(episode) is not None or self.services.handoff_open(episode)
+        self.cancel_handoff_action.setEnabled(on)
+
     def _fill_episode_menu(self, m: QMenu) -> None:
         """The Episode menu (menu bar and right-click on the list), grouped so a first-time user can find things
         (UI plan #17): adding episodes at the top, then setup, reviews, freeing space and other computers."""
+        m.aboutToShow.connect(self._update_cancel_handoff)
         m.addAction(self.pick_button)
         m.addAction(self.add_folder_action)
         m.addSeparator()
@@ -1243,7 +1263,7 @@ class MainWindow(QMainWindow):
             ("Reviews", (self.efm_button, self.delivery_button)),
             ("Free up space", (self.release_action, self.rf_delete_action, self.leftovers_action,
                                self.clear_action)),
-            ("Other computers", (self.handoff_button, self.bring_media_action)),
+            ("Other computers", (self.handoff_button, self.cancel_handoff_action, self.bring_media_action)),
         ]
         for name, actions in groups:
             sub = m.addMenu(name)
@@ -1301,6 +1321,7 @@ class MainWindow(QMainWindow):
         self.show_override_flag(episode)
         self.set_run_enabled(not frozen and self.thread is None)
         self.handoff_button.setEnabled(True)            # handed off: send again, hand off again or take it back
+        self._update_cancel_handoff()
         self._update_run_button(episode)
         self._allow_intake_beside_run(episode, frozen)
         try:
@@ -1916,7 +1937,16 @@ class MainWindow(QMainWindow):
         else:
             text = f"Sending {row['episode']}'s media to {row['to']}: {row['line']} ({row['name']})."
         self._sending_said = f"{text} Keep FromStunToKill open here until it has them."
-        self.set_banner(self._sending_said, "info")
+        self.set_banner(self._sending_said, "info", self.cancel_handoff_buttons(row["episode"]) if row["what"] != "sent" else [])
+
+    def cancel_handoff_buttons(self, episode: str) -> list:
+        """The banner's button on a hand-off that is under way."""
+        def ask() -> None:
+            self.select_episode(episode)
+            if self.episode == episode:
+                self.handoff_cancel.ask()
+
+        return [("Cancel the hand-off…", ask)]
 
     def transfers_here(self) -> list[str]:
         """Files being copied by this app right now, one line each: a hand-off's media being brought over or sent
@@ -2916,7 +2946,8 @@ class MainWindow(QMainWindow):
                             f"({', '.join(serving.get('hosts') or [])})")
             self.set_banner(f"{which} {'are' if parts else 'is'} handed off to {device}. The media wait here: on {device}, "
                             "Episode › Bring the media over downloads them directly. Keep FromStunToKill open here until "
-                            "then; if the firewall asks, allow it on Private networks.", "info")
+                            "then; if the firewall asks, allow it on Private networks.", "info",
+                            self.cancel_handoff_buttons(episodes[0]))
             self._sending_said = self.banner.text()      # how far it is takes this place once they are fetched
         elif send_media:
             for ep in episodes:
@@ -3061,14 +3092,15 @@ class MainWindow(QMainWindow):
             if self.episode == episode:
                 self.show_episode(episode)
 
-        bridge.step.connect(lambda text: self.set_banner(text, "info", [("Stop", cancel.set)]))
+        buttons = [("Stop", cancel.set), *self.cancel_handoff_buttons(episode)]
+        bridge.step.connect(lambda text: self.set_banner(text, "info", buttons))
         bridge.step.connect(lambda _text: self._label_episode_of(episode))
         bridge.done.connect(finished)
         self._media_jobs[episode] = cancel
         LOG.info("%s %s: started%s", how, episode, " (automatic retry)" if quiet else "")
         threading.Thread(target=work, name=f"media-{how}", daemon=True).start()
         if not quiet:                                 # a retry shows up once something comes over
-            self.set_banner(f"{verb} {episode}'s media…", "info", [("Stop", cancel.set)])
+            self.set_banner(f"{verb} {episode}'s media…", "info", buttons)
         self.publish_machine_status()                # shown as receiving / sending on every machine right away
 
     def bring_media(self) -> None:
@@ -3162,8 +3194,8 @@ class MainWindow(QMainWindow):
             return False
         if record.get("taken_by"):
             QMessageBox.information(self, "Hand off", f"{episode} was taken over by "
-                                    f"{', '.join(record['taken_by'])}; it carries on there. Hand it back from that "
-                                    "machine to run it here again.\n\nThis machine keeps offering its media: "
+                                    f"{', '.join(record['taken_by'])}; it carries on there. Episode › Other "
+                                    "computers › Cancel the hand-off… brings it back here.\n\nThis machine keeps offering its media: "
                                     "that machine fetches them itself, so nothing needs sending from here. If its "
                                     "media did not all arrive, use Try again on that machine's banner (or Episode › "
                                     "Bring the media over).")
@@ -4128,6 +4160,7 @@ class MainWindow(QMainWindow):
         load_async(self.services.incoming_handoffs, self._incoming_loaded, self)
         load_async(self.services.declined_handoffs, self._declines_loaded, self)
         load_async(self.services.completed_handoffs, self._completed_loaded, self)
+        self.handoff_cancel.check()
         self.auto_share.tick()
         if not getattr(self, "_after_bring_seeded", False):        # kept across a restart: read from the records
             self._after_bring_seeded = True
@@ -4352,6 +4385,9 @@ class MainWindow(QMainWindow):
         for d in new:
             told.add((d["episode"], d["to"], d.get("utc")))
             to = str(d["to"]).rsplit("-", 1)[0]
+            if d.get("gave_back"):
+                self.handoff_cancel.gave_back(d)
+                continue
             if d["episode"] in mine:
                 self.auto_share.take_back(d["episode"], f"{to} did not take it" + (f": {d['why']}" if d.get("why") else ""))
                 continue

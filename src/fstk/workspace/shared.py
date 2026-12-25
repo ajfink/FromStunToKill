@@ -47,6 +47,7 @@ STATUS_SCHEMA = "fstk-shared-episode-status-v1"
 SNAPSHOT_SCHEMA = "fstk-shared-snapshot-v1"
 HANDOFF_MARKER = "handoff.json"
 ADOPTED_MARKER = "adopted.json"
+CANCEL_FILE = "handoff-cancel.json"         # sender's shared folder: this hand-off is wanted back
 DOWNLOAD_CHOICES = ("downloads_base", "downloads_override")   # per-episode capture-folder choices of one machine
 TRAVELLING_DIRS = ("approvals", "reports", "references")
 MAX_TRAVEL_FILE = 32 * 1024 * 1024        # reports/references larger than this stay local
@@ -70,8 +71,8 @@ def frozen_reason(profile, episode: EpisodeId) -> str | None:
         return None
     doc = read_json(marker)
     return (f"{episode} was handed off to {doc.get('to')} at {doc.get('utc')} (snapshot {doc.get('snapshot')}); "
-            "this device no longer runs it. `fstk share reclaim` takes it back if the other device has "
-            "not adopted it.")
+            "this device no longer runs it. Episode › Other computers › Cancel the hand-off… takes it back "
+            "(`fstk share reclaim` when the other device has not adopted it).")
 
 
 @dataclass
@@ -213,7 +214,7 @@ class SharedTree:
                 h = p.detail.get("handoff") or {}
                 if p.mine or p.state != "handed-off" or h.get("to") != self.device:
                     continue
-                if self.declined(ep, p.device, h):
+                if self.declined(ep, p.device, h) or self.cancel_of(p.device, ep).get("handoff_utc") == h.get("utc"):
                     continue
                 state = self.profile.episode_state_dir(ep)
                 blocked = ""
@@ -259,14 +260,39 @@ class SharedTree:
     def _declined_path(self, episode: EpisodeId) -> Path:
         return self._own(episode) / "handoff-declined.json"
 
-    def decline(self, episode: EpisodeId, *, source: str, handoff: dict, actor: str, why: str = "") -> None:
+    def own_episode_dir(self, episode: EpisodeId) -> Path:
+        """This machine's shared folder of the episode: the only one it writes in."""
+        return self._own(episode)
+
+    def write_cancel(self, episode: EpisodeId, record: dict, *, actor: str) -> None:
+        """This hand-off is wanted back (``workspace.handoff_cancel``). It is also left when nobody had taken it over: a
+        computer that took it over at that very moment finds it, and gives the episode back."""
+        self._own(episode).mkdir(parents=True, exist_ok=True)
+        atomic_write_json(self._own(episode) / CANCEL_FILE, {
+            "schema": "fstk-handoff-cancel-v1", "episode": episode.canonical, "to": record.get("to"),
+            "handoff_utc": record.get("utc"), "snapshot": record.get("snapshot"), "by": actor, "utc": utc_now_iso(),
+            "parts": (record.get("together") or {}).get("parts") or [episode.canonical]})
+
+    def cancel_of(self, device: str, episode: EpisodeId) -> dict:
+        """That machine's request to have its hand-off of the episode back ({} = none)."""
+        with contextlib.suppress(OSError, ValueError, FstkError):
+            path = self.episode_dir(device, episode) / CANCEL_FILE
+            return dict(read_json(path)) if path.is_file() else {}
+        return {}
+
+    def drop_cancel(self, episode: EpisodeId) -> None:
+        with contextlib.suppress(OSError):
+            (self._own(episode) / CANCEL_FILE).unlink(missing_ok=True)
+
+    def decline(self, episode: EpisodeId, *, source: str, handoff: dict, actor: str, why: str = "",
+                gave_back: bool = False) -> None:
         """Say no to a hand-off addressed to this machine; written in this machine's own folder, where the sender
-        sees it (``declined_handoffs``)."""
+        sees it (``declined_handoffs``). ``gave_back``: it had been taken over and is given back; the files are gone here."""
         self._own(episode).mkdir(parents=True, exist_ok=True)
         atomic_write_json(self._declined_path(episode), {
             "schema": "fstk-handoff-declined-v1", "episode": episode.canonical, "from": source,
             "handoff_utc": handoff.get("utc"), "snapshot": handoff.get("snapshot"), "by": actor, "why": why,
-            "utc": utc_now_iso()})
+            "gave_back": gave_back, "utc": utc_now_iso()})
         self.ring(source, why="handoff-declined", episode=episode)
 
     def declined(self, episode: EpisodeId, source: str, handoff: dict, *, by: str | None = None) -> dict | None:
@@ -288,9 +314,9 @@ class SharedTree:
                 if frozen_marker(self.profile, ep) != marker or not doc.get("to"):
                     continue
                 d = self.declined(ep, self.device, doc, by=str(doc["to"]))
-                if d:
+                if d and not doc.get("cancel"):            # asked for: ``handoff_cancel.pending`` has the answer
                     out.append({"episode": ep.canonical, "to": doc["to"], "by": d.get("by"), "why": d.get("why", ""),
-                                "utc": d.get("utc")})
+                                "gave_back": bool(d.get("gave_back")), "utc": d.get("utc")})
         return out
 
     # ------------------------------------------------------------------ a finished hand-off (owner 2026-12-01)
@@ -467,12 +493,18 @@ class SharedTree:
             with contextlib.suppress(OSError, ValueError, FstkError):
                 ep = EpisodeId.parse(f"{marker.parent.parent.name}:{marker.parent.name}")
                 doc = read_json(marker)
-                if frozen_marker(self.profile, ep) != marker:
-                    continue
+                if frozen_marker(self.profile, ep) != marker or doc.get("cancel"):
+                    continue                             # wanted back: nothing is removed here before that is settled
                 receipt = self.received(ep, doc)
                 if receipt and all(self.received(other, rec) for other, rec in self._sent_with(ep, doc)):
                     out.append({"episode": ep.canonical, "to": doc["to"], "receipt": receipt})
         return out
+
+    def handed_with(self, episode: EpisodeId) -> list[EpisodeId]:
+        """The episode and the parts of its story handed off together with it from here, in order."""
+        record = self.handoff_record(episode)
+        others = [ep for ep, _rec in self._sent_with(episode, record)] if record else []
+        return sorted([episode, *others], key=lambda ep: ep.canonical)
 
     def _sent_with(self, episode: EpisodeId, handoff: dict) -> list[tuple[EpisodeId, dict]]:
         """The other parts of a two-part story handed off together with this one, while those hand-offs stand here."""
@@ -498,9 +530,10 @@ class SharedTree:
                                 "updated_utc": utc_now_iso(), "released_to": receipt.get("device"),
                                 "released_utc": utc_now_iso()})
 
-    def mark_removed(self, episode: EpisodeId) -> bool:
+    def mark_removed(self, episode: EpisodeId, *, gave_back: bool = False) -> bool:
         """The episode was removed here, not handed off: its shared status says so, and it is no longer active here.
-        Nothing to do when it was never shared or is already released or removed. True if the status changed."""
+        Nothing to do when it was never shared or is already released or removed. True if the status changed.
+        ``gave_back``: given back to the computer it came from, so it was not taken over any more either."""
         own = self._own(episode) / "status.json"
         try:
             previous = read_json(own) if own.is_file() else {}
@@ -509,7 +542,8 @@ class SharedTree:
         if not previous or previous.get("state") in ("released", "removed"):
             return False
         atomic_write_json(own, {**previous, "state": "removed", "updated_utc": utc_now_iso(),
-                                "removed_utc": utc_now_iso(), "handoff": None})
+                                "removed_utc": utc_now_iso(), "handoff": None,
+                                "adopted_from": None if gave_back else previous.get("adopted_from")})
         return True
 
     def tidy_removed(self) -> list[str]:
@@ -730,19 +764,27 @@ class SharedTree:
         return handoff
 
     def adopted_by(self, episode: EpisodeId) -> list[str]:
-        """Peers whose workspace for this episode was adopted from this device."""
-        return [p.device for p in self.presence(episode)
-                if not p.mine and (p.detail.get("adopted_from") or {}).get("device") == self.device]
+        """Peers whose workspace for this episode was adopted from this device, by the hand-off that stands. One that
+        removed the episode again does not have it (it used to count, and the hand-off could not be taken back)."""
+        utc = (self.handoff_record(episode) or {}).get("utc")
+        out = []
+        for p in self.presence(episode):
+            frm = p.detail.get("adopted_from") or {}
+            if not p.mine and frm.get("device") == self.device and p.state not in ("removed", "released") \
+                    and (utc is None or frm.get("handoff_utc") in (None, utc)):
+                out.append(p.device)
+        return out
 
-    def reclaim(self, episode: EpisodeId, *, actor: str) -> list[EpisodeId]:
+    def reclaim(self, episode: EpisodeId, *, actor: str, force: bool = False) -> list[EpisodeId]:
         """Take back a hand-off nobody has adopted. The parts of a two-part story sent together come back together, or
-        not at all. Returns the episodes taken back."""
+        not at all. Returns the episodes taken back. ``force``: also one that was adopted, by a computer that does not
+        answer; the request it finds later makes it clear its side (``workspace.handoff_cancel``)."""
         marker = frozen_marker(self.profile, episode)
         if not marker.is_file():
             raise SharedError(f"{episode} is not handed off on this device")
         parts = [episode, *(ep for ep, _rec in self._sent_with(episode, read_json(marker)))]
         for ep in parts:
-            taken = self.adopted_by(ep)
+            taken = [] if force else self.adopted_by(ep)
             if taken:
                 raise SharedError(f"{ep} was already adopted by {', '.join(taken)}; it continues there "
                                   "(hand it back from that device instead)")
@@ -753,9 +795,11 @@ class SharedTree:
     def _reclaim(self, episode: EpisodeId, *, actor: str) -> None:
         marker = frozen_marker(self.profile, episode)
         doc = read_json(marker)
+        self.write_cancel(episode, doc, actor=actor)
         atomic_write_json(marker.with_name(f"handoff-reclaimed-{utc_stamp()}.json"),
                           {**doc, "reclaimed_by": actor, "reclaimed_utc": utc_now_iso()}, exclusive=True)
         os.replace(marker, marker.with_name(f".handoff-superseded-{utc_stamp()}.json"))
+        marker.with_name(RECEIVED_FILE).unlink(missing_ok=True)
         self._drop_transfer(doc)
         self.publish(episode, state="active")
 
@@ -782,6 +826,8 @@ class SharedTree:
         import hmac
 
         doc = self.handoff_record(episode)
+        if (doc or {}).get("cancel"):                 # wanted back: nothing more goes there
+            return None
         direct = (doc or {}).get("direct") or {}
         if not direct.get("token") or not token or not hmac.compare_digest(str(token), str(direct["token"])):
             return None
@@ -812,7 +858,8 @@ class SharedTree:
         are looked at before the first is taken over."""
         status = read_json(self.episode_dir(source, episode) / "status.json")
         now = status.get("handoff") or {}
-        if status.get("state") != "handed-off" or now.get("to") != self.device or now.get("utc") != handoff.get("utc"):
+        if status.get("state") != "handed-off" or now.get("to") != self.device or now.get("utc") != handoff.get("utc") \
+                or self.cancel_of(source, episode).get("handoff_utc") == now.get("utc"):
             raise SharedError(f"{source} does not hand {episode} off to {self.device} any more")
         self._verified_snapshot(self.episode_dir(source, episode) / "snapshots" / str(now.get("snapshot")))
         if ManifestStore(self.profile.episode_state_dir(episode) / "manifest").exists():
@@ -838,6 +885,8 @@ class SharedTree:
             raise SharedError(f"{source} has not handed {episode} off to {self.device} (state "
                               f"{status.get('state')!r}); ask for a handoff, or adopt with fork=True to make "
                               "a deliberate parallel copy")
+        if not fork and self.cancel_of(source, episode).get("handoff_utc") == handoff.get("utc"):
+            raise SharedError(f"{source} canceled its hand-off of {episode}")
         snap_id = handoff.get("snapshot") if not fork else status.get("snapshot")
         snap = self.episode_dir(source, episode) / "snapshots" / str(snap_id)
         files = self._verified_snapshot(snap)
@@ -876,7 +925,8 @@ class SharedTree:
         media = self._check_media(episode, handoff.get("media") or [], manifest)
         self._repoint(episode, media)                    # a file of the sender's own path already brought here
         report = {"schema": "fstk-adoption-v1", "episode": episode.canonical, "from": {
-                      "device": source, "snapshot": snap_id, "manifest_sha256": source_sha, "fork": fork},
+                      "device": source, "snapshot": snap_id, "manifest_sha256": source_sha, "fork": fork,
+                      "handoff_utc": None if fork else handoff.get("utc")},
                   "by": actor, "utc": utc_now_iso(), "media": media,
                   "unmapped_tokens": sorted(self.pmap.unmapped),
                   "downloads_localized": utc_now_iso(), "downloads_choices_dropped": dropped,

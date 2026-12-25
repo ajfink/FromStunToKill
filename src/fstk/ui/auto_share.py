@@ -288,7 +288,7 @@ class AutoShare:
         if self.w.episode in offer.episodes:
             self.w.show_episode(self.w.episode)
         said = self.w._sending_said = f"{offer.text()}. Keep FromStunToKill open here until it has the files."
-        self.w.set_banner(said, "info")                      # how far it is takes this place once they are fetched
+        self.w.set_banner(said, "info", self.w.cancel_handoff_buttons(episode))         # how far it is takes this place once they are fetched
         self.w.queue_panel.refresh()
         self.w.publish_machine_status()
 
@@ -297,6 +297,26 @@ class AutoShare:
             for episode in episodes:
                 self._chosen.pop(episode, None)
                 self._again_at[episode] = time.monotonic() + AGAIN_S
+
+    def going(self, episode: str) -> Offer | None:
+        """Where this episode is about to go: settled, and not handed over yet."""
+        with self._lock:
+            offer = self._chosen.get(episode)
+            if offer is None and self._first is not None and episode in self._first.parts:
+                offer = self._first
+            return offer
+
+    def keep(self, episode: str) -> list[str]:
+        """Somebody wants it to stay: it does not go, now or later by itself. Returns the episodes that stay."""
+        offer = self.going(episode)
+        if offer is None:
+            return []
+        self._forget(offer)
+        parts = list(offer.parts or offer.episodes)
+        self._rest(*parts)
+        for ep in parts:
+            self.services.keep_here(ep, actor=self.w.actor)
+        return parts
 
     def is_mine(self, episode: str) -> bool:
         """This computer's standing hand-off of the episode was made by the app, not by a person."""
@@ -312,6 +332,10 @@ class AutoShare:
         except (FstkError, OSError) as exc:              # taken over after all, or the shared folder is away
             LOG.info("automatic sending: %s is not taken back: %s", episode, exc)
             return
+        self.carry_on(back, why)
+
+    def carry_on(self, back: list[str], why: str) -> None:
+        """Episodes sent by the app itself are here again: their work joins the queue again."""
         self._rest(*back)
         self.w.append_log(f"{' and '.join(back)} {'carry' if len(back) > 1 else 'carries'} on here: {why}")
         for ep in back:                                    # in story order

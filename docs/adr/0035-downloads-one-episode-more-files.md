@@ -12,7 +12,8 @@ Status: accepted (2026-12-24, CP305; owner: "S3. Proceed")
 5. The limit below which a slow connection is made again is lowered in proportion with three or four files at once.
 6. One episode downloads at a time on a computer; others wait in the queue and say for which one. This replaces the
    owner's rule of 2026-12-01 (only disk space limits downloads). Settings › Processing › "Download one episode at a
-   time", on by default; Start anyway on the Queue tab starts one beside it.
+   time", on by default; Start anyway on the Queue tab starts one beside it. **Off by default since CP314** (owner
+   2026-12-25: "it doesn't seem to be helping"), on every computer: a saved "on" was only the old default written down.
 
 ## Not yet known
 Whether the Archive gives three or four connections more than two. The log says what was measured ("3 files at once are

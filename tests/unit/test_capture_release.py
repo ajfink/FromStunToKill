@@ -282,6 +282,16 @@ def test_the_setting_deletes_only_what_a_finished_render_no_longer_needs(tmp_pat
     assert not svc.captures_auto_release(EP)
 
 
+def test_sound_decoded_beside_the_combining_may_end_after_it(tmp_path):
+    """ADR 0042: the captures are combined in the first run, beside the decoding of their sound."""
+    prof, ws, _folder = _episode(tmp_path)
+    svc = Services(prof)
+    svc.save_app_prefs({"delete_captures": True})
+    steps = {**INTAKE[2], "stack-render": ("passed", "2099-12-01T03"), "efm-decode": ("passed", "2099-12-01T04")}
+    _jobs(ws, (*INTAKE[:2], steps))
+    assert svc.captures_auto_release(EP)
+
+
 @pytest.mark.parametrize("later", [
     ("intake-2", "2099-12-02T00", {"archive-download": ("passed", "2099-12-02T01"),           # another pressing: the
                                    "stack-reference": ("passed", "2099-12-02T02")}),           # master is the old one

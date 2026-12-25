@@ -65,16 +65,18 @@ DVD_COPY_TIP = ("The finished-file run waits for the copy and then reads only th
                 "is started. One that already began keeps reading the DVD where it is. If a copy fails, the run reads "
                 "the DVD where it is.\n\nThe copy goes along when the episode is handed to another machine.")
 AUTO_SHARE_TIP = (
-    "When a slower computer has combined an episode's captures, the combined picture, the sound and the DVD go to a "
-    "faster computer, which finishes the episode. Its work joins the queue there and starts when the files have arrived.\n\n"
-    "The other computer must have this on too, have nothing of its own to work on (downloads do not count), have the "
+    "When Download and prepare is done, the episode goes on to its finished file without a click: on a faster computer "
+    "that is free, or else in the queue here. Only the combined picture, the sound and the DVD are sent, never the "
+    "captures. The work joins the queue there and starts when the files have arrived.\n\n"
+    "If no DVD choice is recorded, the app asks for it first. An episode that already has finished work is not made again "
+    "by itself.\n\nThe other computer must have this on too, have nothing of its own to work on (downloads do not count), have the "
     "room for the whole episode, and be done sooner with the copying counted in. If it does not answer, the episode "
     "carries on here.\n\nNot sent: an episode with a review still open, one whose captures you chose to keep, and "
     "one side of a film on several sides.\n\nThe two parts of a two-part episode go together or not at all: both are "
-    "combined here first, and the other computer needs room for both.")
+    "prepared here first, and the other computer needs room for both.")
 AUTO_SHARE_CAPTURES_TIP = (
-    "An episode whose captures are prepared, and whose finished file is asked for, may go to a faster computer before it is "
-    "combined. About 400 GB are copied, so it only happens when the episode is done at least 15 minutes sooner than by "
+    "Only for an episode that was prepared by a version before December 25, 2026, when preparing did not combine the "
+    "captures yet. It may go to a faster computer before it is combined. About 400 GB are copied, so it only happens when the episode is done at least 15 minutes sooner than by "
     "combining it here and sending the rest then. The other computer needs this on too, and room for all the captures.\n\nNot for two-part "
     "episodes: their captures are always combined here.")
 DELETE_CAPTURES_TIP = ("Without asking, once an episode's captures are combined and its digital sound is chosen. Only captures "
@@ -724,11 +726,11 @@ class SettingsDialog(QDialog):
                               "use every core. Takes effect for tools started from now on."))
         form.addRow("Heavy jobs at once:", QLabel("1 (one stack/encode at a time; downloads run alongside)"))
         self.one_download = QCheckBox("Download one episode at a time")
-        self.one_download.setObjectName("one_download")
-        self.one_download.setChecked(bool(self.services.app_prefs()["one_download"]))
-        self.one_download.setToolTip("Two episodes downloading together share the connection, so both finish late. One "
-                                     "after the other, the first is ready for its next steps sooner. The others wait "
-                                     "in the queue; Start anyway on the Queue tab starts one beside it.\n\nWithin an "
+        self.one_download.setObjectName("downloads_in_turn")
+        self.one_download.setChecked(bool(self.services.app_prefs()["downloads_in_turn"]))
+        self.one_download.setToolTip("Off: every episode in the queue downloads at once, as long as there is room on the "
+                                     "drive. On: the others wait in the queue until the first is downloaded, and Start "
+                                     "anyway on the Queue tab starts one beside it.\n\nWithin an "
                                      "episode the app tries three and four files at once and keeps that only while it "
                                      "is faster.")
         form.addRow("Downloads:", self.one_download)
@@ -918,7 +920,7 @@ class SettingsDialog(QDialog):
                                               "developer_mode": self.developer.isChecked(),
                                               "skip_reviews": self.skip_reviews.isChecked(),
                                               "carry_on": self.carry_on.isChecked(),
-                                              "one_download": self.one_download.isChecked(),
+                                              "downloads_in_turn": self.one_download.isChecked(),
                                               "auto_share": self.auto_share.isChecked(),
                                               "auto_share_captures": self.auto_share_captures.isChecked(),
                                               "dvd_copy": self.dvd_copy.isChecked(),

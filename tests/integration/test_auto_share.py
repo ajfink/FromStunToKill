@@ -290,12 +290,12 @@ def test_the_setting_is_off_until_ticked_and_the_table_shows_the_space(two, qtbo
     dlg = SettingsDialog(a.services)
     qtbot.addWidget(dlg)
     assert dlg.pages["Folders"].isAncestorOf(dlg.auto_share) and not dlg.auto_share.isChecked()
-    assert dlg.pages["Processing"].isAncestorOf(dlg.one_download) and dlg.one_download.isChecked()
+    assert dlg.pages["Processing"].isAncestorOf(dlg.one_download) and not dlg.one_download.isChecked()
     dlg.auto_share.setChecked(True)
-    dlg.one_download.setChecked(False)
+    dlg.one_download.setChecked(True)
     dlg.save()
     prefs = a.services.app_prefs()
-    assert prefs["auto_share"] is True and prefs["one_download"] is False
+    assert prefs["auto_share"] is True and prefs["downloads_in_turn"] is True
 
     view = MachinesView(lambda: [])
     qtbot.addWidget(view)
@@ -338,11 +338,11 @@ def test_a_run_about_to_start_is_held_for_one_look_and_sent_with_its_captures(un
     assert b.auto.incoming(offer) and b.taken
 
 
-def test_with_only_the_first_setting_an_uncombined_episode_is_combined_here(uncombined):
+def test_with_only_the_first_setting_an_uncombined_episode_is_combined_here(uncombined, qtbot):
     a, b = uncombined
     a.services.save_app_prefs({"auto_share_captures": False})
     a.queue_runner.store.add(str(EP), "delivery")
-    assert a.auto.gate(str(EP), "delivery") == ""
+    qtbot.waitUntil(lambda: a.auto.gate(str(EP), "delivery") == "", timeout=5000)
     a.look()
     assert a.services.handoff_record(EP) is None
     assert a.services.auto_share_offer(EP)[1] == ["its captures are not combined yet"]

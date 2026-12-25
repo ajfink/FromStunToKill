@@ -830,7 +830,8 @@ class Services:
 
         plan = intake_plan(m.episode, download=bool(m.doc["sources"].get("archive_item")),
                            include_stack_reference=include_stack_reference, include_efm=expects_efm(m),
-                           rf_decode=is_rf_project(m) and not decoded(m))
+                           rf_decode=is_rf_project(m) and not decoded(m),
+                           dropouts_every_episode=self.dropouts_every_episode())
         # before a job is resumed too: S01E19's blocked download was resumed, so the count was never recorded and it
         # asked for the same 459 GiB again (Minty 2026-12-21, CP282)
         self.record_copies_choice(episode)
@@ -1942,9 +1943,66 @@ class Services:
         return sorted(p.name for p in d.iterdir() if (p / "state.json").is_file()) if d.is_dir() else []
 
     def intake_done(self, episode: str | EpisodeId) -> bool:
-        """Intake has produced what delivery needs (the stack reference): the main Run button offers delivery."""
-        m = self.workspace(episode).store.load()
-        return m.is_set("stack.reference") or bool(m.artifact("stack_master"))
+        """Intake has produced what delivery needs (the lined-up captures, and since ADR 0042 the combined picture): the
+        main Run button offers delivery. An episode whose intake was planned without combining is done as before."""
+        from fstk.workspace.capture_release import master_present
+
+        ws = self.workspace(episode)
+        m = ws.store.load()
+        if not (m.is_set("stack.reference") or m.artifact("stack_master")):
+            return False
+        return self._intake_combined(episode) is not False or master_present(self.profile, ws.episode, m)
+
+    def _intake_combined(self, episode: str | EpisodeId) -> bool | None:
+        """The newest intake here that combines the captures has done so. None: no intake here combines them."""
+        for job in reversed([j for j in self.jobs(episode) if j.startswith("intake-")]):
+            with contextlib.suppress(OSError, ValueError, FstkError):
+                steps = self.job_state(episode, job).get("steps") or {}
+                if (st := next((st for st in steps.values() if st.get("stage") == "stack-render"), None)) is not None:
+                    return st.get("status") == "passed"
+        return None
+
+    def combined_here(self, episode: str | EpisodeId) -> bool:
+        """Intake on this computer combined the captures, and the master is here."""
+        from fstk.workspace.capture_release import master_present
+
+        ws = self.workspace(episode)
+        return bool(self._intake_combined(episode)) and master_present(self.profile, ws.episode, ws.store.load())
+
+    def prepared(self, episode: str | EpisodeId) -> bool:
+        """Every step of the newest intake here has passed."""
+        jobs = [j for j in self.jobs(episode) if j.startswith("intake-")]
+        with contextlib.suppress(OSError, ValueError, FstkError):
+            steps = self.job_state(episode, jobs[-1]).get("steps") if jobs else None
+            return bool(steps) and all(st.get("status") == "passed" for st in steps.values())
+        return False
+
+    def finish_after_prepare(self, episode: str | EpisodeId) -> tuple[list[Path], str]:
+        """(the finished-file plans to queue now that ``episode`` is prepared, else why none: "" = nothing to say,
+        "dvd" = the DVD choice is missing). Both parts of a two-part story are queued together, in story order, once
+        both are prepared: so they can still go to a faster computer together (ADR 0038, 0042)."""
+        from fstk.workspace.episodes import pair_of
+
+        ep = EpisodeId.parse(str(episode))
+        link = pair_of(self.workspace(ep).store.load())
+        parts = [EpisodeId.parse(p) for p in link["parts"]] if link else [ep]
+        for part in parts:
+            if not self.workspace(part).store.exists() or self.frozen_reason(part):
+                return [], f"{part}, the other part, is not on this computer" if part != ep else ""
+            if not self.prepared(part):
+                return [], f"the finished files are made once {part}, the other part, is prepared too" if part != ep else ""
+        if any(self.dvd_status(p)["state"] == "unset" for p in parts):
+            return [], "dvd"
+        paths = []
+        for part in parts:
+            if self.run_blocker(part):
+                continue                                          # it is in the queue already
+            path = self.write_delivery_plan(part)
+            if self.may_overwrite(part) and self.would_overwrite(path):
+                return [], (f"{part} has finished work already, so it is not made again by itself: press "
+                            "Make the finished file")
+            paths.append(path)
+        return paths, ""
 
     def decision_history(self, episode: str | EpisodeId) -> list[dict]:
         """Every review decision recorded for the episode, newest first: {"review", "decision", "actor", "utc",
@@ -2628,7 +2686,8 @@ class Services:
         if any(status != "passed" for _start, status, _done in newest.values()) or "stack-render" not in newest:
             return False
         made = newest.pop("stack-render")[2]
-        return bool(made) and all(done <= made for _start, _status, done in newest.values())
+        # what it was made from; the sound is decoded beside it and may end later
+        return bool(made) and all(done <= made for stage, (_start, _status, done) in newest.items() if stage != "efm-decode")
 
     def release_captures(self, episode: str | EpisodeId, *, actor: str, passed: tuple[str, str] | None = None):
         """Delete the captures the plan lists (checked again now) and record it. Returns ``Released``."""
@@ -2877,6 +2936,7 @@ class Services:
     def space_forecast(self):
         """Does the waiting queue fit on its drives? (``workspace.forecast.Forecast``; measured figures only)."""
         from fstk.workflow.queue import QUEUED
+        from fstk.workspace import copies
         from fstk.workspace.forecast import Need, download_need, forecast
         from fstk.workspace.space import SpaceLedger
 
@@ -2904,6 +2964,10 @@ class Services:
                 folder = self.profile.episode_downloads(ep, sources)
                 size = self._copies_bound(m, int(size))
                 needs.append(Need(label, folder, download_need(int(size), folder)))
+                if not m.artifact("stack_master"):         # about half of one capture (S02E08: 77 GiB each, master 33)
+                    count = copies.episode_count(m) or len((sources.get("catalog") or {}).get("capture_labels") or []) or 5
+                    needs.append(Need(f"{label} (combine)", self.profile.root("prores", ep),
+                                      round(size / 2**30 / count / 2, 1)))
             elif it.kind in ("delivery", "reencode"):
                 if it.episode in intake_waiting:
                     unknown.append(label)                      # its master size is measured by that intake
@@ -2986,7 +3050,7 @@ class Services:
     def download_queues(self, episode: str) -> bool:
         """Must this episode's download wait while another episode's runs here (Settings › Processing)? Not when it
         has nothing left to fetch: a local capture folder, or a run whose download is done."""
-        if not self.app_prefs()["one_download"]:
+        if not self.app_prefs()["downloads_in_turn"]:
             return False
         ep = EpisodeId.parse(str(episode))
         if not self.workspace(ep).store.load().doc["sources"].get("archive_item"):
@@ -3026,7 +3090,7 @@ class Services:
                  "skip_reviews": False,       # no step waits for a person's judgment (ADR 0031)
                  "auto_share": False,         # send episodes to faster computers, take them from slower ones (ADR 0036)
                  "auto_share_captures": False,        # … also before they are combined, with their captures
-                 "one_download": True,        # one episode's captures download at a time (ADR 0035)
+                 "downloads_in_turn": False,  # one episode's captures download at a time (ADR 0035; off since CP314)
                  "carry_on": True,            # the run works on while a review waits, and redoes it if rejected (ADR 0034)
                  "delete_captures": False,    # delete an episode's captures by itself once nothing needs them (CP301)
                  "dvd_copy": False,           # copy a chosen DVD into the episode's working folder (CP301)
@@ -3038,6 +3102,10 @@ class Services:
                  "volume_advice_seen": [],
                  "how_to_seen": []}            # kinds of review whose "What to look for" was shown once (CP273)
 
+    #: settings of older versions. "one_download" was on by default and every saved Settings wrote it down, so what is
+    #: saved does not say that anybody chose it
+    RETIRED_PREFS = frozenset({"one_download"})
+
     def dropouts_every_episode(self) -> bool:
         """The app setting runs Orc's Dropout Correction on stacked episodes too (CP216)."""
         from fstk.workflow.plans import dropouts_setting
@@ -3045,7 +3113,7 @@ class Services:
         return dropouts_setting(self.profile.ui)
 
     def app_prefs(self) -> dict[str, Any]:
-        return {**self.APP_PREFS, **(self.profile.ui or {})}
+        return {**self.APP_PREFS, **{k: v for k, v in (self.profile.ui or {}).items() if k not in self.RETIRED_PREFS}}
 
     def save_app_prefs(self, prefs: dict[str, Any]) -> None:
         from fstk.tools.process import PRIORITIES
@@ -3077,8 +3145,8 @@ class Services:
             raise FstkError("auto_share must be true or false")
         if not isinstance(merged["auto_share_captures"], bool):
             raise FstkError("auto_share_captures must be true or false")
-        if not isinstance(merged["one_download"], bool):
-            raise FstkError("one_download must be true or false")
+        if not isinstance(merged["downloads_in_turn"], bool):
+            raise FstkError("downloading one episode at a time is on or off")
         if not isinstance(merged["carry_on"], bool):
             raise FstkError("carrying on while a review waits is on or off")
         if not isinstance(merged["skip_reviews"], bool):
@@ -3735,7 +3803,7 @@ class Services:
         if decision(ws.state_dir):
             return None, ["you chose to keep its captures here"]
         kind, stages = self.remaining_stages(ep)
-        if just_combined:
+        if just_combined or self.combined_here(ep):
             stages = [s for s in stages if s != COMBINE]
         if kind != "delivery" or not stages:
             return None, ["its captures are not prepared yet" if stages else "nothing is left to do"]
@@ -3744,6 +3812,8 @@ class Services:
             return None, ["its captures are not combined yet"]
         if with_captures and not captures_needed(m, master_present=master_present(self.profile, ep, m)):
             return None, ["it is combined already"]             # it came from another computer that way
+        if not with_captures and (needs := captures_needed(m, master_present=True)):
+            return None, [f"its captures are still needed here: {needs}"]
         rows = [r for r in tree.media_inventory(ep) if r.get("needed", True)]
         captures = [r for r in rows if r.get("capture")]
         if with_captures:
@@ -3789,7 +3859,7 @@ class Services:
                 return None, [f"{which} is already past combining"]
             if expects_efm(m) and not m.is_set("audio.capture"):
                 return None, [f"the disc sound of {which} is not chosen yet, so its captures are still needed here"]
-            uncombined = COMBINE in left and ep != just_combined
+            uncombined = COMBINE in left and ep != just_combined and not self.combined_here(ep)
             if uncombined and not captures_needed(m, master_present=master_present(self.profile, ep, m)):
                 return None, [f"{which} is combined already"]        # they came from another computer that way
             if uncombined and n == 1:
@@ -3922,15 +3992,14 @@ class Services:
 
     def remaining_stages(self, episode: str | EpisodeId) -> tuple[str, list[str]]:
         """("intake" | "delivery", the stages still to run): the next run's plan minus the steps its newest job of
-        that kind already passed."""
+        that kind already passed. (A master that intake made is still listed; see ``combined_here``.)"""
         from fstk.workflow.plans import delivery_plan, intake_plan
 
         ep = episode if isinstance(episode, EpisodeId) else EpisodeId.parse(str(episode))
         m = self.workspace(ep).store.load()
         kind = "delivery" if self.intake_done(ep) else "intake"
         try:
-            plan = (delivery_plan(m) if kind == "delivery"
-                    else intake_plan(ep, download=bool((m.doc.get("sources") or {}).get("archive_item"))))
+            plan = (delivery_plan(m) if kind == "delivery" else intake_plan(ep, download=bool((m.doc.get("sources") or {}).get("archive_item"))))
         except FstkError:
             return kind, []
         passed: set[str] = set()

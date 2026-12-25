@@ -42,6 +42,19 @@ def captures_needed(manifest, *, master_present: bool) -> str | None:
 
     if expects_efm(manifest) and not manifest.is_set("audio.capture"):
         return "the EFM audio is not decoded and chosen yet"
+    return _sound_still_in_the_captures(manifest)
+
+
+def _sound_still_in_the_captures(manifest) -> str | None:
+    """Analog and AC-3 sound is read from beside the captures by the finished-file run, not by intake."""
+    from fstk.stages.ac3sound import needs_ac3
+    from fstk.stages.soundtracks import captures_with_analogue
+
+    if manifest.get("mode.dvd_reference_available") is not True and captures_with_analogue(manifest) \
+            and not manifest.is_set("audio.sound_tracks"):
+        return "the disc's analog sound is not taken from them yet"
+    if needs_ac3(manifest.episode, manifest) and not manifest.is_set("audio.ac3"):
+        return "the disc's Dolby Digital sound is not taken from them yet"
     return None
 
 

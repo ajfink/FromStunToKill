@@ -83,9 +83,11 @@ including offline install kits for more machines: [`INSTALL.md`](INSTALL.md).
 1. **Add an episode or film.** Pick one from the Archive catalog, or choose "Add from folder…" for your own captures.
 2. **Point it at the DVD** of the same program, if you have one. It is optional; without it the app delivers
    from the LaserDisc alone.
-3. **Download and prepare.** This fetches the captures, lines them up and decodes their sound.
-4. **Make the finished file.** This does everything from combining the captures to the checked file. Steps run from the
-   queue, and each shows its progress. A step whose result is still current is not run twice.
+3. **Download and prepare.** This fetches the captures, lines them up, decodes their sound and combines them into one
+   master. After that the captures are no longer needed.
+4. **Make the finished file.** This does everything from the master to the checked file. Steps run from the
+   queue, and each shows its progress. A step whose result is still current is not run twice. With automatic sending
+   turned on, this starts by itself: on a faster computer of yours that is free, or here.
 5. **Answer the reviews.** Some decisions need a person, such as the check that picture and sound are in sync. By default
    the run carries on with its own result meanwhile, and does that work again if you reject it. In Settings you can make
    it wait for you instead, or skip reviews altogether.

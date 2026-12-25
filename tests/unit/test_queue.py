@@ -806,12 +806,25 @@ def test_one_episode_downloads_at_a_time_unless_started_anyway(tmp_path, monkeyp
     over.set()
 
 
+def test_downloads_run_together_also_where_the_old_default_was_saved(tmp_path):
+    """Owner 2026-12-25: "get rid of the one download at a time default rule"."""
+    from types import SimpleNamespace
+
+    from fstk.ui.services import Services
+
+    svc = SimpleNamespace(APP_PREFS=Services.APP_PREFS, RETIRED_PREFS=Services.RETIRED_PREFS,
+                          profile=SimpleNamespace(ui={"one_download": True, "auto_share": True}))
+    prefs = Services.app_prefs(svc)
+    assert prefs["downloads_in_turn"] is False and prefs["auto_share"] is True
+    assert set(prefs) == set(Services.APP_PREFS)                      # so that the next Settings save is not refused
+
+
 def test_what_still_downloads_is_told_from_the_newest_run(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
     from fstk.ui.services import Services
 
-    doc, state, prefs = {"archive_item": "x"}, {}, {"one_download": True}
+    doc, state, prefs = {"archive_item": "x"}, {}, {"downloads_in_turn": True}
     svc = SimpleNamespace(app_prefs=lambda: prefs, jobs=lambda ep: ["delivery-1", "intake-1", "intake-2"],
                           workspace=lambda ep: SimpleNamespace(store=SimpleNamespace(load=lambda: SimpleNamespace(
                               doc={"sources": doc}))),
@@ -821,10 +834,10 @@ def test_what_still_downloads_is_told_from_the_newest_run(tmp_path, monkeypatch)
     assert Services.download_queues(svc, "DS9:S02E04") is True
     state["intake-2"]["steps"]["download"]["status"] = "passed"
     assert Services.download_queues(svc, "DS9:S02E04") is False
-    prefs["one_download"] = False
+    prefs["downloads_in_turn"] = False
     state["intake-2"]["steps"]["download"]["status"] = "interrupted"
     assert Services.download_queues(svc, "DS9:S02E04") is False
-    prefs["one_download"] = True
+    prefs["downloads_in_turn"] = True
     doc.clear()
     assert Services.download_queues(svc, "DS9:S02E04") is False
 

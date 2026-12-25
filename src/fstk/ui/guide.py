@@ -37,8 +37,9 @@ STAGE_LINES: dict[str, str] = {
 
 #: (term as the app used to say it, the plain word now used, what it means)
 GLOSSARY: list[tuple[str, str, str]] = [
-    ("Intake", "Download and prepare", "Downloads the captures, lines them up and decodes their digital sound."),
-    ("Delivery", "Make the finished file", "Everything from combining the captures to the checked file."),
+    ("Intake", "Download and prepare", "Downloads the captures, lines them up, decodes their digital sound and "
+                                       "combines them. After that the captures are not needed any more."),
+    ("Delivery", "Make the finished file", "Everything from the combined picture to the checked file."),
     ("Workspace", "Your list", "The app's records for one episode; adding an episode creates them."),
     ("Capture", "Capture", "One recording of the disc, played on one player. Several captures of the same disc "
                            "are combined."),
@@ -88,7 +89,7 @@ def how_it_works_html() -> str:
             "them by itself and stops only when it needs you.</p>"
             + stages_html() +
             "<p><b>Two parts.</b> <i>Download and prepare</i> does the first part (download, list and line up the "
-            "captures, decode the digital sound). <i>Make the finished file</i> does the rest. The Run button "
+            "captures, decode the digital sound, combine the captures). <i>Make the finished file</i> does the rest. The Run button "
             "always offers the next one.</p>"
             "<p><b>When it needs you.</b> The episode list shows <i>needs you</i>, the banner says what to do, and "
             "the Reviews tab has the pictures or sound to judge, with a short list of what to look for.</p>"

@@ -636,7 +636,7 @@ def cmd_share_reclaim(args) -> int:
 
 def cmd_plan_intake(args) -> int:
     from fstk.core.fsio import atomic_write_json
-    from fstk.workflow.plans import expects_efm, intake_plan
+    from fstk.workflow.plans import dropouts_setting, expects_efm, intake_plan
 
     ws = _workspace(args, args.episode)
     m = ws.store.load()
@@ -644,7 +644,8 @@ def cmd_plan_intake(args) -> int:
     from fstk.stages.rfdecode import decoded, is_rf_project
 
     plan = intake_plan(m.episode, download=download, include_stack_reference=not args.no_stack,
-                       include_efm=expects_efm(m) and not args.no_efm, rf_decode=is_rf_project(m) and not decoded(m))
+                       include_efm=expects_efm(m) and not args.no_efm, rf_decode=is_rf_project(m) and not decoded(m),
+                       dropouts_every_episode=dropouts_setting(ws.profile.ui))
     out = Path(args.out) if args.out else ws.state_dir / "plans" / f"{plan['job']}.plan.json"
     atomic_write_json(out, plan)
     _print(args, {"plan": str(out), "steps": [s["stage"] for s in plan["steps"]]},
@@ -776,14 +777,14 @@ def build_parser() -> argparse.ArgumentParser:
     sr.set_defaults(func=cmd_share_reclaim)
 
     pl = sub.add_parser("plan").add_subparsers(dest="sub", required=True)
-    pi2 = pl.add_parser("intake", help="write an intake plan (download → inventory → stack reference)")
+    pi2 = pl.add_parser("intake", help="write an intake plan (download → inventory → stack reference → stack render)")
     pi2.add_argument("episode")
     pi2.add_argument("--out")
     pi2.add_argument("--no-download", action="store_true")
     pi2.add_argument("--no-stack", action="store_true")
     pi2.add_argument("--no-efm", action="store_true", help="leave out EFM decode/selection")
     pi2.set_defaults(func=cmd_plan_intake)
-    pd = pl.add_parser("delivery", help="write the plan from stack render to QC (DVD or no-DVD route)")
+    pd = pl.add_parser("delivery", help="write the plan from the combined master to QC (DVD or no-DVD route)")
     pd.add_argument("episode")
     pd.add_argument("--out")
     pd.set_defaults(func=cmd_plan_delivery)

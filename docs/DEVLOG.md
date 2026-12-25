@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP313 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP314 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP312 (CP307–312 pushed 2026-12-24 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP314 (Claude): "Download and prepare" also combines the captures, and a prepared episode goes on by itself, on a faster free computer or here (ADR 0042); downloads no longer wait for each other.
 - CP313 (Claude): after a hand-off the sender deletes only what the other computer copied; S02E08's captures were lost this way (ADR 0041).
 - CP312 (Claude): a hand-off can be canceled on either computer until the other one has every file (ADR 0040).
 - CP311 (Claude): a DVD that cannot be read to its end no longer gives a 5.1 with silence in it; a check for files finished before; saving waits its turn; one way to start tools; GitHub renders a real QTGMC repair (ADR 0039).
@@ -5776,3 +5777,14 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - Canceling a hand-off had the same mistake for a drive that came back between the takeover and the copy: fixed.
 - Tried with two simulated computers that share a drive under two names (`tests/integration/test_same_files.py`); the first of them failed before the fix the way S02E08 did.
 - Full suite on Linux: 1808 passed, 6 skipped; ruff passed.
+
+## CP314 — prepared means combined, and it goes on by itself (2026-12-25, ADR 0042)
+
+- **Owner:** the combined master is made in "Download and prepare", so that an episode is ready to move when that ends. Then a free, faster computer gets the master and what belongs to it, not the captures, and adds "Make the finished file" to its queue; when this computer is the fastest, it adds it to its own.
+- `stack-render` is the last step of the intake plan. The delivery plan keeps it and takes the master over from intake without reading it (`Engine._carry_master`).
+- `AutoShare.prepared` queues the finished file when intake is done; the queue's `gate` now looks for a faster computer before every finished-file run, not only with the second setting. It applies with "Send episodes to a faster computer…" on.
+- Not by itself: no DVD choice (asked for, then it goes on), finished work that would be replaced, the other part of a two-part story not prepared.
+- **Found on the way, fixed:** a master was reused after a capture was added when the number of frames was the same. Analog and AC-3 sound without a DVD is read from beside the captures after combining, but the captures counted as no longer needed. A step taken over twice (from run to run to run) ran again.
+- **Owner:** "get rid of the one download at a time default rule, it doesn't seem to be helping". Off by default, also where the old default was saved. The setting stays in Settings > Processing.
+- Tried with simulated computers and a stand-in for Orc; not yet with a real episode.
+- Full suite on Linux: 1824 passed, 6 skipped; ruff passed.

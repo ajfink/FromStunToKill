@@ -2,7 +2,7 @@
 
 Owner decisions (2026-11-23):
 * one heavy job (stack, decode, encode) at a time — enforced across every run by ``engine.HEAVY`` — while
-  queued episodes may already be downloading; downloads run one episode at a time (ADR 0035; the setting can turn that off) and within free space, not by
+  queued episodes may already be downloading; downloads run beside each other within free space (a setting makes them take turns, ADR 0035), not by
   ``max_active``;
 * the queue never stalls: an item that needs a review, is blocked (e.g. disk space) or fails is flagged and
   the queue moves on; **Retry** resumes that item's own job where it stopped;
@@ -512,7 +512,7 @@ EngineFactory = Callable[..., Any]                          # (plan_path, events
 
 class QueueRunner:
     """Starts queued items in order. Up to ``max_active`` items run at once (default 2), not counting intake items
-    that are still downloading: those run one episode at a time (``download_queues``). One item per episode."""
+    that are still downloading: those run beside each other, or in turn (``download_queues``). One item per episode."""
 
     def __init__(self, store: QueueStore, *, planner: Planner, engine_factory: EngineFactory,
                  timings=None, max_active: int = 2, on_change: Callable[[str], None] | None = None,
@@ -628,8 +628,8 @@ class QueueRunner:
         return dl is not None and dl.get("status") not in ("passed", "skipped")
 
     def download_wait(self, item: Item) -> str:
-        """Why this download does not start yet ("" = it may): another episode's is running, and one after the other
-        each is here sooner than two sharing the line (ADR 0035)."""
+        """Why this download does not start yet ("" = it may): another episode's is running, and Settings says that
+        they take turns (ADR 0035)."""
         if item.kind != "intake" or item.status != QUEUED or self.download_queues is None \
                 or item.id in self._download_beside:
             return ""

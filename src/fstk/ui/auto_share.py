@@ -1,11 +1,12 @@
-"""Episodes that go to a faster computer by themselves, and the ones that arrive (ADR 0036).
+"""Episodes that go to a faster computer by themselves, and the ones that arrive (ADR 0036, 0042).
 
 The decisions are ``workspace.auto_share``'s; the hand-off, the copying, the checks, the receipt and the removal of the
 sender's copy are the ordinary hand-off's. This is only what a person would do by hand:
 
-* sending: at the moment a run has combined the captures, or for an episode that waits here (with the second setting also
-  one not combined yet, asked just before its run would start), ask where it should go; let the run end there; hand it
-  over;
+* an episode is prepared (downloaded, lined up, combined, its sound chosen): put its finished file in the queue here, and
+  before that starts, ask where it should go: a faster computer that is free, or this one;
+* sending: also at the moment a run has combined the captures (an episode prepared before ADR 0042), or for an episode
+  that waits here (with the second setting also one not combined yet); let the run end there; hand it over;
 * taking: answer such a hand-off at once, yes or no, from what is true here now;
 * nobody took it, or it was refused: take it back and carry on here.
 
@@ -63,6 +64,7 @@ class AutoShare:
         self._answered: set[tuple] = set()           # hand-offs of two parts, answered with their other part
         self._busy = self._once_more = False         # one look at a time
         self._said: dict[str, str] = {}              # episode → why it stays, as last written in the log
+        self._needs_dvd: set[str] = set()            # prepared; its finished file waits for the DVD choice only
 
     @property
     def services(self):
@@ -70,6 +72,49 @@ class AutoShare:
 
     def on(self) -> bool:
         return bool(self.services.app_prefs()["auto_share"]) and self.w.profile_has_shared()
+
+    # ------------------------------------------------------------------ prepared: on to the finished file
+    def prepared(self, episode: str) -> None:
+        """"Download and prepare" ended with everything done: the finished file joins the queue without a click. The
+        queue asks ``gate`` before it starts, and that sends it to a faster computer when one is free."""
+        if self.on():
+            load_async(lambda: self._what_next(episode), lambda out: self._go_on(episode, *(out or ([], ""))), self.w)
+
+    def _what_next(self, episode: str) -> tuple[list, str]:
+        try:
+            return self.services.finish_after_prepare(episode)
+        except (FstkError, OSError, ValueError) as exc:
+            LOG.warning("automatic sending: %s is prepared, its finished file cannot be queued: %s", episode, exc)
+            return [], f"its finished file could not be queued: {exc}"
+
+    def _go_on(self, episode: str, plans: list, why: str) -> None:
+        self._needs_dvd.discard(episode)
+        if why == "dvd":
+            self._needs_dvd.add(episode)
+            text = f"{episode} is prepared. Choose its DVD, or say that there is none: then it goes on by itself."
+            self.w.append_log(text, "warn")
+            self.w.notify("Choose the DVD", text)
+            if self.w.episode == episode:
+                self.w.set_banner(text, "warn", [("Choose DVD…", self.w.open_dvd)], kind="needs")
+            return
+        if why:
+            self.w.append_log(f"{episode} is prepared: {why}")
+        if not plans:
+            return
+        names = [self.services.enqueue_plan(p)[0].episode for p in plans]
+        if self.w.queue_runner.store.running:                # a queue somebody stopped stays stopped
+            with contextlib.suppress(FstkError):
+                self.w.queue_runner.start()
+        self.w.append_log(f"{' and '.join(names)} prepared: the finished file is in the queue")
+        self.w.queue_panel.refresh()
+
+    def dvd_chosen(self, episode: str) -> None:
+        if episode in self._needs_dvd:
+            self.prepared(episode)
+
+    def asked_here(self, episode: str) -> None:
+        """Somebody starts the finished file now: it is not started a second time once the DVD is chosen."""
+        self._needs_dvd.discard(episode)
 
     # ------------------------------------------------------------------ sending
     def decide(self, episode: str, stage: str) -> bool:
@@ -158,9 +203,7 @@ class AutoShare:
         with self._lock:
             if time.monotonic() - self._looked.get(episode, -1e9) < LOOK_AGAIN_S:
                 return ""
-        # combined already, a two-part story is asked about here too: once Part I goes on it stays
-        if not self.on() or not self._may_offer(episode) or not (
-                self.services.shares_captures() or len(self._parts(episode)) == 2):
+        if not self.on() or not self._may_offer(episode):
             return ""
         with self._lock:
             self._looking.add(episode)

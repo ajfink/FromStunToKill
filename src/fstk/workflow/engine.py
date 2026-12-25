@@ -547,15 +547,36 @@ class Engine:
                 continue
             if taken and (best is None or (len(taken), donor) > best[:2]):
                 best = (len(taken), donor, taken)
-        if best is None:
-            return
-        _, donor, taken = best
-        for sid, st in taken.items():
-            self.state["steps"][sid] = {**st, "status": "passed", "carried_from": donor}
-        self._emit("steps-carried-over", donor=donor, steps=sorted(taken))
+        if best is not None:
+            _, donor, taken = best
+            for sid, st in taken.items():
+                self.state["steps"][sid] = {**st, "status": "passed", "carried_from": st.get("carried_from") or donor}
+            self._emit("steps-carried-over", donor=donor, steps=sorted(taken))
+        if kind == "delivery":
+            self._carry_master(plans_dir)
 
-    def _adoptable(self, donor: str, donor_plan: dict, donor_state: dict) -> dict[str, dict]:
+    def _carry_master(self, plans_dir: Path) -> None:
+        """A delivery takes over the master that intake made (ADR 0042) in place of reading all of it to check it."""
+        todo = [s for s in self.plan["steps"]
+                if s["stage"] == COMBINE_STAGE and self.state["steps"][s["id"]]["status"] == "pending"]
+        if not todo or (todo[0].get("params") or {}).get("replace_existing_master"):
+            return
+        for donor_dir in sorted(plans_dir.glob("intake-*"), reverse=True):
+            with contextlib.suppress(OSError, ValueError, KeyError, FstkError):
+                plan, state = read_json(donor_dir / "plan.json"), read_json(donor_dir / "state.json")
+                if not any(s["stage"] == COMBINE_STAGE for s in plan["steps"]):
+                    continue
+                taken = self._adoptable(donor_dir.name, plan, state, only=todo[0]["id"])
+                for sid, st in taken.items():
+                    self.state["steps"][sid] = {**st, "status": "passed", "carried_from": donor_dir.name}
+                    self._emit("steps-carried-over", donor=donor_dir.name, steps=[sid])
+                return                                       # the newest that combined: an older one is out of date
+
+    def _adoptable(self, donor: str, donor_plan: dict, donor_state: dict, only: str = "") -> dict[str, dict]:
+        """``only``: this one step of a run of another kind, whose params say the same in another way."""
         def same(a: dict, b: dict) -> bool:
+            if only:
+                return a["id"] == only and a["stage"] == b["stage"]
             pa = {k: v for k, v in (a.get("params") or {}).items() if k not in self.VOLATILE_PARAMS}
             pb = {k: v for k, v in (b.get("params") or {}).items() if k not in self.VOLATILE_PARAMS}
             return a["stage"] == b["stage"] and pa == pb
@@ -593,7 +614,8 @@ class Engine:
                     if not self.ws.approvals.status(stage.review, manifest=m, expected_evidence=outputs).satisfied:
                         continue
                 keys = st["committed"] if "committed" in st else [k for k in stage.writes if m.is_set(k)]
-                if not all(_committed_by(m, k, donor, sid) for k in keys):
+                # by the job that ran it: the donor may have taken it over itself (the master from intake)
+                if not all(_committed_by(m, k, st.get("carried_from") or donor, sid) for k in keys):
                     continue
                 arts = st.get("committed_artifacts")
                 if arts is None:
@@ -1292,6 +1314,7 @@ _HELD_KEYS = ("inputs", "outputs", "committed", "committed_artifacts", "report",
               "review_needed", "review_skipped", "review_open")
 #: the standard plans (workflow/plans.py); a new one keeps still-valid finished steps of an earlier one of its kind
 CARRY_OVER_KINDS = ("intake", "delivery")
+COMBINE_STAGE = "stack-render"
 
 
 def restart_from(plan: dict[str, Any], state: dict[str, Any], step_id: str, manifest, *, actor: str) -> list[str]:

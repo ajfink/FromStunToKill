@@ -20,8 +20,12 @@ def expects_efm(manifest) -> bool:
 
 def intake_plan(episode: str | EpisodeId, *, download: bool, job: str | None = None,
                 include_stack_reference: bool = True, include_efm: bool = True,
-                rf_decode: bool = False) -> dict[str, Any]:
-    """download → inventory → (stack-reference ∥ efm-decode) → efm-select.
+                rf_decode: bool = False, dropouts_every_episode: bool = False) -> dict[str, Any]:
+    """download → inventory → (stack-reference → stack-render ∥ efm-decode) → efm-select.
+
+    The captures are combined here (ADR 0042): when this ends, nothing left to do reads them, and the episode can go
+    on here or on a faster computer. ``dropouts_every_episode`` as for ``delivery_plan``; how much the master takes
+    and whether its dropouts are corrected is worked out by the step, from what the steps before it measured.
 
     EFM decoding only needs the inventory, so it runs beside the stack-reference refresh loop
     (different resources permitting). Selection needs both: ``audio.pad_frames`` comes from the
@@ -43,6 +47,9 @@ def intake_plan(episode: str | EpisodeId, *, download: bool, job: str | None = N
         if include_stack_reference:
             steps.append({"id": "efm-select", "stage": "efm-select", "params": {},
                           "after": ["stack-reference", "efm-decode"]})
+    if include_stack_reference:
+        steps.append({"id": "stack-render", "stage": "stack-render", "after": ["stack-reference"],
+                      "params": {"measured": True, **({"dropouts_every_episode": True} if dropouts_every_episode else {})}})
     plan = {"schema": PLAN_SCHEMA, "episode": ep.canonical,
             "job": job or f"intake-{ep.slug}-{utc_stamp()[:15].lower()}", "steps": steps}
     validate_plan(plan)
@@ -56,6 +63,13 @@ MASTER_BYTES_PER_STACK_FRAME = 500_000     # FFV1 10-bit 4:2:2: 415 KB/frame mea
 ENCODE_BYTES_PER_OUTPUT_FRAME = 110_000
 
 
+def master_estimate(stack_frames: int) -> dict[str, Any]:
+    """The size params of ``stack-render`` for an episode of this many stacked frames."""
+    return {"planned_gib": round(stack_frames * MASTER_BYTES_PER_STACK_FRAME / 2**30, 2),
+            "estimate_basis": f"{stack_frames} stack frames × {MASTER_BYTES_PER_STACK_FRAME} B "
+                              "(S01E20 FFV1 measured 415 KB/frame, ProRes 287 KB)"}
+
+
 def dropouts_setting(prefs: dict[str, Any] | None) -> bool:
     """The app setting "Correct dropouts on stacked episodes too": on unless unticked ("single"). "auto" is what
     every computer saved while off was the default, whether or not the person ever looked at it: it now means on."""
@@ -63,7 +77,8 @@ def dropouts_setting(prefs: dict[str, Any] | None) -> bool:
 
 
 def delivery_plan(manifest, *, job: str | None = None, dropouts_every_episode: bool = False) -> dict[str, Any]:
-    """Everything after intake, in order, for the episode's DVD choice.
+    """Everything after intake, in order, for the episode's DVD choice. ``stack-render`` is here too: normally intake
+    made the master and the step is taken over or only checks it; it combines an episode prepared before ADR 0042.
 
     DVD:    stack-render → dvd-probe → dvd-alignment → cadence-evidence → video-trim →
             dvd-ld-audio → dvd-retime → frame-fixes → video-quality → encode-final → remux → qc-report →
@@ -87,7 +102,6 @@ def delivery_plan(manifest, *, job: str | None = None, dropouts_every_episode: b
     stack_frames = manifest.get("stack.frames")
     if not stack_frames:
         raise FstkError("Download and prepare this episode first: the combined picture has not been measured yet (stack.frames)")
-    master_gib = stack_frames * MASTER_BYTES_PER_STACK_FRAME / 2**30
     from fstk.media.rates import project_rates
 
     out_frames = manifest.get("video.frames") or int(stack_frames * project_rates(manifest).per_master)
@@ -101,8 +115,7 @@ def delivery_plan(manifest, *, job: str | None = None, dropouts_every_episode: b
 
     # only named when on: a param added to every plan would make every finished episode's master step run again
     correct = dropout_correction_reason(manifest, every_episode=dropouts_every_episode)
-    add("stack-render", "stack-render", [], planned_gib=round(master_gib, 2),
-        estimate_basis=f"{stack_frames} stack frames × {MASTER_BYTES_PER_STACK_FRAME} B (S01E20 FFV1 measured 415 KB/frame, ProRes 287 KB)",
+    add("stack-render", "stack-render", [], **master_estimate(stack_frames),
         **({"dropout_correct": True, "dropout_correct_why": correct} if correct else {}))
     from fstk.stages.soundtracks import has_digital, needs_sound_step
 

@@ -21,6 +21,7 @@ from fstk.workspace.episodes import create_from_catalog
 from tests.integration.test_archive_http import Server
 from tests.integration.test_efm_stages import FakeOrc as SoundOrc
 from tests.integration.test_intake_flow import _copies_item
+from tests.unit.test_stack_stages import FakeFF
 from tests.unit.test_stack_stages import FakeOrc as StackOrc
 
 EP = EpisodeId.parse("DS9:S02E18")
@@ -47,6 +48,9 @@ class Orc(SoundOrc):
             error, self.align = self.align, None
             raise error
         return self.stack.refresh(project, only=only, **kw)
+
+    def process_project(self, project, **kw):
+        return self.stack.process_project(project, **kw)
 
 
 class Client(ArchiveClient):
@@ -94,13 +98,19 @@ def saved_sound(profile) -> dict:
     return json.loads(p.read_text())["captures"] if p.is_file() else {}
 
 
-def run(profile, orc, until, job="intake-early", **kw):
+def run(profile, orc, until, job="intake-early", on_event=None, **kw):
     server, events = Server(files=_copies_item()), []
+
+    def event(ev):
+        events.append(ev)
+        if on_event:
+            on_event(ev)
+
     client = Client(base_url=server.url, retry_delay=0.01, until=until)
     try:
         plan = intake_plan(EP, download=True, job=job, **kw)
-        state = Engine(profile, plan, actor="op", events=events.append,
-                       tool_overrides={"archive": client, "orc": orc}).run()
+        state = Engine(profile, plan, actor="op", events=event,
+                       tool_overrides={"archive": client, "orc": orc, "ffmpeg": FakeFF()}).run()
     finally:
         server.close()
     return state, events, client
@@ -127,13 +137,20 @@ def test_the_first_capture_is_decoded_and_lined_up_while_the_last_one_downloads(
 
 
 def test_it_runs_beside_the_heavy_work_of_another_episode(profile, store):
-    """ADR 0033: with the heavy slot needed, nothing would be prepared on a computer that is encoding."""
-    other = object()
+    """ADR 0033: with the heavy slot needed, nothing would be prepared on a computer that is encoding. Only the last
+    step, combining, is heavy itself and waits (ADR 0042)."""
+    other, waited = object(), []
     assert HEAVY.try_acquire(other, 1, "another episode")
+
+    def on_event(ev):
+        if ev["kind"] == "step-waiting" and ev["step"] == "stack-render":
+            waited.append((ev["detail"], HEAVY.holder_label))
+            HEAVY.forget(other)
+
     try:
-        state, _, client = run(profile, Orc(), lambda: bool(saved_maps(profile)))
+        state, _, client = run(profile, Orc(), lambda: bool(saved_maps(profile)), on_event=on_event)
         assert client.waited and {v["status"] for v in state["steps"].values()} == {"passed"}, state["steps"]
-        assert HEAVY.holder_label == "another episode"
+        assert waited == [("waiting for another episode (one heavy job at a time)", "another episode")]
     finally:
         HEAVY.forget(other)
 

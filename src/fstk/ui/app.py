@@ -822,11 +822,12 @@ class MainWindow(QMainWindow):
                                "Remove the selected episode (and, if you choose, its files)")
         self.intake_button = A("Download and prepare", self.run_intake,
                                "The first part of an episode (also called intake): download the captures if needed, "
-                               "list them, line them up and decode their digital sound. Heavy steps run one at a "
+                               "list them, line them up, decode their digital sound and combine them. After that the "
+                               "episode can be finished here or on a faster computer. Heavy steps run one at a "
                                "time; while another episode is running, this one is added to the queue so its "
                                "download can start beside it.")
         self.deliver_button = A("Make the finished file", self.run_delivery,
-                                "The second part (also called delivery): combine the captures, line up with the DVD, "
+                                "The second part (also called delivery): line up with the DVD, "
                                 "sound, picture, encode and check, then your sync check. Uses the DVD if one is "
                                 "chosen, otherwise the LaserDisc only. Asks first when finished work would be "
                                 "replaced.", "Ctrl+R")
@@ -1140,6 +1141,9 @@ class MainWindow(QMainWindow):
         self._announce_queue_end(episode)
         self._save_finished_log(episode, status)
         self.auto_share.tick()                         # it may have ended here to go to another computer
+        if kind == "intake" and status == "done":
+            self.auto_share.prepared(episode)
+            self.offer_release_captures(episode)         # not while that run went on: it could still read them
 
     def _save_finished_log(self, episode: str, status: str) -> None:
         """Developer mode: keep a debug bundle of each completed episode, made off the window's thread."""
@@ -2454,6 +2458,8 @@ class MainWindow(QMainWindow):
         if dlg.changed:
             self.append_log(f"DVD for {self.episode}: " + str(self.services.dvd_status(self.episode)))
             self.show_episode(self.episode)
+            if self.services.dvd_status(self.episode)["state"] != "unset":
+                self.auto_share.dvd_chosen(self.episode)
 
     def open_efm_review(self):
         from fstk.ui.reviews import EfmCaptureReview
@@ -3688,6 +3694,7 @@ class MainWindow(QMainWindow):
 
     def run_delivery(self) -> None:
         LOG.info("action run-delivery episode=%s", self.episode)
+        self.auto_share.asked_here(self.episode or "")
         if self.episode and not self._dvd_decided(self.episode):
             return
         self._run_episode_work("delivery", self.services.write_delivery_plan, "Cannot plan delivery")

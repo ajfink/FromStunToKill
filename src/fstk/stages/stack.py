@@ -520,6 +520,12 @@ class StackRender(Stage):
     resource = "compute"
 
     def plan(self, ctx, params):
+        if params.get("measured"):               # planned before the captures were lined up (intake, ADR 0042)
+            from fstk.workflow.plans import master_estimate
+
+            why = dropout_correction_reason(ctx.manifest, every_episode=bool(params.get("dropouts_every_episode")))
+            params = {**params, **master_estimate(int(ctx.manifest.require("stack.frames"))),
+                      **({"dropout_correct": True, "dropout_correct_why": why} if why else {})}
         try:
             planned = float(params["planned_gib"])
             basis = str(params["estimate_basis"])
@@ -550,6 +556,18 @@ class StackRender(Stage):
                 set_aside = master.with_name(master.stem + (".with" if corrected else ".without")
                                              + "-dropout-correction" + master.suffix)
                 reuse = False
+        if reuse and render_project.is_file():
+            # made from other captures (one was added, or the other pressing chosen): not this episode's master any more,
+            # also when it happens to have as many frames
+            made_of = sorted(project_source_labels(render_project))
+            if made_of != sorted(project_source_labels(project)):
+                try:
+                    _render_capture_paths(ctx, m)
+                except GateError:
+                    kept = f"; it is made from {', '.join(made_of)} and is kept, because the captures are not on this computer"
+                else:
+                    set_aside = master.with_name(master.stem + ".other-captures" + master.suffix)
+                    reuse = False
         if reuse:
             # A master whose frame count is not the episode's is the file of a render that was stopped before
             # renders went through a temporary file (Flex S02E07 2026-11-30: canceled at close, 7,685 of 83,132
@@ -601,6 +619,8 @@ class StackRender(Stage):
         master_note = ("" if set_aside is None else
                        f" ({master.name}, rendered {'with' if 'with-' in set_aside.name else 'without'} dropout "
                        f"correction, is kept as {set_aside.name})" if "dropout-correction" in set_aside.name else
+                       f" ({master.name}, made from other captures, is kept as {set_aside.name})"
+                       if "other-captures" in set_aside.name else
                        f" (the unfinished {master.name} of a stopped render is moved aside first)")
         if not reuse and dropouts:
             master_note += "; Orc corrects dropouts"
@@ -681,7 +701,8 @@ class StackRender(Stage):
                     aside = master.with_name(f"{master.stem}.previous-attempt-{n}{master.suffix}")
                     n += 1
                 os.replace(master, aside)
-                ctx.report(None, f"moved the unfinished {master.name} aside as {aside.name}")
+                ctx.report(None, f"moved the {'earlier' if 'other-captures' in aside.name else 'unfinished'} {master.name} "
+                                 f"aside as {aside.name}")
             # Orc writes into a temporary file, renamed to the master only once its frames are proven: a render
             # stopped half way never leaves a file under the master's name.
             final_master = master

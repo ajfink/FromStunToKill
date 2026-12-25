@@ -49,8 +49,57 @@ FULL_CHECK = frozenset({"stack_master", "lossless_intermediate"})
 VERIFY_FULL = "every-byte"
 
 
+OWN_COPIES = "own-copies.json"
+
+
 class TransferError(FstkError):
     """A media file could not be brought over."""
+
+
+class OwnCopies:
+    """Which files of a taken-over episode this machine wrote itself (``own-copies.json`` in the episode's state folder,
+    ADR 0041). A file that is simply there may be the sender's own, on a drive both reach under different names: S02E08,
+    2026-12-25, whose sender then deleted the only copy. Written before each copy starts and when it is checked, so a
+    crash in between loses nothing."""
+
+    def __init__(self, state_dir: Path):
+        self.path = Path(state_dir) / OWN_COPIES
+        self.files: dict[str, int | None] = {}
+        with contextlib.suppress(OSError, ValueError, FstkError):
+            if self.path.is_file():
+                self.files = dict(read_json(self.path).get("files") or {})
+
+    def _save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_json(self.path, {"schema": "fstk-own-copies-v1", "files": self.files})
+
+    def started(self, dst: Path) -> None:
+        self.files[str(dst)] = None
+        self._save()
+
+    def done(self, dst: Path) -> None:
+        self.files[str(dst)] = dst.stat().st_size
+        self._save()
+
+    def wrote(self, dst: Path) -> bool:
+        """This machine wrote ``dst``, whole or in part."""
+        return str(dst) in self.files
+
+    def has(self, dst: Path) -> bool:
+        """``dst`` is a finished copy this machine made."""
+        size = self.files.get(str(dst))
+        try:
+            return size is not None and dst.stat().st_size == size
+        except OSError:
+            return False
+
+
+def is_own(receipt_row: dict) -> bool:
+    """A receipt's row: the receiver made its own copy of that file. An app before CP313 did not say; its ``how`` tells
+    it for a file it copied ("directly from …", "through the shared folder")."""
+    if "own" in receipt_row:
+        return receipt_row["own"] is True
+    return str(receipt_row.get("how") or "").startswith(("directly from ", "through the shared folder"))
 
 
 def capture_files(profile, episode: EpisodeId, sources: dict) -> list[tuple[str, str, Path]]:
@@ -283,13 +332,14 @@ class _Feed:
 
 def bring(rows: list[dict], *, transfer: Path | None, decode: Callable[[str], str | None],
           progress: Progress | None = None, cancel=None, remote=None,
-          archive_md5: dict[str, str] | None = None) -> list[dict]:
+          archive_md5: dict[str, str] | None = None, own: OwnCopies | None = None) -> list[dict]:
     """Bring each row whose ``status`` is missing to its ``local_path``: from the transfer folder when it is
     complete, else directly from a reachable volume path, else from the sending app over the network (``remote``,
     a ``direct.Remote``). Every copy is verified against the row; a file that does not verify is removed again.
     ``archive_md5`` (artifact key → the Archive's MD5, for capture files): every byte is also hashed with MD5 as it
     arrives, a copy that differs is removed, and one that matches is remembered as checked
     (``workspace.verified``), so later steps need not read 75 GB again (2026-12-03).
+    ``own``: where the files this machine writes are recorded; each row says so (``own``), for the sender.
     Returns the rows with ``status`` and ``how`` updated."""
     archive_md5 = {k: v.lower() for k, v in (archive_md5 or {}).items() if v}
     staged, sender_full = {}, {}
@@ -324,6 +374,7 @@ def bring(rows: list[dict], *, transfer: Path | None, decode: Callable[[str], st
                 continue
             if not aside:
                 r["status"], r["how"] = "present", "already here (checked against the sender's)"
+                r["own"] = own is not None and own.has(dst)
                 total -= int(r.get("bytes") or 0)              # nothing to copy
                 continue
         src, how = None, ""
@@ -343,6 +394,8 @@ def bring(rows: list[dict], *, transfer: Path | None, decode: Callable[[str], st
         feed = _Feed(digest, md5) if (digest is not None or md5 is not None) else None
         copied = False
         try:
+            if own is not None:
+                own.started(dst)
             if src is not None:
                 done += _copy(src, dst, progress=progress, done=done, total=total, cancel=cancel, digest=feed)
             else:
@@ -378,7 +431,9 @@ def bring(rows: list[dict], *, transfer: Path | None, decode: Callable[[str], st
                 with contextlib.suppress(OSError):
                     record_verified(dst, want_md5, "while it was brought over")
                 checked = " (every byte checked against the Archive's MD5)"
-            r["status"], r["how"] = "present", how + checked + aside
+            r["status"], r["how"], r["own"] = "present", how + checked + aside, True
+            if own is not None:
+                own.done(dst)
     out += [dict(x) for x in rows[len(out):]]
     return out
 

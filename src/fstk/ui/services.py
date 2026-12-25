@@ -332,10 +332,23 @@ class Services:
         tree = self.shared_tree()
         return tree.completed_handoffs() if tree else []
 
+    @staticmethod
+    def _not_copied(tree, ep: EpisodeId, record: dict, receipt: dict) -> list[Path]:
+        """This machine's files that the receiver needs and did not copy: it found them where it looked, so they may be
+        these very files, on a drive both reach (ADR 0041)."""
+        from fstk.workspace.media_transfer import is_own
+
+        copied = {r.get("artifact") for r in receipt.get("media") or [] if is_own(r)}
+        paths = tree.local_media_paths(ep)
+        return [paths[r["artifact"]] for r in record.get("media") or []
+                if r.get("present") and r.get("needed") is not False and r["artifact"] not in copied
+                and r["artifact"] in paths]
+
     def finish_handoff(self, episode: str | EpisodeId, *, actor: str) -> dict:
         """Sender, once the target confirmed the hand-off (owner 2026-12-01): remove the episode here and delete
-        its files to free the room. Kept: a capture folder the person chose (fstk never deletes one unasked) and
-        any folder the target itself reads on a shared volume. Then the shared status says it lives there now.
+        its files to free the room. Kept: a capture folder the person chose (fstk never deletes one unasked), any
+        folder the target itself reads on a shared volume, and any folder with a file the target needs and did not
+        copy (ADR 0041). Then the shared status says it lives there now.
         Returns {"episode", "to", "removed", "kept", "bytes"}."""
         from fstk.workspace.removal import _inside
 
@@ -361,6 +374,7 @@ class Services:
 
         to = receipt.get("machine") or receipt.get("device") or record.get("to")
         plan = self.removal_plan(ep)
+        not_copied = self._not_copied(tree, ep, record, receipt)
         parts, kept = {"project", "files", "captures"}, []
         if any(overlaps(i.path) for i in plan.project):
             raise FstkError(f"{ep}: {to} reads files inside this machine's project folder; nothing was deleted")
@@ -373,12 +387,18 @@ class Services:
                 elif item.exists and overlaps(item.path):
                     kept.append(f"{item.label} ({item.path}): {to} reads files there")
                     parts.discard(part)
+                elif item.exists and (n := sum(_inside(p, item.path) for p in not_copied)):
+                    kept.append(f"{item.label} ({item.path}): {to} needs {n} file(s) of it and did not make its own copy, "
+                                "so it may be reading these")
+                    parts.discard(part)
         freed = plan.total_bytes(parts)
         removed = self.remove_episode(ep, parts, actor=actor, handed_over=True)
         with contextlib.suppress(OSError, FstkError):
             tree._drop_transfer(record)
         tree.mark_released(ep, receipt)
         LOG_SETTINGS.info("hand-off finished episode=%s to=%s freed=%d kept=%d", ep, to, freed, len(kept))
+        for line in kept:
+            LOG_SETTINGS.info("hand-off finished episode=%s kept %s", ep, line)
         return {"episode": ep.canonical, "to": to, "removed": removed, "kept": kept, "bytes": freed}
 
     def doorbells(self) -> dict[str, int]:

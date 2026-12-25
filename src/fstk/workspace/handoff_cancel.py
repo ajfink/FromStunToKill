@@ -229,12 +229,14 @@ def _same(a: Path, b: Path) -> bool:
 def received_files(tree: SharedTree, episode: EpisodeId) -> tuple[list[Path], list[Path]]:
     """(files to delete, files kept) when a taken-over episode is given back. To delete: what was brought over (not here at
     the takeover) and what the work here made in the episode's working folders since. Kept: everything that was here
-    before, and any file that is the sender's own on a disk both reach."""
+    before, and any file that is, or may be, the sender's own on a disk both reach (ADR 0041)."""
+    from .media_transfer import OwnCopies, is_own
     from .removal import plan_removal
 
     state = tree.profile.episode_state_dir(episode)
     marker = state / ADOPTED_MARKER
-    doc = _read(marker)
+    doc, copies = _read(marker), OwnCopies(state)
+    brought = {r.get("artifact"): r for r in _read(state / "media.json").get("media") or []}
     since = datetime.fromisoformat(doc["utc"]).timestamp() - CLOCK_SLACK_S
     delete: dict[str, Path] = {}
     keep: list[Path] = []
@@ -244,7 +246,8 @@ def received_files(tree: SharedTree, episode: EpisodeId) -> tuple[list[Path], li
         if not r.get("local_path"):
             continue
         own = Path(r["local_path"])
-        if r.get("status") != "missing":                        # it was here before
+        wrote = copies.wrote(own) or is_own(brought.get(r.get("artifact")) or {})
+        if r.get("status") != "missing" or not wrote:           # it was here before, or not written by this app
             if own.is_file():
                 keep.append(own)
             continue

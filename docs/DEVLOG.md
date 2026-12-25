@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP312 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP311 (CP307–311 pushed 2026-12-24 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
+**HEAD:** CP313 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP312 (CP307–312 pushed 2026-12-24 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
 **Updated:** 2026-12-22 by Claude (CP284: optional BT.470M → BT.709 conversion; earlier: 2026-12-21 by Claude (CP265: borderline LaserDisc sound timing is now a review, not a dead end; earlier: 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).))
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP313 (Claude): after a hand-off the sender deletes only what the other computer copied; S02E08's captures were lost this way (ADR 0041).
 - CP312 (Claude): a hand-off can be canceled on either computer until the other one has every file (ADR 0040).
 - CP311 (Claude): a DVD that cannot be read to its end no longer gives a 5.1 with silence in it; a check for files finished before; saving waits its turn; one way to start tools; GitHub renders a real QTGMC repair (ADR 0039).
 - CP310 (Claude): the sending computer shows a transfer like the receiving one; an episode that came combined no longer reads "Download".
@@ -5766,3 +5767,12 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **CP311 on GitHub:** all system and picture checks passed (Windows, Mac, Linux; Python 3.15 on Linux) except the Linux tests on Python 3.12, where one new test looked at a process that ended between two looks. Test fixed. It was the first real run of the new way of starting tools on Windows and the Mac.
 - Tried with two simulated computers only.
 - Full suite on Linux: 1799 passed, 6 skipped, and one test added after it; ruff passed.
+
+## CP313 — a hand-off no longer deletes the only copy (2026-12-25, ADR 0041)
+
+- **Owner:** "It seems like LenovoFlex deleted the captures for S02E08 and only transferred over the DVD to Minty". True: 386 GiB, five captures, not combined yet. Minty's capture folder is the Flex's drive over the network; it found the Flex's files there, confirmed them as its own, and the Flex deleted them. S02E08 has to be downloaded again.
+- The receiver now records what it copied itself, and the sender deletes a folder only when everything in it that the other computer needs was copied. Otherwise the folder stays and the message says why.
+- A receiver does not confirm to a sender with an older version while a file was only found, not copied.
+- Canceling a hand-off had the same mistake for a drive that came back between the takeover and the copy: fixed.
+- Tried with two simulated computers that share a drive under two names (`tests/integration/test_same_files.py`); the first of them failed before the fix the way S02E08 did.
+- Full suite on Linux: 1808 passed, 6 skipped; ruff passed.

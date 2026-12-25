@@ -378,7 +378,8 @@ class SharedTree:
                          source, status.get("state"), h.get("to"), h.get("snapshot"), frm.get("snapshot"))
                 return None, ""                          # that hand-off no longer stands there
         elif peer.get("snapshot") == frm.get("snapshot") and peer.get("token"):
-            h = {"utc": peer.get("handoff_utc"), "snapshot": peer.get("snapshot"), "direct": {"token": peer["token"]}}
+            h = {"utc": peer.get("handoff_utc"), "snapshot": peer.get("snapshot"), "direct": {"token": peer["token"]},
+                 "keeps_shared": peer.get("keeps_shared")}
         else:
             return None, (f"{source}'s status cannot be read in the shared folder, and how to reach it directly "
                           "is not known here yet")
@@ -389,11 +390,20 @@ class SharedTree:
         if unchecked:
             return None, ("not every file the sender had is here and checked ("
                           + "; ".join(f"{r['artifact']}: {r.get('status')}" for r in unchecked[:4]) + ")")
+        from .media_transfer import is_own
+
+        theirs = [r for r in rows if r.get("sender_had_it") and r.get("needed") is not False and not is_own(r)]
+        if theirs and not h.get("keeps_shared"):
+            # found here, not copied: maybe the sender's own files on a drive both reach. An app before CP313 deletes
+            # its files on this note without looking at that (S02E08, 2026-12-25)
+            return None, (f"{source} runs an older version of the app, which would delete {len(theirs)} file(s) that were "
+                          "found here and not copied; they may be its own")
         media = []
         for r in rows:
             if r.get("status") != "present":
                 continue
-            row = {"artifact": r["artifact"], "bytes": r.get("bytes"), "sha256": r.get("sha256"), "how": r.get("how", "")}
+            row = {"artifact": r["artifact"], "bytes": r.get("bytes"), "sha256": r.get("sha256"), "how": r.get("how", ""),
+                   "own": is_own(r)}
             shared = self._volume_path(str(r.get("local_path") or ""))
             if shared:
                 row["shared_path"] = shared              # the sender must not delete what this machine reads there
@@ -445,7 +455,8 @@ class SharedTree:
         if address:
             address = {"hosts": list(address.get("hosts") or []), "port": int(address.get("port") or 0)}
         doc = {"schema": "fstk-direct-peer-v1", "device": source, "token": token, "handoff_utc": handoff.get("utc"),
-               "snapshot": handoff.get("snapshot"), "address": address, "utc": utc_now_iso()}
+               "snapshot": handoff.get("snapshot"), "address": address, "utc": utc_now_iso(),
+               "keeps_shared": bool(handoff.get("keeps_shared"))}
         if {k: v for k, v in doc.items() if k != "utc"} != {k: v for k, v in old.items() if k != "utc"}:
             state.mkdir(parents=True, exist_ok=True)
             atomic_write_json(state / PEER_FILE, doc)
@@ -746,7 +757,8 @@ class SharedTree:
         inventory = self.media_inventory(episode)
         status = self.publish(episode, state="active")
         handoff = {"to": to, "by": actor, "utc": utc_now_iso(), "note": note, "snapshot": status["snapshot"],
-                   "manifest_sha256": status["manifest_sha256"], "media": inventory}
+                   "manifest_sha256": status["manifest_sha256"], "media": inventory,
+                   "keeps_shared": True}          # this app deletes only what the receiver made its own copy of
         if send_media and via == "direct":
             handoff["direct"] = {"token": secrets.token_hex(32)}
         elif send_media:
@@ -1075,7 +1087,7 @@ class SharedTree:
         self._link_partners_dvd(episode, rows)
         try:
             rows = mt.bring(rows, transfer=transfer, decode=self.pmap.decode_path, progress=progress, cancel=cancel,
-                            remote=remote, archive_md5=archive_md5)
+                            remote=remote, archive_md5=archive_md5, own=mt.OwnCopies(state))
         finally:
             if remote is not None and getattr(remote, "reached", None):   # the address that answered
                 with contextlib.suppress(OSError, FstkError):
@@ -1093,6 +1105,7 @@ class SharedTree:
         a second name of the same file, and ``bring`` checks it in place of copying it again. Where the drive cannot do
         that, it is copied."""
         from .episodes import partner_of
+        from .media_transfer import OwnCopies
 
         row = next((r for r in rows if r.get("artifact") == "dvd" and r.get("repoint") and r.get("status") == "missing"
                     and r.get("local_path") and r.get("sha256")), None)
@@ -1109,6 +1122,8 @@ class SharedTree:
                 return
             target.parent.mkdir(parents=True, exist_ok=True)
             os.link(source, target)
+            if OwnCopies(self.profile.episode_state_dir(partner)).has(source):
+                OwnCopies(self.profile.episode_state_dir(episode)).done(target)
 
     def _repoint(self, episode: EpisodeId, rows: list[dict]) -> None:
         """Files recorded by the sender's own path (the DVD) and now brought here: the episode reads them here."""

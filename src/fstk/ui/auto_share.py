@@ -5,8 +5,10 @@ sender's copy are the ordinary hand-off's. This is only what a person would do b
 
 * an episode is prepared (downloaded, lined up, combined, its sound chosen): put its finished file in the queue here, and
   before that starts, ask where it should go: a faster computer that is free, or this one;
+* with the second setting, just before the captures are combined, ask whether a faster computer should do that too, and send
+  it the captures (ADR 0043);
 * sending: also at the moment a run has combined the captures (an episode prepared before ADR 0042), or for an episode
-  that waits here (with the second setting also one not combined yet); let the run end there; hand it over;
+  that waits here; let the run end there; hand it over;
 * taking: answer such a hand-off at once, yes or no, from what is true here now;
 * nobody took it, or it was refused: take it back and carry on here.
 
@@ -33,6 +35,8 @@ from fstk.workspace.machines import short_name
 LOG = logging.getLogger("fstk.ui")
 
 
+#: the steps of the first part after which only combining can be left
+BEFORE_COMBINING = ("stack-reference", "efm-select")
 LOOKING = "looking whether a faster computer finishes it sooner"
 LOOK_AGAIN_S = 10 * 60            # a run about to start is held for one look, not for one every time it is asked about
 
@@ -56,6 +60,7 @@ class AutoShare:
         self.w = window
         self._bell = _Bell(self.tick)
         self._looked: dict[str, float] = {}          # episode → when it was last asked about before its run started
+        self._downloads: dict[str, float] = {}       # episode → when its first part was last seen not to be lined up yet
         self._looking: set[str] = set()
         self._lock = threading.Lock()
         self._chosen: dict[str, Offer] = {}          # to be handed over as soon as its run has ended
@@ -119,6 +124,9 @@ class AutoShare:
     # ------------------------------------------------------------------ sending
     def decide(self, episode: str, stage: str) -> bool:
         """Asked by the run as each step passes: does the rest go to another computer?"""
+        if stage in BEFORE_COMBINING:
+            return self.on() and self.services.shares_captures() and self._may_offer(episode) \
+                and self.services.lined_up(episode, stage) and self._accept(self._look(episode, just_passed=stage))
         if stage != "stack-render":
             return False
         # Part II, combined ahead of its turn: it stops here in any case, the rest of it comes after Part I
@@ -195,8 +203,10 @@ class AutoShare:
             offer = self._chosen.get(episode)
             if offer is not None:
                 return f"goes to {short_name(offer.machine)}, which finishes it sooner"
-            if kind != "delivery" or episode in self._looking:
-                return LOOKING if episode in self._looking else ""
+            if episode in self._looking:
+                return LOOKING
+        if kind not in ("delivery", "intake"):
+            return ""
         if (first := self._still_first()) is not None and episode in first.parts:
             return "" if episode == first.combine_first else (
                 f"waits while {first.combine_first} is combined: then both parts go to {short_name(first.machine)}")
@@ -204,6 +214,11 @@ class AutoShare:
             if time.monotonic() - self._looked.get(episode, -1e9) < LOOK_AGAIN_S:
                 return ""
         if not self.on() or not self._may_offer(episode):
+            return ""
+        if kind == "intake" and time.monotonic() - self._downloads.get(episode, -1e9) < LOOK_AGAIN_S:
+            return ""
+        if kind == "intake" and not (self.services.shares_captures() and self.services.lined_up(episode)):
+            self._downloads[episode] = time.monotonic()  # still to be downloaded: its run asks when it gets there
             return ""
         with self._lock:
             self._looking.add(episode)
@@ -261,7 +276,10 @@ class AutoShare:
 
         out: list[tuple[str, str, object]] = []
         try:
-            items = {i.episode: i for i in list(self.w.queue_runner.store.items) if i.status in (QUEUED, HELD, RUNNING)}
+            items = {}
+            for i in list(self.w.queue_runner.store.items):          # both parts of the work may be in it: the first counts
+                if i.status in (QUEUED, HELD, RUNNING):
+                    items.setdefault(i.episode, i)
             back: set = set()
             for rec in self.services.auto_handoffs():
                 if rec["age_s"] > WITHDRAW_AFTER_S and rec["episode"] not in back:
@@ -279,7 +297,8 @@ class AutoShare:
             for episode, item in items.items():
                 # waiting its turn here: in the queue, or started and behind another episode's heavy step
                 waits = item.status == QUEUED or (item.status == RUNNING and item.waiting_turn)
-                if item.kind != "delivery" or not waits or not self._may_offer(episode):
+                if not waits or not self._may_offer(episode) or not (item.kind == "delivery" or (
+                        item.kind == "intake" and self.services.shares_captures() and self.services.lined_up(episode))):
                     continue
                 offer = self._look(episode)
                 if not self._accept(offer):

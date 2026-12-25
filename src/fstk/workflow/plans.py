@@ -21,10 +21,11 @@ def expects_efm(manifest) -> bool:
 def intake_plan(episode: str | EpisodeId, *, download: bool, job: str | None = None,
                 include_stack_reference: bool = True, include_efm: bool = True,
                 rf_decode: bool = False, dropouts_every_episode: bool = False) -> dict[str, Any]:
-    """download → inventory → (stack-reference → stack-render ∥ efm-decode) → efm-select.
+    """download → inventory → (stack-reference ∥ efm-decode) → efm-select → stack-render.
 
     The captures are combined here (ADR 0042): when this ends, nothing left to do reads them, and the episode can go
-    on here or on a faster computer. ``dropouts_every_episode`` as for ``delivery_plan``; how much the master takes
+    on here or on a faster computer. It comes last, so that before it everything a faster computer would need to
+    combine them there is ready too (ADR 0043). ``dropouts_every_episode`` as for ``delivery_plan``; how much the master takes
     and whether its dropouts are corrected is worked out by the step, from what the steps before it measured.
 
     EFM decoding only needs the inventory, so it runs beside the stack-reference refresh loop
@@ -48,7 +49,7 @@ def intake_plan(episode: str | EpisodeId, *, download: bool, job: str | None = N
             steps.append({"id": "efm-select", "stage": "efm-select", "params": {},
                           "after": ["stack-reference", "efm-decode"]})
     if include_stack_reference:
-        steps.append({"id": "stack-render", "stage": "stack-render", "after": ["stack-reference"],
+        steps.append({"id": "stack-render", "stage": "stack-render", "after": ["efm-select" if include_efm else "stack-reference"],
                       "params": {"measured": True, **({"dropouts_every_episode": True} if dropouts_every_episode else {})}})
     plan = {"schema": PLAN_SCHEMA, "episode": ep.canonical,
             "job": job or f"intake-{ep.slug}-{utc_stamp()[:15].lower()}", "steps": steps}

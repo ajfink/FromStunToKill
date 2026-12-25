@@ -596,7 +596,8 @@ class QueueRunner:
 
     def _leaves(self, it: Item, tracker: Any, ev: dict) -> bool:
         step = tracker.steps.get(ev.get("step"))
-        if self.leave_after is None or step is None or it.kind != "delivery":
+        if self.leave_after is None or step is None or it.kind not in ("intake", "delivery") \
+                or (it.kind == "intake" and step.stage == "stack-render"):       # its last step: what is next is asked then
             return False
         try:
             return bool(self.leave_after(it.episode, step.stage))

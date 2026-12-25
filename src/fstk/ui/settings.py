@@ -66,8 +66,8 @@ DVD_COPY_TIP = ("The finished-file run waits for the copy and then reads only th
                 "the DVD where it is.\n\nThe copy goes along when the episode is handed to another machine.")
 AUTO_SHARE_TIP = (
     "When Download and prepare is done, the episode goes on to its finished file without a click: on a faster computer "
-    "that is free, or else in the queue here. Only the combined picture, the sound and the DVD are sent, never the "
-    "captures. The work joins the queue there and starts when the files have arrived.\n\n"
+    "that is free, or else in the queue here. The combined picture, the sound and the DVD are sent, and the "
+    "captures only with the setting below. The work joins the queue there and starts when the files have arrived.\n\n"
     "If no DVD choice is recorded, the app asks for it first. An episode that already has finished work is not made again "
     "by itself.\n\nThe other computer must have this on too, have nothing of its own to work on (downloads do not count), have the "
     "room for the whole episode, and be done sooner with the copying counted in. If it does not answer, the episode "
@@ -75,8 +75,8 @@ AUTO_SHARE_TIP = (
     "one side of a film on several sides.\n\nThe two parts of a two-part episode go together or not at all: both are "
     "prepared here first, and the other computer needs room for both.")
 AUTO_SHARE_CAPTURES_TIP = (
-    "Only for an episode that was prepared by a version before December 25, 2026, when preparing did not combine the "
-    "captures yet. It may go to a faster computer before it is combined. About 400 GB are copied, so it only happens when the episode is done at least 15 minutes sooner than by "
+    "When an episode is downloaded, lined up and its sound is chosen, a faster computer may combine the captures too. About "
+    "400 GB are copied, so it only happens when the episode is done at least 15 minutes sooner than by "
     "combining it here and sending the rest then. The other computer needs this on too, and room for all the captures.\n\nNot for two-part "
     "episodes: their captures are always combined here.")
 DELETE_CAPTURES_TIP = ("Without asking, once an episode's captures are combined and its digital sound is chosen. Only captures "

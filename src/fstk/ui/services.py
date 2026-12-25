@@ -1969,6 +1969,17 @@ class Services:
         ws = self.workspace(episode)
         return bool(self._intake_combined(episode)) and master_present(self.profile, ws.episode, ws.store.load())
 
+    def lined_up(self, episode: str | EpisodeId, just_passed: str = "") -> bool:
+        """Only combining the captures is left of the newest intake here, and it has not begun. ``just_passed``: the stage
+        whose end the run is announcing (it is saved a moment later)."""
+        jobs = [j for j in self.jobs(episode) if j.startswith("intake-")]
+        with contextlib.suppress(OSError, ValueError, FstkError):
+            steps = (self.job_state(episode, jobs[-1]).get("steps") or {}).values() if jobs else ()
+            combine = [st for st in steps if st.get("stage") == "stack-render"]
+            return bool(combine) and combine[0].get("status") not in ("passed", "running") and all(
+                st.get("status") == "passed" or st.get("stage") == just_passed for st in steps if st is not combine[0])
+        return False
+
     def prepared(self, episode: str | EpisodeId) -> bool:
         """Every step of the newest intake here has passed."""
         jobs = [j for j in self.jobs(episode) if j.startswith("intake-")]
@@ -3768,10 +3779,10 @@ class Services:
         prefs = self.app_prefs()
         return bool(prefs["auto_share"] and prefs["auto_share_captures"])
 
-    def auto_share_offer(self, episode: str | EpisodeId, *, just_combined: bool = False):
+    def auto_share_offer(self, episode: str | EpisodeId, *, just_combined: bool = False, just_passed: str = ""):
         """(``auto_share.Offer`` or None, why not): the computer this episode's remaining work should go to now that
-        its captures are combined, or before that, with them (second setting). ``just_combined``: asked by the run at
-        the very moment they are combined."""
+        its captures are combined, or just before that, with them (second setting, ADR 0043). ``just_combined``: asked by
+        the run at the very moment they are combined; ``just_passed``: as for ``lined_up``."""
         from fstk.workspace.auto_share import COMBINE, choose
         from fstk.workspace.capture_release import captures_needed, decision, master_present
         from fstk.workspace.episodes import pair_of
@@ -3802,7 +3813,17 @@ class Services:
             return None, ["a review of it is still open here"]        # rejected, it would need the captures again
         if decision(ws.state_dir):
             return None, ["you chose to keep its captures here"]
-        kind, stages = self.remaining_stages(ep)
+        if self.lined_up(ep, just_passed):
+            from fstk.workflow.plans import delivery_plan
+
+            if self.may_overwrite(ep):
+                return None, ["it has finished work already"]
+            try:
+                kind, stages = "delivery", [s["stage"] for s in delivery_plan(m)["steps"]]
+            except FstkError as exc:                    # the DVD is not chosen, say
+                return None, [str(exc)]
+        else:
+            kind, stages = self.remaining_stages(ep)
         if just_combined or self.combined_here(ep):
             stages = [s for s in stages if s != COMBINE]
         if kind != "delivery" or not stages:

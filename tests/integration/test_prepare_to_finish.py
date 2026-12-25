@@ -24,9 +24,12 @@ PREPARED = {"job": "intake-1", "steps": {s: {"stage": s, "status": "passed"} for
 
 # ------------------------------------------------------------------ what the two runs do
 def test_the_first_part_ends_with_the_combined_picture():
+    """Combining is the very last step: what a faster computer needs to do it is ready before it (ADR 0043)."""
     steps = {s["id"]: s for s in intake_plan(DS9, download=True)["steps"]}
     assert list(steps) == ["download", "inventory", "stack-reference", "efm-decode", "efm-select", "stack-render"]
-    assert steps["stack-render"]["after"] == ["stack-reference"]                   # beside the sound, not after it
+    assert steps["stack-render"]["after"] == ["efm-select"] and steps["efm-select"]["after"] == ["stack-reference", "efm-decode"]
+    quiet = {s["id"]: s for s in intake_plan(DS9, download=True, include_efm=False)["steps"]}
+    assert quiet["stack-render"]["after"] == ["stack-reference"]
     assert "stack-render" not in [s["id"] for s in intake_plan(DS9, download=True, include_stack_reference=False)["steps"]]
 
 
@@ -46,7 +49,7 @@ class Untouched(FakeFF):
 
 
 def _combine(env, job, *, setting=False, orc=None):  # noqa: F811
-    render = next(s for s in intake_plan(DS9, download=False, dropouts_every_episode=setting)["steps"]
+    render = next(s for s in intake_plan(DS9, download=False, include_efm=False, dropouts_every_episode=setting)["steps"]
                   if s["stage"] == "stack-render")
     orc = orc or Counted()
     state = run(env, [{**REF, "id": "stack-reference"}, render], job, orc=orc, ffmpeg=FakeFF())
@@ -236,3 +239,141 @@ def test_the_window_goes_on_only_after_a_first_part_that_is_done(done, qtbot, mo
     for kind, status in (("intake", "failed"), ("delivery", "done"), ("intake", "stopped"), ("intake", "done")):
         w._queue_finished(str(EP), kind, status, "")
     assert went == offered == [str(EP)]
+
+
+# ------------------------------------------------------------------ before combining, with the captures (ADR 0043)
+@pytest.fixture
+def ready(done):
+    """Downloaded, lined up, its sound chosen; the captures are not combined. This computer is slow at that."""
+    a, b = done
+    (a.services.profile.root("prores", EP) / "master.mkv").unlink()
+    with a.services.workspace(EP).store.transaction(by="t", reason="lined up") as m:
+        m.doc["artifacts"].pop("stack_master")
+        m.set("stack.frames", 100, by="t")
+        m.set("stack.reference", "L1", by="t")
+    _steps(a, **{"stack-render": "pending"})
+    for w, combine in ((a, 4 * H), (b, H)):
+        path = w.services.profile.data_root / "timings.json"
+        doc = json.loads(path.read_text())
+        doc["stages"]["stack-render"] = [combine]
+        path.write_text(json.dumps(doc))
+        w.publish_machine_status()
+    return a, b
+
+
+def _steps(w, **changed):
+    doc = {"job": "intake-1", "steps": {s: {"stage": s, "status": changed.get(s, "passed")}
+                                        for s in ("capture-inventory", "stack-reference", "efm-select", "stack-render")}}
+    (w.services.workspace(EP).job_dir("intake-1") / "state.json").write_text(json.dumps(doc))
+
+
+def test_a_faster_computer_gets_the_captures_before_they_are_combined(ready):
+    a, b = ready
+    _steps(a, **{"stack-render": "pending", "efm-select": "running"})       # its end is announced before it is saved
+    item = a.queue_runner.store.add(str(EP), "intake")
+    a.queue_runner.store.add(str(EP), "delivery")                          # asked for already: it goes along
+    item.status = "running"
+    assert a.auto.decide(str(EP), "stack-reference") is False              # the sound is not chosen yet
+    assert a.auto.decide(str(EP), "efm-select") is True, a.said
+    a.look()
+    assert a.services.handoff_record(EP) is None                           # its run has not ended yet
+    item.status = "queued"
+    assert a.auto.gate(str(EP), "intake") == "goes to MAC, which finishes it sooner"
+    a.look()
+    record = a.services.handoff_record(EP)
+    assert record["auto"]["captures_gib"] > 0 and _queue(a) == []
+    assert [r for r in record["media"] if r.get("capture") and r["present"] and r.get("needed", True)]
+    (offer,) = b.services.incoming_handoffs()
+    assert b.auto.incoming(offer) and b.taken and b.services.intake_done(EP)    # there it goes on with the finished file
+
+
+@pytest.mark.parametrize("why", ["flag off here", "flag off there", "no room there", "not faster", "no DVD choice", "finished"])
+def test_else_they_are_combined_here(ready, monkeypatch, why):
+    a, b = ready
+    _steps(a, **{"stack-render": "pending"})
+    if why.startswith("flag off"):
+        w = a if why.endswith("here") else b
+        w.services.save_app_prefs({"auto_share_captures": False})
+        w.publish_machine_status()
+    elif why == "no room there":
+        monkeypatch.setattr("fstk.workspace.auto_share.short_of_room", lambda ms, need, caps=0.0: "400 GiB needed" if caps else "")
+    elif why == "not faster":
+        b.jobs = ([auto_share_job()], [])
+        b.publish_machine_status()
+    elif why == "no DVD choice":
+        with a.services.workspace(EP).store.transaction(by="t", reason="t") as m:
+            m.doc["values"].pop("mode.dvd_reference_available")
+    else:
+        monkeypatch.setattr(a.services, "may_overwrite", lambda ep: True)
+    a.queue_runner.store.add(str(EP), "intake")
+    assert a.auto.decide(str(EP), "efm-select") is False
+    a.look()
+    assert a.services.handoff_record(EP) is None and _queue(a) == [(str(EP), "intake")]
+
+
+def auto_share_job():
+    from fstk.workspace.machines import Job
+
+    return Job("DS9:S02E07", "delivery", "encode")
+
+
+def test_a_first_part_waiting_for_the_heavy_step_can_still_go(ready, qtbot):
+    """Nobody was free when it was lined up; meanwhile another episode is encoded here."""
+    a, _b = ready
+    item = a.queue_runner.store.add(str(EP), "intake")
+    item.status, item.waiting_turn = "running", True
+    ended = []
+    a.queue_runner.end_waiting = lambda i: ended.append(i) or True
+    a.look()
+    assert ended == [item.id] and a.auto.going(str(EP))
+
+
+def test_one_that_was_stopped_there_is_asked_about_before_it_starts_again(ready, qtbot):
+    a, _b = ready
+    a.queue_runner.store.add(str(EP), "intake")
+    assert a.auto.gate(str(EP), "intake").startswith("looking whether")
+    qtbot.waitUntil(lambda: a.services.handoff_record(EP) is not None, timeout=5000)
+
+
+def test_the_run_ends_before_combining_when_it_is_sent(tmp_path, monkeypatch):
+    """The real queue and engine: the captures are not touched after the answer, and the episode waits in the queue."""
+    import time
+
+    from fstk.config.profile import SCHEMA, Profile
+    from fstk.core.fsio import atomic_write_json
+    from fstk.workflow.engine import load_plan
+    from fstk.workflow.queue import QUEUED, QueueRunner, QueueStore
+    from fstk.workspace.episodes import create_from_catalog
+    from tests.integration import test_early_work as early
+    from tests.integration.test_archive_http import Server
+
+    (tmp_path / "dl").mkdir()
+    prof = Profile.from_dict({"schema": SCHEMA, "machine": "T", "os": "linux", "data_root": str(tmp_path / "d"),
+                              "media_root": str(tmp_path / "m"), "sources": {"downloads_root": str(tmp_path / "dl")},
+                              "limits": {"min_free_gb": 0.001}})
+    index = early.CatalogIndex.load()
+    with create_from_catalog(prof, index.find("DS9", 2, 18), actor="op", catalog_summary=index.summary()).transaction(
+            by="op", reason="test") as m:
+        m.set("mode.copies", 2, by="op")
+    server = Server(files=early._copies_item())
+    tools = {"archive": early.Client(base_url=server.url, retry_delay=0.01, until=lambda: True), "orc": early.Orc(),
+             "ffmpeg": FakeFF()}
+    path = tmp_path / "plan.json"
+    atomic_write_json(path, intake_plan(early.EP, download=True, job="intake-q"))
+    asked, store = [], QueueStore(tmp_path / "queue.json")
+    runner = QueueRunner(store, planner=lambda e, k: path, poll=0.02, engine_factory=lambda p, events, prio: Engine(
+        prof, load_plan(p), actor="op", events=events, priority=prio, tool_overrides=tools))
+    runner.leave_after = lambda ep, stage: asked.append(stage) or stage == "efm-select"
+    runner.share_gate = lambda ep, kind="": "goes to MAC" if "efm-select" in asked else ""
+    item = store.add(str(early.EP), "intake")
+    try:
+        runner.start()
+        end = time.monotonic() + 60
+        while time.monotonic() < end and not (item.status == QUEUED and "efm-select" in asked):
+            time.sleep(0.05)
+    finally:
+        runner.shutdown(timeout=10) if hasattr(runner, "shutdown") else runner.stop()
+        server.close()
+    state = json.loads((Path(prof.episode_state_dir(early.EP)) / "plans" / "intake-q" / "state.json").read_text())
+    assert state["steps"]["efm-select"]["status"] == "passed" and state["steps"]["stack-render"]["status"] == "interrupted"
+    assert "stack-render" not in asked and item.status == QUEUED and not list(prof.root("prores", early.EP).glob("*.mkv"))

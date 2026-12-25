@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP314 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP315 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP312 (CP307–312 pushed 2026-12-24 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP315 (Claude): the captures may go to a faster computer just before they are combined, when both computers have that setting on (ADR 0043).
 - CP314 (Claude): "Download and prepare" also combines the captures, and a prepared episode goes on by itself, on a faster free computer or here (ADR 0042); downloads no longer wait for each other.
 - CP313 (Claude): after a hand-off the sender deletes only what the other computer copied; S02E08's captures were lost this way (ADR 0041).
 - CP312 (Claude): a hand-off can be canceled on either computer until the other one has every file (ADR 0040).
@@ -5788,3 +5789,10 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Owner:** "get rid of the one download at a time default rule, it doesn't seem to be helping". Off by default, also where the old default was saved. The setting stays in Settings > Processing.
 - Tried with simulated computers and a stand-in for Orc; not yet with a real episode.
 - Full suite on Linux: 1824 passed, 6 skipped; ruff passed.
+
+## CP315 — captures sent before combining, for new episodes too (2026-12-25, ADR 0043)
+
+- **Owner:** asked whether full downloads still go to computers with the flag. They did not for new episodes: CP314 combines in the first part, and sending was only asked about after it. "Let's do it".
+- Combining is now the last step of intake, after the sound choice. Just before it the run asks (`AutoShare.decide`, `Services.lined_up`); if a flagged computer has room and is done sooner, the run ends there and the captures go. Asked again while the step waits for the heavy slot and when a stopped run starts again.
+- Tried with simulated computers, and the ending of the run with the real queue and engine; not yet with a real episode.
+- Full suite on Linux: 1834 passed, 6 skipped; ruff passed.

@@ -33,6 +33,7 @@ from fstk.workflow.stepstate import seen_status, seen_steps
 from fstk.workspace.episodes import is_hidden
 
 LOG_SETTINGS = logging.getLogger("fstk.ui")
+SPACE_AGAIN_S = 600.0             # an item put back when space came back is not put back again before this
 
 
 def apply_app_prefs(profile) -> None:
@@ -137,6 +138,8 @@ class Services:
         self._bring_locks_guard = threading.Lock()
         self._dvd_turn = threading.Lock()               # one at a time: they usually come from the same drive
         self._dvd_checked: dict[str, float] = {}
+        #: queue items put back when space came back: item → (when, drive, GiB) (``space_is_back``)
+        self._space_back: dict[str, tuple[float, str, float]] = {}
         from fstk.ui.seen import Seen
 
         self.seen = Seen()                              # what the window shows of files on drives that may be slow
@@ -3466,19 +3469,19 @@ class Services:
                 back = True
         return back
 
-    def recheck_queue_space(self, runner) -> list[dict]:
+    def recheck_queue_space(self, runner, *, only: set[str] | None = None) -> list[dict]:
         """The Refresh icon of the queue: re-measure free space for every item that stopped as blocked by it.
 
         An item whose saved job has steps blocked by space gets them re-checked (as the Progress tab does); the item
         goes back to waiting when they now fit, and shows the fresh numbers when they do not. An item with no saved
         job to check (it stopped before its first step) simply waits again: the run checks space before it writes
-        anything. Returns [{"item", "episode", "kind", "ok", "text"}] for the items looked at."""
+        anything. Returns [{"item", "episode", "kind", "ok", "text"}] for the items looked at. ``only``: these item ids."""
         from fstk.workflow.queue import BLOCKED
 
         out: list[dict] = []
         store = runner.store
         for it in list(store.items):
-            if it.status != BLOCKED or "SPACE FAIL" not in (it.detail or ""):
+            if it.status != BLOCKED or "SPACE FAIL" not in (it.detail or "") or (only is not None and it.id not in only):
                 continue
             checks: dict[str, Any] | None = None
             if it.job:
@@ -3499,6 +3502,54 @@ class Services:
             store.retry(it.id)
             out.append({"item": it.id, "episode": it.episode, "kind": it.kind, "ok": True,
                         "text": "enough space now: waiting in the queue again"})
+        return out
+
+    def space_is_back(self, runner) -> list[dict]:
+        """Once a minute, off the window's thread: items stopped for disk space that now fit wait in the queue again
+        by themselves (Legion 2026-12-25: S02E12 stood blocked beside 365 GiB free, and the computer did nothing).
+        The same answers as ``recheck_queue_space``.
+
+        Cheap while nothing changed: the figures of the message are compared with the drive, and only an item that
+        fits by them is planned again. In queue order, each counting what those before it will write. An item put back
+        is left alone for ``SPACE_AGAIN_S``: one that stops again must not go round every minute. Only for the queue
+        this app runs, and not while the person has stopped it."""
+        from fstk.workflow.queue import BLOCKED, QUEUED
+        from fstk.workspace.space import SpaceLedger, asked_for, nearest_existing_dir, volume_key
+
+        if not runner.running or runner.other_runner() is not None:
+            return []
+        items = list(runner.store.items)
+        blocked = [it for it in items if it.status == BLOCKED and "SPACE FAIL" in (it.detail or "")]
+        self._space_back = {k: v for k, v in self._space_back.items() if any(i.id == k for i in items)}
+        if not blocked:
+            return []
+        now = time.monotonic()
+        taken: dict[str, float] = {}                 # drive → GiB of items put back that have not started yet
+        for it in items:
+            if it.status == QUEUED and it.id in self._space_back:
+                _when, volume, gib = self._space_back[it.id]
+                taken[volume] = taken.get(volume, 0.0) + gib
+        ledger = SpaceLedger.for_profile(self.profile)
+        out: list[dict] = []
+        for it in blocked:
+            if it.id in self._space_back and now - self._space_back[it.id][0] < SPACE_AGAIN_S:
+                continue
+            volume, gib = "", 0.0
+            try:
+                if self.frozen_reason(it.episode):
+                    continue                          # handed to another computer
+                if want := asked_for(it.detail):
+                    volume, gib = volume_key(nearest_existing_dir(want[0])), want[1]
+                    if not ledger.check(want[0], gib + taken.get(volume, 0.0)).ok:
+                        continue
+                found = self.recheck_queue_space(runner, only={it.id})
+            except (FstkError, OSError, ValueError) as exc:
+                LOG_SETTINGS.info("space for %s %s not measured: %s", it.episode, it.kind, exc)
+                continue
+            self._space_back[it.id] = (now, volume, gib)
+            if any(r["ok"] for r in found):
+                taken[volume] = taken.get(volume, 0.0) + gib
+            out += found
         return out
 
     def current_job(self, episode: str | EpisodeId) -> str | None:

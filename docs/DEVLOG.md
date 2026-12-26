@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP316 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP315 (CP307–315 pushed 2026-12-24 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
+**HEAD:** CP317 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP316 (CP307–316 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
 **Updated:** 2026-12-22 by Claude (CP284: optional BT.470M → BT.709 conversion; earlier: 2026-12-21 by Claude (CP265: borderline LaserDisc sound timing is now a review, not a dead end; earlier: 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).))
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP317 (Claude): work stopped for disk space goes on by itself once there is room.
 - CP316 (Claude): the window no longer waits for slow or network drives when an episode is shown or work starts; short stops are logged.
 - CP315 (Claude): the captures may go to a faster computer just before they are combined, when both computers have that setting on (ADR 0043).
 - CP314 (Claude): "Download and prepare" also combines the captures, and a prepared episode goes on by itself, on a faster free computer or here (ADR 0042); downloads no longer wait for each other.
@@ -5807,3 +5808,11 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - The log notes stops of a second or more, in one line with the place, the same place at most every 10 minutes (it was 10 s and more only).
 - A debug bundle gets its name only when it is complete.
 - Full suite on Linux: 1840 passed, 6 skipped; ruff passed.
+
+## CP317 — work stopped for disk space goes on by itself (2026-12-25)
+
+- **Owner:** "Yes" to fixing it. Legion: S02E12's "Combine captures" stopped for disk space at 22:30 UTC while the download of S01E03 kept about 350 GiB. The download went to the Flex, 365 GiB came free, and the episode stayed "blocked" with nothing else to do until someone pressed Refresh. (The exact message was not seen; the figures come from the shared status.)
+- Every minute, off the window's thread, the window compares the figures of each such message with the drive (`Services.space_is_back`). What fits is planned again and waits in the queue again, in queue order. Two items that fit only one at a time do not both start. An item put back is not put back again within 10 minutes. Nothing happens while the queue is stopped, in another window, or for an episode handed to another computer.
+- The banner says it in words ("Combine captures waits for disk space: it needs 39 GiB on Z:, where 372 GiB is free, 350 GiB of it kept for other work … It goes on by itself once there is room.") with a "Check again now" button.
+- Unpacking a digital-sound file without room uses the same message, so it goes on by itself too.
+- Full suite on Linux: 1848 passed, 6 skipped; ruff passed. Tried with the real queue and engine and a drive of made-up size; not yet on the Legion.

@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import shutil
 import socket
 import time
@@ -102,6 +103,26 @@ class SpaceCheck:
                 f"reserve={self.reserve_bytes / GIB:.1f} GiB")
         note = self.change_note()
         return f"{text} | {note}" if note else text
+
+
+def asked_for(text: str) -> tuple[Path, float] | None:
+    """(folder, GiB) of the write a ``describe`` text says had no room; None when it does not say."""
+    m = re.search(r"SPACE FAIL \| target=(.+?) \| free=.*?\| planned=([\d.]+) GiB", text or "")
+    return (Path(m.group(1)), float(m.group(2))) if m and float(m.group(2)) > 0 else None
+
+
+def in_words(text: str) -> str:
+    """The same message for a person: "it needs 37 GiB on Z:, where 371 GiB is free and 351 GiB is kept for other work".
+    "" when ``text`` is not one."""
+    want = asked_for(text)
+    if want is None:
+        return ""
+    figures = {k: float(v) for k, v in re.findall(r"\| (free|reserved by others|reserve)=(-?[\d.]+) GiB", text)}
+    kept, always = figures.get("reserved by others", 0.0), figures.get("reserve", 0.0)
+    letter = re.match(r"[A-Za-z]:", str(want[0]))
+    return (f"it needs {want[1]:,.0f} GiB on {letter[0] if letter else want[0]}, where {figures.get('free', 0.0):,.0f} GiB is free"
+            + (f", {kept:,.0f} GiB of it kept for other work" if kept >= 1 else "")
+            + (f" ({always:,.0f} GiB always stays free)" if always >= 1 else ""))
 
 
 def _same_volume(a: str | os.PathLike, b: str | os.PathLike) -> bool:

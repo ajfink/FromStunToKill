@@ -314,7 +314,8 @@ STATUS_HELP = {
     "passed": "Finished and checked.",
     "failed": "Stopped with a problem; the message on the right says what. Fix it and run again: finished steps "
               "are kept.",
-    "blocked": "Cannot start yet (for example, not enough free disk space, or an earlier step is not done).",
+    "blocked": "Cannot start yet (for example, not enough free disk space, or an earlier step is not done). Work in the "
+               "queue that waits for disk space goes on by itself once there is room.",
     "awaiting-review": "Waiting for you: open the Reviews tab to look or listen and decide.",
     "stale": "Its inputs changed since it finished, so it will run again.",
     "cancelled": "It was running when the run was stopped; it starts over next time.",

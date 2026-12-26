@@ -350,6 +350,7 @@ class Banner(QFrame):
         self.setVisible(bool(text))
 
 
+SPACE_LOOK_MS = 60_000      # how often work stopped for disk space is compared with the drive
 DOORBELL_MS = 2000          # how often the doorbells addressed to this machine are looked at
 RECEIPT_RETRY_S = 300       # a hand-off's "received" note not given yet is tried again this often (2026-12-12)
 
@@ -596,6 +597,11 @@ class MainWindow(QMainWindow):
         self.queue_watch.setInterval(5000)
         self.queue_watch.timeout.connect(self._adopt_queue)
         QTimer.singleShot(3000, self._adopt_queue)
+        self._space_looking = False
+        self.space_watch = QTimer(self)                        # work stopped for disk space goes on when there is room
+        self.space_watch.setInterval(SPACE_LOOK_MS)
+        self.space_watch.timeout.connect(self.look_for_space)
+        self.space_watch.start()
         QTimer.singleShot(2000, self._offer_direct_media)
         QTimer.singleShot(1500, self._check_volumes)
         QTimer.singleShot(2500, self._check_required_tools)
@@ -1189,8 +1195,9 @@ class MainWindow(QMainWindow):
             self.tabs.setCurrentWidget(self.review_page)
         elif failed:
             issue = plain("; ".join(steps[failed[0]].get("issues") or [])).split("; see ")[0][:160]
-            self.set_banner(f"Stopped: {self._name_of(failed[0])} {STATUS_WORDS[steps[failed[0]]['status']]}"
-                            + (f": {issue}" if issue else "."), "bad", kind="needs")
+            space = self._space_message(episode, self._name_of(failed[0]), "; ".join(steps[failed[0]].get("issues") or []))
+            self.set_banner(space or f"Stopped: {self._name_of(failed[0])} {STATUS_WORDS[steps[failed[0]]['status']]}"
+                            + (f": {issue}" if issue else "."), "warn" if space else "bad", kind="needs")
         elif steps and all(st.get("status") == "passed" for st in steps.values()):
             final = self.services.final_file(episode) if any(
                 st.get("stage") == "remux" for st in steps.values()) else None
@@ -2280,6 +2287,9 @@ class MainWindow(QMainWindow):
             tn = "bad" if worst.status == "failed" else "warn"
             row = list(self.tracker.steps).index(worst.id)
             actions = [("Show details", lambda r=row: self.progress_panel.show_message(r))]
+            if worst.status == "blocked" and (space := self._space_message(episode, label, worst.detail or "")):
+                msg = space
+                actions.insert(0, ("Check again now", self.recheck_space))
             if worst.id == "programme-start" and worst.status == "blocked":
                 # waiting for the person's choice, not broken (owner 2026-12-10)
                 msg, tn = ("Choose where the program starts: one picture per second of the first two minutes, or "
@@ -4075,6 +4085,53 @@ class MainWindow(QMainWindow):
             with contextlib.suppress(FstkError):
                 runner.start()
 
+    def look_for_space(self) -> None:
+        """Every minute: queue items stopped for disk space go on by themselves once they fit (owner 2026-12-25). The
+        drives are asked on another thread."""
+        from fstk.ui.machines_view import load_async
+
+        runner = self.queue_runner
+        if self._space_looking or not runner.running or not any(
+                i.status == "blocked" and "SPACE FAIL" in (i.detail or "") for i in list(runner.store.items)):
+            return
+        self._space_looking = True
+
+        def look() -> list[dict]:
+            try:
+                return self.services.space_is_back(runner)
+            except Exception:
+                LOG.exception("space: looking for room for stopped work")
+                return []
+
+        load_async(look, self._space_found, self)
+
+    def _space_found(self, results: list[dict]) -> None:
+        self._space_looking = False
+        back = [r for r in results if r["ok"]]
+        if not back:
+            return
+        for r in back:
+            self.append_log(f"{r['episode']}: {r['kind']} — there is enough disk space now; it goes on by itself")
+        if self.queue_runner.running and self.queue_runner.other_runner() is None:
+            with contextlib.suppress(FstkError):         # it starts in its turn, as after the Refresh button
+                self.queue_runner.start()
+        self.queue_panel.refresh()
+        if self.episode in {r["episode"] for r in back} and self.thread is None:
+            self.show_episode(self.episode)
+
+    def _space_message(self, episode: str, label: str, detail: str) -> str:
+        """What the banner says about a step stopped for disk space ("" when that is not why it stopped)."""
+        from fstk.workspace.space import in_words
+
+        words = in_words(detail)
+        if not words:
+            return ""
+        runner = self.queue_runner
+        by_itself = runner.running and any(
+            i.episode == episode and i.status == "blocked" and "SPACE FAIL" in (i.detail or "")
+            for i in list(runner.store.items))
+        return f"{label} waits for disk space: {words}." + (" It goes on by itself once there is room." if by_itself else "")
+
     def machine_jobs(self) -> tuple[list, list]:
         """(running, waiting) work of this machine for its shared status: the window's own run and the queue's."""
         from datetime import UTC, datetime, timedelta
@@ -5315,8 +5372,10 @@ class MainWindow(QMainWindow):
                 actions.append(("Show details", lambda r=row: self.progress_panel.show_message(r)))
                 if self.progress_panel.can_restart(failed[0], steps[failed[0]].get("status", "")):
                     actions.append(("Restart from here", lambda sid=failed[0]: self.restart_step(sid)))
-            self.set_banner(("" if here else f"{run_ep}: ") + f"Stopped: {first} {STATUS_WORDS[steps[failed[0]]['status']]}"
-                            + (f": {issue}" if issue else "."), "bad", actions, kind="needs")
+            space = self._space_message(run_ep, first, "; ".join(steps[failed[0]].get("issues") or []))
+            self.set_banner(("" if here else f"{run_ep}: ") + (space or f"Stopped: {first} "
+                            f"{STATUS_WORDS[steps[failed[0]]['status']]}" + (f": {issue}" if issue else ".")),
+                            "warn" if space else "bad", actions, kind="needs")
         elif all(st.get("status") == "passed" for st in steps.values()):
             final = self._final_output_of_run(run_tracker, run_ep)
             # a run of another episode than the one on screen says whose it was (S02E15's page showed "Finished…

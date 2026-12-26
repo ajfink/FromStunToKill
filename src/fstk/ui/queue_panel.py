@@ -170,7 +170,8 @@ class QueuePanel(QWidget):
         self.space_refresh.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.space_refresh.setToolTip("Re-check free disk space now. An item blocked by disk space that now fits goes "
                                       "back to waiting and starts in its turn; one that still does not fit shows the "
-                                      "fresh numbers. Nothing is deleted.")
+                                      "fresh numbers. Nothing is deleted. While the queue is on, this is also done by "
+                                      "itself every minute.")
         self.space_refresh.clicked.connect(self._recheck_space)
         self.space_refresh.setVisible(False)
         space_row = QHBoxLayout()

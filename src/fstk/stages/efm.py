@@ -487,8 +487,11 @@ class EfmDecode(Stage):
             reserve = ctx.profile.limits.min_free_gb * GIB
             free = shutil.disk_usage(target.parent).free
             if free < size + reserve:
-                raise GateError(f"not enough work space to unpack {efm.name}: need {size / GIB:.2f} GiB plus "
-                                f"{reserve / GIB:.1f} GiB reserve, free {free / GIB:.2f} GiB")
+                from fstk.workspace.space import SpaceCheck
+
+                # in the words of the space check, so that it goes on once there is room like any other step
+                raise GateError(SpaceCheck(False, target.parent, free, 0, size, int(reserve)).describe()
+                                + f" — not enough work space to unpack {efm.name}")
             say(0.0, f"{lead}{label}: extracting {member}")
             zipper.extract_member(efm, member, size, target, cancel=cancel or ctx.cancel)
             decode_input, decoded_root = target, "work"

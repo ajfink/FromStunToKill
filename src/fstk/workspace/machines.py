@@ -57,6 +57,8 @@ class MachineStatus:
     auto_share: bool = False                                  # sends and takes episodes by itself (ADR 0036)
     auto_share_captures: bool = False                         # … also ones not combined yet, with their captures
     auto_share_pairs: bool = False                            # … both parts of a two-part story as one (ADR 0038)
+    direct: bool = False                                      # its app and this one talk directly (ADR 0045), seen from here
+    direct_why: str = ""                                      # why not
 
     @property
     def work_space(self) -> dict:
@@ -173,14 +175,18 @@ def publish(devices_dir: Path, *, device: str, machine: str, os_name: str, runni
     return doc
 
 
-def read_all(devices_dir: Path, *, me: str, now: datetime | None = None) -> list[MachineStatus]:
-    """Every machine that has written a status (this one first), marked stale when it is old."""
+def read_all(devices_dir: Path, *, me: str, now: datetime | None = None,
+             folders: list[Path] | None = None) -> list[MachineStatus]:
+    """Every machine that has written a status (this one first), marked stale when it is old. ``folders``: where each
+    machine's folder is read, when that is known."""
     now = now or datetime.now(UTC)
     out: list[MachineStatus] = []
     devices = Path(devices_dir)
-    if not devices.is_dir():
-        return out
-    for folder in sorted(devices.iterdir(), key=lambda p: (p.name != me, p.name)):
+    if folders is None:
+        if not devices.is_dir():
+            return out
+        folders = list(devices.iterdir())
+    for folder in sorted(folders, key=lambda p: (p.name != me, p.name)):
         path = folder / FILE
         if not path.is_file():
             continue

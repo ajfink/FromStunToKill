@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP319 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP320 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP317 (CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP320 (Claude): the apps on different computers tell each other directly what changed, so a hand-off arrives at once and the sender knows it; the shared folder is the fallback (ADR 0045).
 - CP319 (Claude): an episode that came combined from another computer goes straight on to its finished file, also when its DVD is chosen later; a hand-off is read first, looks at the shared folder no longer pile up, a first click reads nothing from it.
 - CP318 (Claude): Pause and Resume for one episode; downloads take turns per drive; windows open before a slow drive or the shared folder has answered (ADR 0044).
 - CP317 (Claude): work stopped for disk space goes on by itself once there is room.
@@ -5841,3 +5842,13 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Fewer steps for each question:** the shared folder was checked, and this machine's heartbeat written, before every question to it. Now every 5 minutes. A status file is read without asking first whether it is there.
 - **A first click reads nothing from the app's folder.** PySide looks into a part's file when an `import` statement first names it; `importlib`, used in CP318, does not count as one.
 - Full suite on Linux: 1871 passed, 6 skipped; ruff passed. Not yet tried on the Flex or the Legion.
+
+## CP320 — the apps tell each other directly what changed (2026-12-26)
+
+- **Owner:** "Is there a stronger direct peer-to-peer connection setup we could enable between sessions on different machines…", then "get started on the bigger networking project for CP320". Decisions: ADR 0045.
+- `workspace/link.py`: `OwnFolder` (this computer's shared files, written here first and copied to the shared folder behind it), `Mirror` (a copy of another computer's), `Link` (asks the others, answers them, both signed). The media server carries it (`POST /fstk/v1/link`). `SharedTree.folder_of` decides where a computer's folder is read.
+- **In the window:** a hand-off is asked about when it is made. The sender's log says when the other app has it, or after 15 s that it does not answer and that handing it off again does not help. The computers table has a "Connection" column. Settings › Folders has a switch, on by default.
+- **Without the shared folder:** a test makes every access to it fail; hand-off, decline, taking back and the computers' status still work, and the shared folder gets it all when it answers again.
+- An intake stopped for disk space does not start again by itself when its episode came combined (S01E03 on the Legion had begun one under CP318).
+- **Measured** with 0.3 s added to every question to the shared folder, two computers and 45 episodes each of two older ones: a hand-off arrived after 23.9 s with CP319 and after less than 0.1 s now; the sending window was busy for 18.6 s, now less than 0.1 s. The shared folder had it all after 13.3 s.
+- Full suite on Linux: 1882 passed, 6 skipped; ruff passed. Not yet run on Windows or the Mac, nor between two real computers.

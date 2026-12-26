@@ -82,9 +82,11 @@ class MediaServer:
     """Serves the files of this machine's standing hand-offs. ``lookup(episode, key, token)`` → path or None."""
 
     def __init__(self, lookup: Callable[[EpisodeId, str, str], Path | None], *, device: str, port: int = DEFAULT_PORT,
-                 bind: str = "0.0.0.0", receive: Callable[[EpisodeId, str, dict], tuple[int, str]] | None = None):
+                 bind: str = "0.0.0.0", receive: Callable[[EpisodeId, str, dict], tuple[int, str]] | None = None,
+                 answer: Callable[[str, bytes, str], tuple[int, bytes, str]] | None = None):
         self.lookup, self.device, self.want_port, self.bind = lookup, device, port, bind
         self.receive = receive          # the receiver's "here, checked and running" note (2026-12-12)
+        self.answer = answer            # another app asks what changed here (``link.Link.answer``, ADR 0045)
         self.httpd: ThreadingHTTPServer | None = None
         self.port = 0
         self._hashes: dict[tuple, str] = {}
@@ -228,7 +230,9 @@ class MediaServer:
             def log_message(self, fmt, *args):         # the app log, not stderr
                 import logging
 
-                logging.getLogger("fstk.direct").info("%s %s", self.address_string(), fmt % args)
+                talk = self.path.startswith(f"{API}/link")        # twice a minute from every other app
+                logging.getLogger("fstk.direct").log(logging.DEBUG if talk else logging.INFO, "%s %s",
+                                                     self.address_string(), fmt % args)
 
             def _json(self, code: int, doc: dict) -> None:
                 body = json.dumps(doc).encode()
@@ -267,6 +271,19 @@ class MediaServer:
                 hand-off is complete, sent straight here (Mac 2026-12-12: it loses the shared folder now and then)."""
                 parts = [urllib.parse.unquote(p) for p in self.path.split("?")[0].split("/") if p]
                 length = int(self.headers.get("Content-Length") or 0)
+                if parts == ["fstk", "v1", "link"] and server.answer is not None and 0 < length <= MAX_NOTE:
+                    from .link import AUTH_HEADER
+
+                    code, raw, proof = server.answer(self.headers.get(AUTH_HEADER, ""), self.rfile.read(length),
+                                                     self.client_address[0])
+                    with contextlib.suppress(OSError):            # it did not wait for the answer
+                        self.send_response(code)
+                        self.send_header("Content-Type", "application/json")
+                        self.send_header("Content-Length", str(len(raw)))
+                        self.send_header(AUTH_HEADER, proof)
+                        self.end_headers()
+                        self.wfile.write(raw)
+                    return None
                 if len(parts) != 4 or parts[:3] != ["fstk", "v1", "received"] or server.receive is None \
                         or not 0 < length <= MAX_NOTE:
                     if 0 < length <= MAX_NOTE:
@@ -344,7 +361,7 @@ def withdraw_address(device_dir: Path) -> None:
 class Remote:
     """The sending app, as reached from here. ``device_dir``: the sender's own device folder (its address)."""
 
-    def __init__(self, device_dir: Path, *, device: str, episode: EpisodeId, token: str, timeout: float = 15.0):
+    def __init__(self, device_dir: Path, *, device: str, episode: EpisodeId | None, token: str, timeout: float = 15.0):
         self.device_dir, self.device, self.episode, self.token, self.timeout = device_dir, device, episode, token, timeout
         self.base = ""
         self.whole: tuple[int, int] | None = None        # (bytes here, bytes in all) of the transfer, for the sender

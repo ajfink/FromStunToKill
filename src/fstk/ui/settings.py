@@ -64,6 +64,11 @@ DVD_COPY_TIP = ("The finished-file run waits for the copy and then reads only th
                 "never changed or deleted.\n\nAn episode whose DVD was chosen before is copied when its finished file "
                 "is started. One that already began keeps reading the DVD where it is. If a copy fails, the run reads "
                 "the DVD where it is.\n\nThe copy goes along when the episode is handed to another machine.")
+DIRECT_LINK_TIP = (
+    "Hand-offs, cancels and what each computer is doing go straight from app to app and arrive at once. The shared "
+    "folder still gets everything a moment later, and is read for a computer that cannot be reached: its app is closed or "
+    "older, or its firewall does not allow FromStunToKill on Private networks.\n\n"
+    "Off: only the shared folder is used, on this computer. Takes effect the next time the app starts.")
 AUTO_SHARE_TIP = (
     "When Download and prepare is done, the episode goes on to its finished file without a click: on a faster computer "
     "that is free, or else in the queue here. The combined picture, the sound and the DVD are sent, and the "
@@ -638,6 +643,11 @@ class SettingsDialog(QDialog):
         lay.addWidget(files)
         several = QGroupBox("Several computers")
         box = QVBoxLayout(several)
+        self.direct_link = QCheckBox("Talk to the apps on the other computers directly")
+        self.direct_link.setObjectName("direct_link")
+        self.direct_link.setChecked(bool(prefs["direct_link"]))
+        self.direct_link.setToolTip(DIRECT_LINK_TIP)
+        box.addWidget(self.direct_link)
         self.auto_share = QCheckBox("Send episodes to a faster computer, and take them from slower ones, automatically")
         self.auto_share.setObjectName("auto_share")
         self.auto_share.setChecked(bool(prefs["auto_share"]))
@@ -924,6 +934,7 @@ class SettingsDialog(QDialog):
                                               "skip_reviews": self.skip_reviews.isChecked(),
                                               "carry_on": self.carry_on.isChecked(),
                                               "download_turns": self.download_turns.currentData(),
+                                              "direct_link": self.direct_link.isChecked(),
                                               "auto_share": self.auto_share.isChecked(),
                                               "auto_share_captures": self.auto_share_captures.isChecked(),
                                               "dvd_copy": self.dvd_copy.isChecked(),

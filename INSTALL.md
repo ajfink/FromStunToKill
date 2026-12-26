@@ -76,6 +76,12 @@ If you keep tools in the shared folder (Settings → Folders → shared folder),
   network or the installer fails it prints the manual steps and carries on.
 * Fedora/RHEL: FFmpeg with x265 needs RPM Fusion, so the wizard gives instructions instead of installing.
 
+## Several computers: the direct connection
+With a shared folder set on each computer (Settings → Folders), the apps also talk to each other directly over the network, so
+hand-offs arrive at once. Each app listens on port 47820. If the firewall asks, allow FromStunToKill on **Private** networks. The
+computers table on the Queue tab shows "direct" or "shared folder" for each computer; point at it to see why one is not reached
+directly. Everything also works without the direct connection, only slower.
+
 ## Using one folder from several computers
 
 Put the app folder (e.g. `W:\FromStunToKill`) where every computer can read it. Each computer keeps its own

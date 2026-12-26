@@ -125,7 +125,7 @@ def requests(tree: SharedTree) -> list[dict[str, Any]]:
     groups: dict[tuple, dict] = {}
     for source in tree.peers():
         with contextlib.suppress(OSError):
-            for path in sorted((tree.devices / source / "episodes").glob("*/*/handoff-cancel.json")):
+            for path in sorted((tree.folder_of(source) / "episodes").glob("*/*/handoff-cancel.json")):
                 with contextlib.suppress(OSError, ValueError, FstkError):
                     ep = EpisodeId.parse(f"{path.parent.parent.name}:{path.parent.name}")
                     c = _read(path)

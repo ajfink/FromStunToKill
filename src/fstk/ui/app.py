@@ -354,6 +354,7 @@ class Banner(QFrame):
 #: the parts behind the buttons most often clicked first
 LOAD_FIRST = ("fstk.ui.settings", "fstk.ui.picker", "fstk.ui.machines_view", "fstk.ui.dvd", "fstk.ui.remove")
 SPACE_LOOK_MS = 60_000      # how often work stopped for disk space is compared with the drive
+ANSWER_S = 15.0             # a computer that is reached directly has a hand-off long before this
 DOORBELL_MS = 2000          # how often the doorbells addressed to this machine are looked at
 RECEIPT_RETRY_S = 300       # a hand-off's "received" note not given yet is tried again this often (2026-12-12)
 
@@ -364,6 +365,7 @@ def _is_film(episode: str) -> bool:
 
 
 class MainWindow(QMainWindow):
+    link_news = Signal(str, object)                          # (computer, files): its app says these changed there
     files_answered = Signal()                                # a slow drive answered with something new (``ui.seen``)
 
     def __init__(self, services: Services, *, actor: str | None = None):
@@ -2985,6 +2987,7 @@ class MainWindow(QMainWindow):
             return None
         self.append_log(f"handed {which} to {device} (snapshot {h['snapshot']}); this machine will not "
                         f"run {'them' if parts else 'it'} any more")
+        self._wait_for_answer(episodes, device)
         self.show_episode(self.episode)
         if send_media and via == "direct":
             serving = h.get("serving") or {}
@@ -4228,6 +4231,63 @@ class MainWindow(QMainWindow):
     def _open_from_overview(self, canonical: str) -> None:
         self.select_episode(canonical)
         self.tabs.setCurrentWidget(self.progress_panel)
+
+    # ---------------------------------------------------------------- the other computers' apps, directly (ADR 0045)
+    def start_link(self) -> None:
+        self.link_news.connect(self._link_changed, Qt.ConnectionType.QueuedConnection)
+
+        def news(device: str, rels: list[str]) -> None:           # on one of the link's threads
+            with contextlib.suppress(RuntimeError):               # the window has closed
+                self.link_news.emit(device, rels)
+
+        try:
+            self.services.start_link(news)
+        except (FstkError, OSError) as exc:
+            LOG.warning("no direct connection to the other computers: %s", exc)
+            self.append_log(f"the other computers are only reached through the shared folder: {exc}", "warn")
+
+    @Slot(str, object)
+    def _link_changed(self, device: str, rels) -> None:
+        """Another computer's app said what changed there ([]: it is not reached directly any more)."""
+        if rels and any(r.startswith("episodes/") for r in rels):
+            self.rung.ask(f"from {device}", lambda: self.services.incoming_from(device), self._incoming_loaded, again=True)
+            self.check_peers()
+        else:
+            self.looks.ask("machines", self.services.machines, self._peers_loaded, again=True)
+        if self.tabs.currentWidget() is self.queue_panel:
+            self.machines_view.refresh()
+
+    def _wait_for_answer(self, episodes: list[str], device: str) -> None:
+        """After a hand-off: say when the other computer's app has it, or that it does not answer. Before, nobody could
+        tell and the hand-off was made a second time (Flex 2026-12-26)."""
+        import time
+
+        if self.services.link() is None:
+            return
+        name, begun, said = device.rsplit("-", 1)[0], time.monotonic(), []
+        which = " and ".join(episodes)
+
+        def look() -> None:
+            if not all(self.services.handoff_record_stands(e, device) for e in episodes):
+                return timer.stop()                      # taken back, or finished
+            if all(self.services.handoff_heard(e, device) for e in episodes):
+                self.append_log(f"{name} has the hand-off of {which} and asks there whether to take it over")
+                return timer.stop()
+            waited = time.monotonic() - begun
+            if waited > ANSWER_S and not said:
+                said.append(True)
+                why = self.services.reached(device)[1]
+                self.append_log(f"no answer from {name} yet about {which}" + (f" ({why})" if why else "") + ". The hand-off lies "
+                                f"in the shared folder, and {name} finds it there once its app is open. There is no need to "
+                                "hand it off again.", "warn")
+            if waited > 1800:
+                timer.stop()
+            return None
+
+        timer = QTimer(self)
+        timer.setInterval(1000)
+        timer.timeout.connect(look)
+        timer.start()
 
     def listen_for_doorbell(self) -> None:
         """Every couple of seconds: has another machine rung this one? Read in the background (a share can be slow);
@@ -5563,6 +5623,7 @@ def main(argv: list[str] | None = None) -> int:
         threading.Thread(target=lambda: load_ahead(freeze(package, stamp, code_stamp), LOAD_FIRST, ("fstk.cli",)),
                          name="keep-code", daemon=True).start()
     window.show()
+    window.start_link()
     code = app.exec()
     if real_run:
         applog.shutdown()

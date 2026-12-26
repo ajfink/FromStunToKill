@@ -27,7 +27,7 @@ from fstk.workspace.machines import MachineStatus, local_time, short_name
 TONES = {"idle": "#2e7d32", "running": "#1565c0", "receiving": "#00838f", "sending": "#00838f",
          "not heard from": "#9e9e9e"}
 COLUMNS = ["Machine", "State", "Doing", "Until about", "Waiting in its queue", "Needs a person", "Version",
-           "Free space", "Last heard"]
+           "Free space", "Last heard", "Connection"]
 
 
 def awaiting_text(ms: MachineStatus) -> str:
@@ -42,6 +42,18 @@ def space_tip(ms: MachineStatus) -> str:
     if lines:
         lines.append("Sends and takes episodes automatically" if ms.auto_share else "Automatic sending is off there")
     return "\n".join(lines)
+
+
+def connection_text(ms: MachineStatus) -> tuple[str, str]:
+    """(text, tooltip): how this app hears from that machine (ADR 0045)."""
+    if ms.mine:
+        return "", ""
+    if ms.direct:
+        return "direct", "Its app tells this one directly what changes there. Hand-offs show up at once."
+    return "shared folder", ("Read from the shared folder" + (f": {ms.direct_why}" if ms.direct_why else "") + ". Hand-offs "
+                             "still arrive, but it can take minutes when the shared folder is slow.\nFor a direct "
+                             "connection both apps must be open and up to date, and that computer's firewall must allow "
+                             "FromStunToKill on Private networks.")
 
 
 def version_text(ms: MachineStatus, mine) -> tuple[str, str]:
@@ -181,7 +193,8 @@ class MachinesView(QWidget):
             version, vtone = version_text(ms, RUNNING)
             row = QTreeWidgetItem([short_name(ms.machine) + (" (this one)" if ms.mine else ""), ms.state, doing(ms),
                                    until(ms), str(len(ms.queued) or ""), awaiting_text(ms), version,
-                                   ms.space_text(), local_time(_when(ms))])
+                                   ms.space_text(), local_time(_when(ms)), connection_text(ms)[0]])
+            row.setToolTip(COLUMNS.index("Connection"), connection_text(ms)[1])
             if (tip := space_tip(ms)):
                 row.setToolTip(COLUMNS.index("Free space"), tip)
             row.setForeground(1, readable(TONES.get(ms.state, "#616161")))

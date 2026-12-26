@@ -221,6 +221,11 @@ class Services:
         tree = self.shared_tree()
         return tree.incoming_handoffs() if tree else []
 
+    def incoming_from(self, device: str) -> list[dict]:
+        """Hand-offs to this machine from that one, whose app just said that something changed."""
+        tree = self.shared_tree()
+        return tree.incoming_handoffs(tree.all_presence(devices=[device])) if tree else []
+
     def rung_for(self, peers: list[str]) -> list[dict]:
         """Hand-offs to this machine that these machines just rang about (``SharedTree.rung_for``)."""
         tree = self.shared_tree()
@@ -521,11 +526,63 @@ class Services:
             raise FstkError(self.shared_problem)
         server = getattr(self, "_media_server", None)
         if server is None:
-            server = MediaServer(tree.serve_lookup, device=tree.device, receive=tree.accept_receipt)
+            link = self.link()
+            server = MediaServer(tree.serve_lookup, device=tree.device, receive=tree.accept_receipt,
+                                 answer=link.answer if link is not None else None, **self.SERVER)
             server.start()
             self._media_server = server
             LOG_SETTINGS.info("media server listening on port %d", server.port)
-        return publish_address(tree.own_device_dir(), device=tree.device, port=server.port)
+        address = publish_address(tree.own_device_dir(), device=tree.device, port=server.port)
+        tree.tell()
+        return address
+
+    #: where the server listens (the tests: this computer only, any port)
+    SERVER: ClassVar[dict[str, Any]] = {}
+
+    # ---------------------------------------------------------------- the apps talk to each other directly (ADR 0045)
+    def link(self):
+        """This app's direct line to the other computers' apps, or None."""
+        from fstk.workspace import link
+
+        return link.active(self.profile)
+
+    def start_link(self, on_change=None) -> bool:
+        """Keep this computer's shared folder here, give it to the other apps directly and follow theirs. False: off, no
+        shared folder, or another app on this computer does it."""
+        from fstk.workspace import link
+        from fstk.workspace.device import load_or_create
+
+        if not self.profile.shared_root or not self.app_prefs()["direct_link"] or self.link() is not None:
+            return False
+        line = link.begin(self.profile, load_or_create(self.profile), on_change=on_change)
+        if line is None:
+            LOG_SETTINGS.info("another FromStunToKill on this computer talks to the other computers")
+            return False
+        try:
+            if (server := getattr(self, "_media_server", None)) is not None:      # it offers a hand-off's files already
+                server.answer = line.answer
+            line.start(self.start_media_server()["port"])
+        except (FstkError, OSError):
+            link.end(self.profile, wait_s=0.0)
+            raise
+        return True
+
+    def handoff_heard(self, episode: str | EpisodeId, to: str) -> bool:
+        """The other computer's app has this hand-off (it says so itself)."""
+        ep = EpisodeId.parse(str(episode))
+        line = self.link()
+        return line is not None and line.has(to, f"episodes/{ep.series}/{ep.code}/status.json")
+
+    def handoff_record_stands(self, episode: str | EpisodeId, to: str) -> bool:
+        tree = self.shared_tree()
+        with contextlib.suppress(FstkError, OSError, ValueError):
+            return bool(tree) and (tree.handoff_record(EpisodeId.parse(str(episode))) or {}).get("to") == to
+        return False
+
+    def reached(self, device: str) -> tuple[bool, str]:
+        """(that computer's app is reached directly, why not)."""
+        line = self.link()
+        return line.state(device) if line is not None else (False, "")
 
     def media_server_sending(self) -> list[dict]:
         """Files another machine is fetching from this one right now (a direct hand-off)."""
@@ -556,11 +613,14 @@ class Services:
         server = getattr(self, "_media_server", None)
         if server is None:
             return
-        server.stop()
         self._media_server = None
         tree = self.shared_tree()
         if tree is not None:
             withdraw_address(tree.own_device_dir())
+        from fstk.workspace import link
+
+        link.end(self.profile)                       # its goodbye goes through the server
+        server.stop()
 
     def standing_direct_handoffs(self) -> list[EpisodeId]:
         tree = self.shared_tree()
@@ -3154,6 +3214,7 @@ class Services:
                  "restart_when_idle": False, "lossless_intermediate": False, "copies_default": 5,
                  "developer_mode": False,
                  "skip_reviews": False,       # no step waits for a person's judgment (ADR 0031)
+                 "direct_link": True,         # tell the other computers' apps directly what changed (ADR 0045)
                  "auto_share": False,         # send episodes to faster computers, take them from slower ones (ADR 0036)
                  "auto_share_captures": False,        # … also before they are combined, with their captures
                  "download_turns": "drive",   # one episode at a time to each drive; "one" in all, or "all" at once (ADR 0044)
@@ -3207,6 +3268,8 @@ class Services:
             raise FstkError("dropout correction is single (one capture and other discs) or all (every episode)")
         if not isinstance(merged["keep_awake"], bool):
             raise FstkError("keeping the computer awake is on or off")
+        if not isinstance(merged["direct_link"], bool):
+            raise FstkError("talking to the other computers directly is on or off")
         if not isinstance(merged["auto_share"], bool):
             raise FstkError("auto_share must be true or false")
         if not isinstance(merged["auto_share_captures"], bool):
@@ -3593,6 +3656,8 @@ class Services:
             try:
                 if self.frozen_reason(it.episode):
                     continue                          # handed to another computer
+                if it.kind == "intake" and self.nothing_to_prepare(it.episode):
+                    continue                          # it came here combined: hundreds of GiB nobody needs (S01E03)
                 if want := asked_for(it.detail):
                     volume, gib = volume_key(nearest_existing_dir(want[0])), want[1]
                     if not ledger.check(want[0], gib + taken.get(volume, 0.0)).ok:
@@ -3837,13 +3902,14 @@ class Services:
         t = self.timings()
         medians = {stage: t.median(stage) for stage in t.data if t.median(stage) is not None}
         try:
-            machines.publish(tree.devices, device=tree.device, machine=self.profile.machine, os_name=self.profile.os,
+            machines.publish(tree.own_device_dir().parent, device=tree.device, machine=self.profile.machine, os_name=self.profile.os,
                              running=running, queued=queued, medians=medians, awaiting=self.awaiting_here(),
                              volumes=list(self.profile.volumes), rates=self.usual_rates(),
                              space=self.drive_space(), auto_share=bool(self.app_prefs()["auto_share"]),
                              auto_share_captures=self.shares_captures())
         except OSError:
             return False
+        tree.tell()
         return True
 
     def drive_space(self) -> list[dict]:
@@ -4111,7 +4177,14 @@ class Services:
         from fstk.workspace import machines
 
         tree = self.shared_tree()
-        return machines.read_all(tree.devices, me=tree.device) if tree is not None else []
+        if tree is None:
+            return []
+        folders = [tree.folder_of(d) for d in (tree.device, *tree.peers())] if tree.link is not None else None
+        found = machines.read_all(tree.devices, me=tree.device, folders=folders)
+        for ms in found:
+            if tree.link is not None and not ms.mine:
+                ms.direct, ms.direct_why = tree.link.state(ms.device)
+        return found
 
     def remaining_stages(self, episode: str | EpisodeId) -> tuple[str, list[str]]:
         """("intake" | "delivery", the stages still to run): the next run's plan minus the steps its newest job of

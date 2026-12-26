@@ -109,8 +109,16 @@ class SharedTree:
     def __init__(self, profile):
         if not profile.shared_root:
             raise SharedError("this machine profile has no shared_root; the shared workspace is off")
+        from . import link
+
         self.profile = profile
         self.root = Path(profile.shared_root)
+        self.link = link.active(profile)
+        if self.link is not None:                     # this computer's folder is kept here (ADR 0045): nothing to ask
+            self.devices, self.ident = self.root / "devices", self.link.ident
+            self.folder = self.link.own.dir
+            self.pmap = portable.PathMap.for_profile(profile)
+            return
         if not self.root.is_dir():
             raise SharedError(f"shared_root {self.root} is not reachable (offline share?); local work is unaffected")
         self.devices = self.root / "devices"
@@ -129,6 +137,7 @@ class SharedTree:
         self.pmap = portable.PathMap.for_profile(profile)
 
     offline = False
+    link = None
 
     @classmethod
     def unreachable(cls, profile) -> SharedTree:
@@ -150,17 +159,45 @@ class SharedTree:
         return self.ident.name
 
     # ------------------------------------------------------------------ paths
+    def folder_of(self, device: str) -> Path:
+        """A machine's folder: in the shared folder, or its copy here while the two apps talk directly (ADR 0045)."""
+        if self.link is not None:
+            here = self.link.own.dir if device == self.device else self.link.folder_of(device)
+            if here is not None:
+                return here
+        return self.devices / device
+
     def episode_dir(self, device: str, episode: EpisodeId) -> Path:
-        return self.devices / device / "episodes" / episode.series / episode.code
+        if device == self.device and not self.offline:
+            if self.link is not None:
+                return self.link.own.ensure(episode.series, episode.code)
+            from . import link
+
+            link.give_back(self.profile, device, episode.series, episode.code)
+        return self.folder_of(device) / "episodes" / episode.series / episode.code
+
+    def snapshot_dir(self, device: str, episode: EpisodeId, snapshot: str) -> Path:
+        """Where a published snapshot lies. An app gives directly only those of standing hand-offs."""
+        here = self.episode_dir(device, episode) / "snapshots" / snapshot
+        if (here / "files.json").is_file():
+            return here
+        return self.devices / device / "episodes" / episode.series / episode.code / "snapshots" / snapshot
 
     def _own(self, episode: EpisodeId) -> Path:
         return self.episode_dir(self.device, episode)
+
+    def tell(self) -> None:
+        """Own files were written: the other apps are told now, the shared folder follows."""
+        if self.link is not None:
+            self.link.changed()
 
     def peers(self) -> list[str]:
         """The other machines in the shared folder. A folder on a network share can fail to list for a moment
         (the Mac, 2026-12-07: ``OSError: [Errno 22] Invalid argument`` listing ``FSTK Shared/devices`` on SMB while
         the app updated, and opening the episode list crashed the window): then none are listed this time."""
         log = logging.getLogger("fstk.shared")
+        if self.link is not None and (listed := self.link.peers()) is not None:
+            return listed
         try:
             if not self.devices.is_dir():
                 return []
@@ -198,13 +235,17 @@ class SharedTree:
         return Presence(device, doc.get("state", "?"), doc.get("updated_utc", ""), doc.get("title", ""),
                         doc.get("snapshot"), doc, device == self.device)
 
-    def all_presence(self, *, own: bool = True) -> dict[str, list[Presence]]:
-        """Every episode any device has published: canonical id → presence rows. ``own=False``: only the others'."""
+    def all_presence(self, *, own: bool = True, devices: list[str] | None = None) -> dict[str, list[Presence]]:
+        """Every episode any device has published: canonical id → presence rows. ``own=False``: only the others'.
+        ``devices``: only theirs."""
         found: dict[str, list[Presence]] = {}
-        for device in [*([self.device] if own else []), *self.peers()]:            # listed once, not once more for every episode
-            base = self.devices / device / "episodes"
+        for device in devices if devices is not None else [*([self.device] if own else []), *self.peers()]:            # listed once, not once more for every episode
+            base = self.folder_of(device) / "episodes"
             try:
-                statuses = list(base.glob("*/*/status.json")) if base.is_dir() else []
+                if device == self.device and self.link is not None:
+                    statuses = [base / s / c / "status.json" for s, c in self.link.own.names()]
+                else:
+                    statuses = list(base.glob("*/*/status.json")) if base.is_dir() else []
             except OSError as exc:                  # a network share that cannot be listed this moment (see peers)
                 logging.getLogger("fstk.shared").warning("could not list %s: %s", base, exc)
                 continue
@@ -213,6 +254,8 @@ class SharedTree:
                     ep = EpisodeId.parse(f"{status.parent.parent.name}:{status.parent.name}")
                 except FstkError:
                     continue
+                if device == self.device:
+                    status = self._own(ep) / "status.json"
                 rows = found.setdefault(ep.canonical, [])
                 if (row := self._presence_row(device, status)) is not None:
                     rows.append(row)
@@ -271,7 +314,7 @@ class SharedTree:
     # their own folders), and every app looks at the doorbells addressed to it every couple of seconds - one small
     # stat per other machine - and reads the shared folder at once when one changes.
     def _doorbell(self, sender: str, target: str) -> Path:
-        return self.devices / sender / f"doorbell-{target}.json"
+        return self.folder_of(sender) / f"doorbell-{target}.json"
 
     def ring(self, target: str, *, why: str, episode: EpisodeId | None = None) -> None:
         """Tell ``target`` to look at the shared folder now. Best effort: the 60 s beat still finds everything."""
@@ -281,11 +324,15 @@ class SharedTree:
             atomic_write_json(self._doorbell(self.device, target), {
                 "schema": "fstk-doorbell-v1", "from": self.device, "to": target, "why": why,
                 "episode": episode.canonical if episode else None, "utc": utc_now_iso()})
+        self.tell()
 
     def doorbells(self) -> dict[str, int]:
-        """{other machine: when it last rang this one (ns), 0 if never}. Cheap: one stat per machine."""
+        """{other machine: when it last rang this one (ns), 0 if never}. Cheap: one stat per machine. One whose app tells
+        this one directly need not ring."""
         out: dict[str, int] = {}
         for peer in self.peers():
+            if self.link is not None and self.link.live(peer):
+                continue
             try:
                 out[peer] = self._doorbell(peer, self.device).stat().st_mtime_ns
             except OSError:
@@ -318,6 +365,7 @@ class SharedTree:
     def drop_cancel(self, episode: EpisodeId) -> None:
         with contextlib.suppress(OSError):
             (self._own(episode) / CANCEL_FILE).unlink(missing_ok=True)
+            self.tell()
 
     def decline(self, episode: EpisodeId, *, source: str, handoff: dict, actor: str, why: str = "",
                 gave_back: bool = False) -> None:
@@ -449,7 +497,7 @@ class SharedTree:
         via, why = [], []
         token = str((h.get("direct") or {}).get("token") or peer.get("token") or "")
         if token:
-            remote = Remote(status_path.parent, device=str(source), episode=episode, token=token)
+            remote = Remote(self.folder_of(str(source)), device=str(source), episode=episode, token=token)
             try:
                 remote.send_receipt(doc, known=peer.get("address"))
                 via.append("direct")
@@ -575,6 +623,7 @@ class SharedTree:
                                 "machine": self.profile.machine, "episode": episode.canonical, "state": "released",
                                 "updated_utc": utc_now_iso(), "released_to": receipt.get("device"),
                                 "released_utc": utc_now_iso()})
+        self.tell()
 
     def mark_removed(self, episode: EpisodeId, *, gave_back: bool = False) -> bool:
         """The episode was removed here, not handed off: its shared status says so, and it is no longer active here.
@@ -590,6 +639,7 @@ class SharedTree:
         atomic_write_json(own, {**previous, "state": "removed", "updated_utc": utc_now_iso(),
                                 "removed_utc": utc_now_iso(), "handoff": None,
                                 "adopted_from": None if gave_back else previous.get("adopted_from")})
+        self.tell()
         return True
 
     def tidy_removed(self) -> list[str]:
@@ -597,12 +647,14 @@ class SharedTree:
         entry hidden) by an older app that did not say so: marked removed now. Returns the episodes changed."""
         from .episodes import is_hidden
 
-        base = self.devices / self.device / "episodes"
+        base = self.folder_of(self.device) / "episodes"
+        names = (self.link.own.names() if self.link is not None else
+                 [(p.parent.parent.name, p.parent.name) for p in sorted(base.glob("*/*/status.json"))] if base.is_dir() else [])
         changed = []
-        for status in sorted(base.glob("*/*/status.json")) if base.is_dir() else []:
+        for series, code in names:
             with contextlib.suppress(OSError, ValueError, FstkError):
-                ep = EpisodeId.parse(f"{status.parent.parent.name}:{status.parent.name}")
-                if read_json(status).get("state") != "active":
+                ep = EpisodeId.parse(f"{series}:{code}")
+                if read_json(self._own(ep) / "status.json").get("state") != "active":
                     continue
                 gone = not (self.profile.episode_state_dir(ep) / "manifest").is_dir()
                 if (gone or is_hidden(self.profile, ep)) and self.mark_removed(ep):
@@ -711,6 +763,7 @@ class SharedTree:
                "handoff": previous.get("handoff") if state == "handed-off" else None,
                **(extra or {})}
         atomic_write_json(own_status, doc)
+        self.tell()
         return doc
 
     # ------------------------------------------------------------------ handoff
@@ -768,7 +821,7 @@ class SharedTree:
         """The shared volumes another machine declares (its ``machine.json``); None when it has not said."""
         from . import machines
 
-        path = machines.status_path(self.devices, device)
+        path = self.folder_of(device) / machines.FILE
         try:
             vols = read_json(path).get("volumes")
         except (OSError, FstkError, ValueError):
@@ -865,9 +918,7 @@ class SharedTree:
         shutil.rmtree(folder, ignore_errors=True)
 
     def own_device_dir(self) -> Path:
-        from . import machines
-
-        return machines.status_path(self.devices, self.device).parent
+        return self.folder_of(self.device)
 
     def serve_lookup(self, episode: EpisodeId, key: str, token: str) -> Path | None:
         """The file the sending app may give for (episode, key, token): only a file the standing direct hand-off of
@@ -910,7 +961,7 @@ class SharedTree:
         if status.get("state") != "handed-off" or now.get("to") != self.device or now.get("utc") != handoff.get("utc") \
                 or self.cancel_of(source, episode).get("handoff_utc") == now.get("utc"):
             raise SharedError(f"{source} does not hand {episode} off to {self.device} any more")
-        self._verified_snapshot(self.episode_dir(source, episode) / "snapshots" / str(now.get("snapshot")))
+        self._verified_snapshot(self.snapshot_dir(source, episode, str(now.get("snapshot"))))
         if ManifestStore(self.profile.episode_state_dir(episode) / "manifest").exists():
             raise SharedError(f"{episode} already has a workspace on this device")
 
@@ -937,7 +988,7 @@ class SharedTree:
         if not fork and self.cancel_of(source, episode).get("handoff_utc") == handoff.get("utc"):
             raise SharedError(f"{source} canceled its hand-off of {episode}")
         snap_id = handoff.get("snapshot") if not fork else status.get("snapshot")
-        snap = self.episode_dir(source, episode) / "snapshots" / str(snap_id)
+        snap = self.snapshot_dir(source, episode, str(snap_id))
         files = self._verified_snapshot(snap)
         state = self.profile.episode_state_dir(episode)
         store = ManifestStore(state / "manifest")
@@ -988,7 +1039,7 @@ class SharedTree:
 
             with contextlib.suppress(OSError, FstkError):         # how to reach the sender without the share
                 self.remember_peer(episode, source, handoff,
-                                   Remote(status_path.parent, device=source, episode=episode,
+                                   Remote(self.folder_of(source), device=source, episode=episode,
                                           token=str(handoff["direct"]["token"])))
         from .episodes import HIDDEN_MARKER
 
@@ -1106,10 +1157,9 @@ class SharedTree:
         remote = None
         direct = handoff.get("direct") or {}
         if direct.get("token") and source:
-            from . import machines
             from .direct import Remote
 
-            remote = Remote(machines.status_path(self.devices, str(source)).parent, device=str(source),
+            remote = Remote(self.folder_of(str(source)), device=str(source),
                             episode=episode, token=str(direct["token"]))
         archive_md5 = {}
         with contextlib.suppress(OSError, ValueError, FstkError):

@@ -638,7 +638,7 @@ def test_a_share_that_will_not_list_is_said_once_until_it_lists_again(tmp_path, 
 
     from fstk.workspace import shared
 
-    tree = SimpleNamespace(devices=tmp_path / "devices", device="me")
+    tree = SimpleNamespace(devices=tmp_path / "devices", device="me", link=None)
     (tmp_path / "devices" / "other").mkdir(parents=True)
     (tmp_path / "devices" / "other" / "device.json").write_text("{}")
     real = Path.iterdir

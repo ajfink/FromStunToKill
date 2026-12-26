@@ -106,7 +106,6 @@ def test_plugged_in(monkeypatch, battery, answer):
 
 @pytest.mark.gui
 def test_the_window_holds_off_sleep_only_for_running_work_on_mains(services, qtbot, monkeypatch):  # noqa: F811
-    from fstk.tools import process
     from fstk.ui import app
 
     monkeypatch.setattr(app.MainWindow, "check_catalog_age", lambda _self: None)     # no Archive refresh
@@ -126,9 +125,9 @@ def test_the_window_holds_off_sleep_only_for_running_work_on_mains(services, qtb
     state["moving"] = ["sending X"]
     assert w.check_awake()
     state.update(moving=[], busy=True)
-    monkeypatch.setattr(process, "PAUSE", NS(is_paused=True))
+    monkeypatch.setattr(w, "_all_paused", lambda: True)
     assert not w.check_awake()
-    monkeypatch.setattr(process, "PAUSE", NS(is_paused=False))
+    monkeypatch.setattr(w, "_all_paused", lambda: False)
     services.save_app_prefs({"keep_awake": False})
     assert not w.check_awake()
     monkeypatch.undo()

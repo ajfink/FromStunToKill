@@ -9,6 +9,7 @@ and an episode another machine handed to this one can be adopted here.
 """
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -34,6 +35,7 @@ from PySide6.QtWidgets import (
 from fstk.catalog.index import PAIR_NOTE
 from fstk.core.errors import FstkError
 from fstk.media import convert470m
+from fstk.ui.background import Latest, ask
 from fstk.ui.colours import readable
 from fstk.workspace import pressing
 
@@ -41,7 +43,9 @@ STATE_COLOURS = {"workspace": "#1565c0", "removed": "#6d4c41", "downloaded": "#2
                  "remote": "#616161", "lookup-only": "#9e9e9e"}
 #: what the "On this computer" column says for each local state (UI plan #8); the state itself is in the tooltip
 STATE_WORDS = {"workspace": "In your list", "removed": "Removed", "downloaded": "Downloaded",
-               "partial": "Partly downloaded", "remote": "Not downloaded", "lookup-only": "Lookup only"}
+               "partial": "Partly downloaded", "remote": "Not downloaded", "lookup-only": "Lookup only",
+               "looking": "Looking…"}
+HERE = ("workspace", "removed", "downloaded", "partial")
 #: another computer's state, in words (shared workspace)
 PRESENCE_WORDS = {"active": "working on it", "handed-off": "handing it over", "released": "handed over",
                   "removed": "removed"}
@@ -92,9 +96,19 @@ def _day(iso: str) -> str:
         return iso
 
 
+LOG = logging.getLogger("fstk.ui")
+
+
+def _key(entry) -> tuple:
+    return (entry.series, entry.code, entry.identifier)
+
+
 class EpisodePicker(QDialog):
     def __init__(self, services, *, actor: str, parent=None):
         super().__init__(parent)
+        self.presence: dict[str, list] | None = None      # None: the shared folder has not answered yet
+        self._states: dict[tuple, object] = {}            # catalog entry → LocalStatus, once the drive has answered
+        self._label = Latest(self)
         self.handed = None    # peer Presence that handed the selected episode to this device
         self.services, self.actor = services, actor
         self.chosen = None  # EpisodeId of the created/opened workspace
@@ -256,6 +270,11 @@ class EpisodePicker(QDialog):
         colorrow.addStretch(1)
         layout.addLayout(colorrow)
         layout.addLayout(buttons)
+        everything = index.search("")
+        # what the drives and the shared folder say comes in when they have said it: a disk that is written to answered
+        # after 21 s and the shared folder after 27 (Flex and Legion 2026-12-25), and the window stood still for it
+        ask(self, lambda: {_key(e): services.local_status(e) for e in everything}, self._states_came)
+        ask(self, services.all_presence, self._presence_came, lambda _exc: self._presence_came({}))
         self.populate()
         if getattr(services, "profile", None) is not None and services.profile.shared_root:
             from fstk.ui.machines_view import load_async, summary_line
@@ -274,10 +293,9 @@ class EpisodePicker(QDialog):
         tops: dict[str, QTreeWidgetItem] = {}
         cov = index.coverage()
         shown = 0
-        self.presence = self.services.all_presence()
         for e in entries:
-            status = self.services.local_status(e)
-            if self.only_local.isChecked() and status.state not in ("workspace", "removed", "downloaded", "partial"):
+            status = self._states.get(_key(e)) or self.services.local_status(e, folders=False)
+            if self.only_local.isChecked() and status.state not in HERE:
                 continue
             if e.series not in tops:
                 top = QTreeWidgetItem([e.series, SERIES_NAMES[e.series]])
@@ -290,32 +308,75 @@ class EpisodePicker(QDialog):
                 tops[e.series].addChild(g)
                 groups[key] = g
             gib = f"{(e.selected_bytes or 0) / 1024 ** 3:.0f}" if e.selected_bytes else ""
-            others = [p for p in self.presence.get(e.episode_id.canonical, []) if not p.mine]
             item = QTreeWidgetItem([e.code, e.title_hint, str(len(e.capture_labels) or ""),
-                                    "" if e.raw_efm_count is None else str(e.raw_efm_count), gib,
-                                    state_words(e, status),
-                                    ", ".join(f"{p.device.rsplit('-', 1)[0]} ({PRESENCE_WORDS.get(p.state, p.state)})"
-                                              for p in others)])
-            item.setToolTip(5, ("Added as a pair: tick “Two-part episode” above and select both parts. "
-                                if e.pair_only else "") + (f"{status.state}: {status.detail}" if status.detail
-                                                           else status.state))
-            item.setToolTip(6, "\n".join(p.describe() for p in others))
-            item.setData(0, ROLE_ENTRY, (e, status))
-            item.setForeground(5, readable(STATE_COLOURS.get(status.state, "#616161")))
+                                    "" if e.raw_efm_count is None else str(e.raw_efm_count), gib])
+            self._show_state(item, e, status)
+            self._show_others(item, e)
             if not e.selectable:
                 for col in range(7):
                     item.setForeground(col, readable("#9e9e9e"))
             groups[key].addChild(item)
             shown += 1
-        for g in groups.values():                     # a season row says what is inside before it is opened
-            kids = [g.child(i).data(0, ROLE_ENTRY) for i in range(g.childCount())]
-            here = sum(1 for k in kids if k and k[1].state in ("workspace", "removed", "downloaded", "partial"))
-            g.setText(1, f"{len(kids)} episodes" + (f" · {here} on this computer" if here else ""))
+        for g in groups.values():
+            self._count(g)
         expand = bool(self.search.text().strip()) or self.only_local.isChecked() or shown < 40
         for top in tops.values():
             top.setExpanded(True)
             for i in range(top.childCount()):
                 top.child(i).setExpanded(expand)
+        self.show_entry(self.tree.currentItem())
+
+    def _show_state(self, item, e, status) -> None:
+        item.setText(5, state_words(e, status))
+        item.setToolTip(5, ("Added as a pair: tick “Two-part episode” above and select both parts. "
+                            if e.pair_only else "") + (f"{status.state}: {status.detail}" if status.detail
+                                                       else status.state))
+        item.setData(0, ROLE_ENTRY, (e, status))
+        item.setForeground(5, readable(STATE_COLOURS.get(status.state, "#616161") if e.selectable else "#9e9e9e"))
+
+    def _show_others(self, item, e) -> None:
+        if self.presence is None:
+            item.setText(6, "Looking…")
+            item.setToolTip(6, "The shared folder has not answered yet.")
+            return
+        others = [p for p in self.presence.get(e.episode_id.canonical, []) if not p.mine]
+        item.setText(6, ", ".join(f"{p.device.rsplit('-', 1)[0]} ({PRESENCE_WORDS.get(p.state, p.state)})" for p in others))
+        item.setToolTip(6, "\n".join(p.describe() for p in others))
+
+    @staticmethod
+    def _count(season) -> None:
+        """A season row says what is inside before it is opened."""
+        kids = [season.child(i).data(0, ROLE_ENTRY) for i in range(season.childCount())]
+        here = sum(1 for k in kids if k and k[1].state in HERE)
+        season.setText(1, f"{len(kids)} episodes" + (f" · {here} on this computer" if here else ""))
+
+    def _rows(self):
+        """(season row, episode row) of everything in the list."""
+        for t in range(self.tree.topLevelItemCount()):
+            for s in range(self.tree.topLevelItem(t).childCount()):
+                season = self.tree.topLevelItem(t).child(s)
+                for i in range(season.childCount()):
+                    yield season, season.child(i)
+
+    def _states_came(self, states: dict) -> None:
+        self._states = states
+        if self.only_local.isChecked():                   # which rows it has depends on the answer
+            self.populate()
+            return
+        seasons = {}
+        for season, item in self._rows():
+            e, _old = item.data(0, ROLE_ENTRY)
+            if (status := states.get(_key(e))) is not None:
+                self._show_state(item, e, status)
+            seasons[id(season)] = season
+        for season in seasons.values():
+            self._count(season)
+        self.show_entry(self.tree.currentItem())
+
+    def _presence_came(self, presence: dict) -> None:
+        self.presence = presence
+        for _season, item in self._rows():
+            self._show_others(item, item.data(0, ROLE_ENTRY)[0])
         self.show_entry(self.tree.currentItem())
 
     def selected(self):
@@ -419,9 +480,9 @@ class EpisodePicker(QDialog):
             return
         e, st = data
         copies_line = self.show_copies(e, st)
-        rows = getattr(self, "presence", {}).get(e.episode_id.canonical, [])
+        rows = (self.presence or {}).get(e.episode_id.canonical, [])
         others = [p for p in rows if not p.mine]
-        self.handed = self.services.handed_to_me(e.episode_id) if others and st.state != "workspace" else None
+        self.handed = self.services.handed_to_me(e.episode_id, rows) if others and st.state != "workspace" else None
         self.adopt_btn.setEnabled(self.handed is not None)
         lines = [f"{e.series}:{e.code}  {e.title_hint}", ""]
         dvd = self._dvd_line(e, st)
@@ -619,47 +680,44 @@ class EpisodePicker(QDialog):
         self.copies_touched = True
         self.update_download_label()
 
-    def _need_text(self, e) -> str:
+    def _need_text(self, e, n: int, base: str, kept: bool, choices: set[int]) -> tuple[str, int | None]:
         """", 6 captures are already there; nothing to download": what this download still fetches, for the folder and
         the number of captures shown. The box follows captures found in the folder (Minty 2026-12-21: it said the
-        episode needed 918.6 GiB with 6 captures chosen and all 6 in the folder)."""
+        episode needed 918.6 GiB with 6 captures chosen and all 6 in the folder): the second value is the number to show
+        there, or None. Asks the drive, so not on the window's thread. ``kept``: somebody picked the number."""
         whole = f", this episode needs {(e.selected_bytes or 0) / 1024 ** 3:.1f} GiB"
         try:
-            n = int(self.copies.currentData())
-            got = self.services.download_need(e, self.dl_base, n)
+            show = None
+            got = self.services.download_need(e, base, n)
             if got is None:
-                return whole
+                return whole, None
             here = len(got["here"])
-            if here and self.copies.findData(here) >= 0 and (here > n or (
-                    got["finished"] and here != n and not self.copies_touched and not self._has_count)):
-                self.copies.setCurrentIndex(self.copies.findData(here))
-                n, got = here, self.services.download_need(e, self.dl_base, here)
+            if here in choices and (here > n or (got["finished"] and here != n and not kept)):
+                n = show = here
+                got = self.services.download_need(e, base, here)
         except (FstkError, OSError, ValueError, TypeError, AttributeError):
-            return whole
+            return whole, None
         gib = got["bytes"] / 1024 ** 3
         if not here:
-            return f", {n} {'capture needs' if n == 1 else 'captures need'} {gib:.1f} GiB"
+            return f", {n} {'capture needs' if n == 1 else 'captures need'} {gib:.1f} GiB", show
         there = f", {here} {'capture is' if here == 1 else 'captures are'} already there"
-        return there + (f"; {gib:.1f} GiB to download" if gib >= 0.05 else "; nothing to download")
+        return there + (f"; {gib:.1f} GiB to download" if gib >= 0.05 else "; nothing to download"), show
 
     def update_download_label(self) -> None:
+        """Which folder, how much is free there and what the selection still needs. The drives are asked beside the
+        window; a selection made meanwhile is asked about next."""
         import shutil
 
-        where, own = self.dl_base or self.dl_default_path, ""
+        base = self.dl_base
+        where, own = base or self.dl_default_path, ""
         data = None if self.extended.isChecked() or len(self.startable_selection()) > 1 else self.selected()
-        if data and data[1].state == "workspace" and not self.dl_base:
+        if data and data[1].state == "workspace" and not base:
             own = self.services.download_parent(data[0].episode_id)     # in the list already: the folder it uses
             where = own or where
         if not where:
             self.dl_label.setText("Download folder: not set. Choose one, or set the app's folder in Settings → Folders.")
             return
-        probe = Path(where)
-        while not probe.exists() and probe.parent != probe:
-            probe = probe.parent
-        try:
-            free = f"{shutil.disk_usage(probe).free / 1024 ** 3:,.0f} GiB free there"
-        except OSError:
-            free = "free space unknown"
+        entry, need = None, ""
         if self.extended.isChecked():
             pair = self.pair_selection()
             need = (f", the two parts need {sum((e.selected_bytes or 0) for e, _ in pair) / 1024 ** 3:.1f} GiB"
@@ -671,10 +729,30 @@ class EpisodePicker(QDialog):
                 need = (f", the {len(many)} selected episodes need "
                         f"{sum((e.selected_bytes or 0) for e, _ in many) / 1024 ** 3:.1f} GiB")
             else:
-                need = self._need_text(data[0]) if data else ""
-        kind = ("this episode only" if self.dl_base else "this episode's folder"
+                entry = data[0] if data else None
+        n, kept = int(self.copies.currentData()), self.copies_touched or self._has_count
+        choices = {self.copies.itemData(i) for i in range(self.copies.count())}
+
+        def look() -> tuple[str, str, int | None]:
+            probe = Path(where)
+            while not probe.exists() and probe.parent != probe:
+                probe = probe.parent
+            try:
+                free = f"{shutil.disk_usage(probe).free / 1024 ** 3:,.0f} GiB free there"
+            except OSError:
+                free = "free space unknown"
+            return (free, *(self._need_text(entry, n, base, kept, choices) if entry is not None else (need, None)))
+
+        def show(found: tuple[str, str, int | None]) -> None:
+            if found[2] is not None and not self.copies_touched:
+                self.copies.setCurrentIndex(self.copies.findData(found[2]))
+            self.dl_label.setText(f"Download to: {where} ({kind}; {found[0]}{found[1]})")
+
+        kind = ("this episode only" if base else "this episode's folder"
                 if own and own != self.dl_default_path else "the app's folder")
-        self.dl_label.setText(f"Download to: {where} ({kind}; {free}{need})")
+        self._label.ask(look, show, lambda exc: LOG.warning("add an episode: %s could not be looked at: %r", where, exc))
+        if self._label.busy:
+            self.dl_label.setText(f"Download to: {where} ({kind}; asking the drive…)")
 
     def create_pair(self) -> None:
         if self.pair_problem():

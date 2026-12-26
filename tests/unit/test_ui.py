@@ -111,7 +111,6 @@ def test_progress_panel_follows_a_run_and_persists(services, tmp_path, qtbot):
 def test_pause_button_drives_the_engine(services, tmp_path, qtbot, monkeypatch):
     import threading
 
-    from fstk.tools.process import PAUSE
     from fstk.ui.app import MainWindow
     from fstk.workflow.engine import Engine
 
@@ -123,12 +122,14 @@ def test_pause_button_drives_the_engine(services, tmp_path, qtbot, monkeypatch):
     w.start_plan(str(review_plan(tmp_path)))
     qtbot.waitUntil(lambda: w._shown_engine() is not None, timeout=5000)
     w.toggle_pause()                                      # the Progress tab's Pause drives the queue's run
-    assert PAUSE.is_paused and w.pause_button.text() == "Resume"
+    engine = w._shown_engine()
+    assert engine.paused and w.pause_button.text() == "Resume" and w.pause_action.text() == "Resume this episode"
+    assert "paused" in w.episodes.item(0).text()
     w.toggle_pause()
-    assert not PAUSE.is_paused
+    assert not engine.paused and w.pause_button.text() == "Pause"
     looked.set()
     qtbot.waitUntil(lambda: queue_idle(w), timeout=10000)
-    assert not PAUSE.is_paused
+    assert not engine.paused
 
 
 @pytest.mark.gui
@@ -1680,7 +1681,7 @@ def test_a_machines_read_that_ends_after_the_window_closed_is_dropped_quietly(qt
     import shiboken6
     from PySide6.QtCore import QObject
 
-    from fstk.ui import machines_view
+    from fstk.ui import background, machines_view
 
     parent, go, done, errors = QObject(), threading.Event(), threading.Event(), []
     old_hook = threading.excepthook
@@ -1699,11 +1700,11 @@ def test_a_machines_read_that_ends_after_the_window_closed_is_dropped_quietly(qt
                 finally:
                     done.set()
 
-        machines_view.threading.Thread = Tracked
+        background.threading.Thread = Tracked
         try:
             machines_view.load_async(loader, lambda r: None, parent)
         finally:
-            machines_view.threading.Thread = real_thread
+            background.threading.Thread = real_thread
         shiboken6.delete(parent)                   # the window goes away while the read is still running
         go.set()
         assert done.wait(5)

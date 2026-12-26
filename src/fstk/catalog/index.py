@@ -274,8 +274,9 @@ class CatalogIndex:
 
 
 # ------------------------------------------------------------------------ local state
-def local_status(entry: CatalogEntry, profile) -> LocalStatus:
-    """This machine's state for one catalog entry (stat-only; never hashes or downloads)."""
+def local_status(entry: CatalogEntry, profile, *, folders: bool = True) -> LocalStatus:
+    """This machine's state for one catalog entry (stat-only; never hashes or downloads). ``folders=False``: only what
+    the app's own records say, and ``looking`` for the rest, without a question to the downloads drive."""
     if entry.kind != "episode-copy" or not entry.selectable:
         return LocalStatus("lookup-only", entry.reason)
     ep = entry.episode_id
@@ -290,6 +291,8 @@ def local_status(entry: CatalogEntry, profile) -> LocalStatus:
             return LocalStatus("removed", "removed from the list; its project is kept and adding the episode "
                                           "brings it back")
         return LocalStatus("workspace", f"episode workspace exists ({manifest.parent})")
+    if not folders:
+        return LocalStatus("looking", "the downloads drive has not answered yet")
     folder = profile.downloads_dir(ep)
     expected = [f for f in entry.selected_files if f["name"].casefold().endswith((".tbc", ".tbc.json"))]
     if not folder.is_dir():

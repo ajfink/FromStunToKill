@@ -28,10 +28,20 @@ from PySide6.QtWidgets import (
 )
 
 from fstk.core.errors import FstkError
+from fstk.ui.background import Latest
 from fstk.ui.colours import readable
 from fstk.ui.step_help import plain
 from fstk.workflow.progress import file_transfer_line
-from fstk.workflow.queue import ATTENTION, DONE, KINDS, QUEUED, RUNNING, STATUS_TEXT, status_text
+from fstk.workflow.queue import (
+    ATTENTION,
+    DONE,
+    DOWNLOAD_WAIT,
+    KINDS,
+    QUEUED,
+    RUNNING,
+    STATUS_TEXT,
+    status_text,
+)
 
 COLUMNS = ["#", "Episode", "Task", "Status", "Progress", "Now", "Added"]
 KIND_SHORT = {"intake": "Intake", "delivery": "Delivery", "reencode": "Re-encode", "run": "Work"}
@@ -92,6 +102,8 @@ class QueuePanel(QWidget):
         self.forecast = forecast                # () -> workspace.forecast.Forecast (None: not shown)
         self.recheck_space = recheck_space      # () -> [{episode, kind, ok, text}]: the Refresh icon (None: no icon)
         self._space_short = False
+        self._space_asked = Latest(self)
+        self._rechecked = ""                      # what the Refresh icon found, until the line is measured again
         self.runner, self.store = runner, runner.store
         #: episode → its download's length here ("about 2 h 20 min at this machine's usual 50 MB/s"; "" = none);
         #: shown for a waiting intake (owner 2026-12-14). Set by the window; read at most once a minute per episode.
@@ -138,6 +150,8 @@ class QueuePanel(QWidget):
                 ("down", "Move down", "Run later", lambda: self._move(1)),
                 ("retry", "Retry", "Run again: an item that stopped continues its own job where it stopped",
                  self._retry),
+                ("pause", "Pause", "Hold this episode where it is, or keep it from starting; the others carry on. Resume lets it "
+                 "go on", self._pause_item),
                 ("stop", "Stop item", "Stop this running item (it can be retried later)", self._stop_item),
                 ("anyway", "Start anyway", "A restart into a newer version is waiting: start this item now (or let it "
                  "carry on past its current step). The restart then waits until this item has finished.\n\nOr another "
@@ -301,7 +315,7 @@ class QueuePanel(QWidget):
                 if c == 0:
                     cell.setData(Qt.ItemDataRole.UserRole, it.id)
                 if c == 3:
-                    colour = STATUS_COLOUR.get("queued" if (it.waiting_turn and it.status == RUNNING)
+                    colour = STATUS_COLOUR.get("queued" if (it.status == RUNNING and (it.waiting_turn or it.paused))
                                                or holds[it.id] == "held" else it.status, "")
                     cell.setData(Qt.ItemDataRole.ForegroundRole, _qcolor(colour) if colour else None)
                 if c == 5:
@@ -319,8 +333,9 @@ class QueuePanel(QWidget):
                                            * (1 + len(file_lines))))
         if keep is not None and keep in items:
             self.table.selectRow(items.index(keep))
-        running = sum(1 for i in items if i.status == RUNNING and not i.waiting_turn)
-        waiting = sum(1 for i in items if i.status in (QUEUED, "held") or (i.status == RUNNING and i.waiting_turn))
+        paused = sum(1 for i in items if i.paused)
+        running = sum(1 for i in items if i.status == RUNNING and not i.waiting_turn and not i.paused)
+        waiting = sum(1 for i in items if not i.paused and (i.status in (QUEUED, "held") or (i.status == RUNNING and i.waiting_turn)))
         attention = sum(1 for i in items if i.status in ATTENTION)
         from fstk.workflow.engine import HEAVY
 
@@ -329,6 +344,8 @@ class QueuePanel(QWidget):
         parts = [(f"Queue running in another window ({other})" if other and self.runner.running
                   else "Queue running" if self.runner.running else "Queue stopped"),
                  f"{running} running", f"{waiting} waiting"]
+        if paused:
+            parts.append(f"{paused} paused")
         if attention:
             parts.append(f"{attention} need attention")
         if heavy:
@@ -354,17 +371,19 @@ class QueuePanel(QWidget):
         key = (tuple((i.id, i.status) for i in items), int(time.monotonic() // 60))
         if key == self._space_key:
             return
-        self._space_key = key
-        try:
-            fc = self.forecast()
-        except Exception:
-            self.space_line.setVisible(False)
-            return
+        self._space_key, self._rechecked = key, ""
+        # the drives are asked beside the window, and the line keeps what it says meanwhile (Flex 2026-12-25: a disk
+        # that several downloads write to took up to 6 s to answer, every minute)
+        self._space_asked.ask(self.forecast, self._show_space, lambda _exc: self.space_line.setVisible(False))
+
+    def _show_space(self, fc) -> None:
         text = fc.line()
         self.space_line.setVisible(bool(text))
         self.space_line.setText(text)
         self.space_line.setStyleSheet(f"color: {readable('#c62828').name()};" if fc.short else "")
         self._space_short = bool(fc.short)
+        self._update_space_button(self.runner.store.items)
+        self._show_rechecked()
 
     def _update_space_button(self, items) -> None:
         """The Refresh icon shows when space is short for the waiting work or an item stopped blocked by it."""
@@ -374,8 +393,10 @@ class QueuePanel(QWidget):
     def _recheck_space(self) -> None:
         if self.recheck_space is None:
             return
+        from fstk.ui.background import waiting
+
         try:
-            results = self.recheck_space()
+            results = waiting(self, "Measuring the free space…", self.recheck_space)
         except FstkError as exc:
             QMessageBox.warning(self, "Cannot re-check space", str(exc))
             return
@@ -384,11 +405,16 @@ class QueuePanel(QWidget):
             with contextlib.suppress(FstkError):    # what fits again starts in its turn
                 self.runner.start()
         self.refresh()
-        text = "; ".join(f"{r['episode'].split(':')[-1]} {KIND_SHORT.get(r['kind'], r['kind'])}: {r['text']}"
+        self._rechecked = "; ".join(f"{r['episode'].split(':')[-1]} {KIND_SHORT.get(r['kind'], r['kind'])}: {r['text']}"
                          for r in results) or "no item is blocked by disk space"
-        self.space_line.setText(f"{self.space_line.text()} — re-checked: {text}" if self.space_line.text()
-                                else f"Re-checked: {text}")
-        self.space_line.setVisible(True)
+        self._show_rechecked()
+
+    def _show_rechecked(self) -> None:
+        if self._rechecked:
+            before = self.space_line.text()
+            self.space_line.setText(f"{before} — re-checked: {self._rechecked}" if before
+                                    else f"Re-checked: {self._rechecked}")
+            self.space_line.setVisible(True)
 
     def _update_buttons(self) -> None:
         it = self._selected()
@@ -397,7 +423,9 @@ class QueuePanel(QWidget):
         self.buttons["down"].setEnabled(it is not None)
         self.buttons["retry"].setEnabled(st is not None and st not in (QUEUED, RUNNING, "held"))
         self.buttons["stop"].setEnabled(st == RUNNING)
-        waits = [i for i in self.store.items if self.runner.download_wait(i)]
+        self.buttons["pause"].setText("Resume" if it is not None and it.paused else "Pause")
+        self.buttons["pause"].setEnabled(st in (QUEUED, RUNNING, "held") and self.runner.other_runner() is None)
+        waits = [i for i in self.store.items if self._waits_for_download(i)]
         self.buttons["anyway"].setVisible(bool(self.runner.hold_new) or bool(waits))
         self.buttons["anyway"].setEnabled(it is not None and (it in waits or bool(self.runner.restart_hold(it))))
         self.buttons["remove"].setEnabled(st is not None and st != RUNNING)
@@ -464,8 +492,19 @@ class QueuePanel(QWidget):
         if it and self.runner.restart_hold(it):
             self.runner.start_despite_restart(it.id)
             self.refresh()
-        elif it and self.runner.download_wait(it):
+        elif it and self._waits_for_download(it):
             self.runner.start_beside(it.id)
+            self.refresh()
+
+    @staticmethod
+    def _waits_for_download(item) -> bool:
+        """As the queue last found it: asking again would wait for a drive here."""
+        return item.status == QUEUED and not item.paused and (item.detail or "").startswith(DOWNLOAD_WAIT)
+
+    def _pause_item(self) -> None:
+        it = self._selected()
+        if it:
+            self.runner.set_paused(it.id, not it.paused)
             self.refresh()
 
     def _stop_item(self) -> None:

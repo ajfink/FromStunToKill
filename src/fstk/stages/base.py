@@ -128,9 +128,9 @@ class StageContext:
         ``bytes_done``/``bytes_total``/``phase`` (``fstk.core.rate``: move, check or wait): a step that moves bytes
         says how many, so the time left comes from its transfer rate (owner 2026-12-14). ``size``: the captures the step
         works on, said once at its start, so its time is compared with runs of that many (ADR 0037)."""
-        from fstk.tools.process import PAUSE
+        from fstk.tools.process import pause_of
 
-        PAUSE.wait_while_paused(self.cancel)
+        pause_of(self.cancel).wait_while_paused(self.cancel)
         if start is None:
             start = self.start_fraction
         extra = {k: v for k, v in (("bytes_done", bytes_done), ("bytes_total", bytes_total), ("phase", phase),
@@ -149,9 +149,9 @@ class StageContext:
                 self.progress(message, fraction, start=start, **extra)
 
     def check_cancel(self) -> None:
-        from fstk.tools.process import PAUSE
+        from fstk.tools.process import pause_of
 
-        PAUSE.wait_while_paused(self.cancel)
+        pause_of(self.cancel).wait_while_paused(self.cancel)
         if self.cancel.is_set():
             raise WorkflowError("canceled by operator")
 

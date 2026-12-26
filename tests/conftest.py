@@ -52,6 +52,20 @@ def _no_live_catalog_check():
         yield
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _answers_at_once():
+    """The window goes on without an answer that takes longer than a moment (``ui.background``); on a busy test machine
+    a moment may not be enough. Tests of slow answers set their own."""
+    try:
+        from fstk.ui import background
+    except ImportError:
+        yield
+        return
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(background, "WAIT_S", 20.0)
+        yield
+
+
 @pytest.fixture(autouse=True)
 def _never_touch_the_operator_profile(monkeypatch, tmp_path):
     """``Profile.save()`` on a profile built in memory falls back to the per-user machine.json.

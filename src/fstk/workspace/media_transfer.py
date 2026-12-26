@@ -139,21 +139,25 @@ def is_capture_file(name: str) -> bool:
     return low != "download-manifest.csv" and low.endswith(CAPTURE_SUFFIXES)
 
 
-def capture_rows(profile, episode: EpisodeId, sources: dict, pmap, *, needed: bool = True) -> list[dict]:
+def capture_rows(profile, episode: EpisodeId, sources: dict, pmap, *, needed: bool = True, hashed: bool = True) -> list[dict]:
     """Inventory rows for the episode's capture files (sources.captures), on this machine.
 
     ``needed=False`` (the episode is stacked): listed for the record, with their size, but not hashed, sent or
     brought."""
     if needed:
-        return [file_row(key, path, pmap, capture=True, name=name)
+        return [file_row(key, path, pmap, capture=True, name=name) if hashed else size_row(key, path, capture=True, name=name)
                 for key, name, path in capture_files(profile, episode, sources)]
-    rows = []
-    for key, name, path in capture_files(profile, episode, sources):
-        row = {"artifact": key, "capture": True, "name": name, "present": path.is_file(), "needed": False}
-        if row["present"]:
-            row["bytes"] = path.stat().st_size
-        rows.append(row)
-    return rows
+    return [size_row(key, path, capture=True, name=name, needed=False)
+            for key, name, path in capture_files(profile, episode, sources)]
+
+
+def size_row(key: str, path: Path, /, **extra) -> dict:
+    """One inventory row with the size only: one question to the drive, nothing read."""
+    try:
+        size = path.stat().st_size if path.is_file() else None
+    except OSError:
+        size = None
+    return {"artifact": key, **extra, "present": size is not None, **({} if size is None else {"bytes": size})}
 
 
 def file_row(key: str, path: Path, pmap, /, **extra) -> dict:

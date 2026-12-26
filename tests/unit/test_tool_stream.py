@@ -80,9 +80,10 @@ def test_leaving_early_ends_the_tool_and_what_it_started():
 
 def test_pause_holds_a_tool_that_is_read():
     code = "import time\nwhile True:\n print('.', flush=True); time.sleep(0.02)"
-    with process.Stream(py(code)) as s:
+    run = process.Cancel()
+    with process.Stream(py(code), cancel=run) as s:
         s.readline()
-        process.PAUSE.pause()
+        run.pause.pause()
         try:
             psutil = pytest.importorskip("psutil")
             end = time.monotonic() + 10
@@ -90,7 +91,7 @@ def test_pause_holds_a_tool_that_is_read():
                 time.sleep(0.05)
             assert psutil.Process(s.proc.pid).status() == "stopped"
         finally:
-            process.PAUSE.resume()
+            run.pause.resume()
         end = time.monotonic() + 10
         while psutil.Process(s.proc.pid).status() == "stopped" and time.monotonic() < end:
             time.sleep(0.05)

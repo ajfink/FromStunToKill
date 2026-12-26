@@ -62,6 +62,10 @@ ATTENTION = (REVIEW, BLOCKED, FAILED, STOPPED)
 
 #: the detail of a queued item whose episode's media are still coming over from another machine
 MEDIA_WAIT = "waiting for its media to come over"
+#: … or whose download waits for its turn
+DOWNLOAD_WAIT = "waits until "
+#: the answer of ``download_queues`` when Settings says that downloads take turns wherever they go
+ONE_AT_A_TIME = "one at a time"
 #: a run's start (tool checks, locks, saved state, tool versions) takes seconds; this long in one of those phases
 #: and it is stuck (Legion 2026-12-03: S02E15 never got past its start after a restart and, being first in the
 #: queue, held S01E16 back from the heavy steps until the app was closed)
@@ -73,6 +77,8 @@ STUCK_START = "stuck while starting ({phase}); close and reopen the app to start
 
 def status_text(item: Item) -> str:
     """The word a person sees for an item: a run that only waits for its turn is "Waiting", not "Running"."""
+    if item.paused and item.status in (QUEUED, RUNNING, HELD):
+        return "Paused"
     if item.status == RUNNING and item.waiting_turn:
         return "Waiting"
     if item.status == QUEUED and (item.detail or "").startswith(MEDIA_WAIT):
@@ -99,6 +105,7 @@ class Item:
     finished_utc: str = ""
     detail: str = ""
     group: str = ""          # a linked pair ("pair:DS9:S01E01+DS9:S01E02"): its deliveries run one after the other
+    paused: bool = False     # by the person, this item only; kept over a restart (ADR 0044)
     # live only (not saved)
     progress: float = field(default=0.0, compare=False)
     step: str = field(default="", compare=False)
@@ -107,12 +114,13 @@ class Item:
 
     def to_dict(self) -> dict[str, Any]:
         return {k: getattr(self, k) for k in ("id", "episode", "kind", "status", "plan", "job", "added_utc",
-                                              "started_utc", "finished_utc", "detail", "group")}
+                                              "started_utc", "finished_utc", "detail", "group", "paused")}
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Item:
         return cls(**{k: d.get(k, "") for k in ("id", "episode", "kind", "status", "plan", "job", "added_utc",
-                                                 "started_utc", "finished_utc", "detail", "group")})
+                                                 "started_utc", "finished_utc", "detail", "group")},
+                   paused=d.get("paused") is True)
 
 
 class QueueStore:
@@ -211,7 +219,7 @@ class QueueStore:
                         changed = True
                 elif it.to_dict() == self._synced.get(iid) and Item.from_dict(d).to_dict() != it.to_dict():
                     theirs = Item.from_dict(d)                                   # they changed it, we did not
-                    for k in ("status", "plan", "job", "added_utc", "started_utc", "finished_utc", "detail"):
+                    for k in ("status", "plan", "job", "added_utc", "started_utc", "finished_utc", "detail", "paused"):
                         setattr(it, k, getattr(theirs, k))
                     changed = True
             for iid, it in list(mem.items()):
@@ -303,6 +311,7 @@ class QueueStore:
             for it in self.items:                  # the same job stopped earlier: carry that item on, in its place
                 if it.episode == episode and it.status in ATTENTION and it.job == job:
                     it.plan, it.status, it.detail, it.finished_utc = plan, QUEUED, "carries on where it stopped", ""
+                    it.paused = False
                     it.added_utc = utc_now_iso()
                     self._drop_stopped(episode, kind, keep=it.id)
                     self.save()
@@ -413,7 +422,7 @@ class QueueStore:
                 return
             if it.status == DONE and it.kind != "run":
                 it.plan = it.job = ""        # run the task again as a new job (work from a window keeps its plan)
-            it.status, it.detail, it.finished_utc = QUEUED, "", ""
+            it.status, it.detail, it.finished_utc, it.paused = QUEUED, "", "", False
             self.save()
 
     def clear_finished(self) -> None:
@@ -546,9 +555,10 @@ class QueueRunner:
         #: the rest (ADR 0036). ``share_gate`` then keeps the item from starting again meanwhile ('' = it may start)
         self.leave_after: Callable[[str, str], bool] | None = None
         self.share_gate: Callable[[str, str], str] | None = None        # (episode, kind)
-        #: episode → does it still have something to download, and may only one episode download at a time (ADR 0035)
-        self.download_queues: Callable[[str], bool] | None = None
-        self._download_seen: dict[str, tuple[float, bool]] = {}
+        #: episode → what its download takes turns on: the drive it goes to (ADR 0044), one name for all when Settings
+        #: says one episode at a time, or None when it waits for nobody or has nothing left to fetch
+        self.download_queues: Callable[[str], object] | None = None
+        self._download_seen: dict[str, tuple[float, object]] = {}
         self._download_beside: set[str] = set()      # started anyway beside another episode's download
         #: plan → {step id: bytes it will move}, for the estimate of a download not yet started (owner 2026-12-14)
         self.bytes_hints: Callable[[dict], dict[str, int]] | None = None
@@ -628,28 +638,35 @@ class QueueRunner:
         dl = (state.get("steps") or {}).get("download")
         return dl is not None and dl.get("status") not in ("passed", "skipped")
 
+    def _download_turn(self, episode: str) -> object:
+        """``download_queues`` for the episode, asked again at most every ``gate_ttl`` seconds (the dispatch polls)."""
+        now = time.monotonic()
+        seen = self._download_seen.get(episode)
+        if seen is None or now - seen[0] >= self.gate_ttl:
+            try:
+                seen = (now, self.download_queues(episode))
+            except Exception:                  # unknown: do not hold work back on a failed check
+                LOG.exception("download check of %s failed", episode)
+                seen = (now, None)
+            self._download_seen[episode] = seen
+        return seen[1]
+
     def download_wait(self, item: Item) -> str:
-        """Why this download does not start yet ("" = it may): another episode's is running, and Settings says that
-        they take turns (ADR 0035)."""
+        """Why this download does not start yet ("" = it may): another episode is being downloaded to the same drive
+        (a hard disk that several downloads write to at once slows them all and everything else that reads it, ADR
+        0044). A paused one holds nobody up."""
         if item.kind != "intake" or item.status != QUEUED or self.download_queues is None \
                 or item.id in self._download_beside:
             return ""
-        other = next((i for i in list(self.active) if i != item.id and self.downloading(i)), None)
-        if other is None:
+        others = [i for i in list(self.active) if i != item.id and self.downloading(i) and not self.is_paused(i)]
+        if not others or (mine := self._download_turn(item.episode)) is None:
             return ""
-        now = time.monotonic()
-        seen = self._download_seen.get(item.episode)
-        if seen is None or now - seen[0] >= self.gate_ttl:
-            try:
-                seen = (now, bool(self.download_queues(item.episode)))
-            except Exception:                  # unknown: do not hold work back on a failed check
-                LOG.exception("download check of %s failed", item.episode)
-                seen = (now, False)
-            self._download_seen[item.episode] = seen
-        if not seen[1]:
-            return ""
-        with contextlib.suppress(FstkError):
-            return f"waits until {self.store.get(other).episode} is downloaded: one episode at a time"
+        for other in others:
+            with contextlib.suppress(FstkError):
+                episode = self.store.get(other).episode
+                if self._download_turn(episode) == mine:
+                    return (f"{DOWNLOAD_WAIT}{episode} is downloaded: one episode at a time"
+                            + ("" if mine == ONE_AT_A_TIME else " on each drive"))
         return ""
 
     def start_beside(self, item_id: str) -> None:
@@ -658,8 +675,8 @@ class QueueRunner:
         LOG.info("queue item %s downloads beside another", item_id)
 
     def slots_used(self) -> int:
-        """Running items that count against ``max_active``: all but the ones still downloading."""
-        return sum(1 for item_id in list(self.active) if not self.downloading(item_id))
+        """Running items that count against ``max_active``: all but the ones still downloading or paused."""
+        return sum(1 for item_id in list(self.active) if not self.downloading(item_id) and not self.is_paused(item_id))
 
     # -- one runner per data folder
     def _acquire_runner_lock(self) -> None:
@@ -730,6 +747,28 @@ class QueueRunner:
             self.store.save()
         self._changed("")
 
+    def is_paused(self, item_id: str) -> bool:
+        try:
+            return self.store.get(item_id).paused
+        except FstkError:
+            return False
+
+    def set_paused(self, item_id: str, paused: bool) -> None:
+        """Pause or resume this item alone (ADR 0044): one that runs stands still where it is, one that waits does not
+        start. Kept over a restart of the app."""
+        with self.store.lock:
+            it = self.store.get(item_id)
+            if it.status not in (QUEUED, RUNNING, HELD):
+                return
+            it.paused = paused
+            self.store.save()
+        with self._lock:
+            entry = self.active.get(item_id)
+        LOG.info("queue item %s %s %s", it.episode, it.kind, "paused" if paused else "goes on")
+        if entry and entry[1] is not None:
+            entry[1].pause() if paused else entry[1].resume()
+        self._changed(item_id)
+
     def cancel(self, item_id: str) -> None:
         with self._lock:
             entry = self.active.get(item_id)
@@ -788,7 +827,7 @@ class QueueRunner:
     def restart_hold(self, item: Item) -> str:
         """How a waiting restart affects ``item``: "held" (queued, starts after the restart), "last-step" (running,
         finishing its step before the restart) or "" (not affected)."""
-        if not self.hold_new or item.id in self._despite_restart:
+        if not self.hold_new or item.id in self._despite_restart or item.paused:
             return ""
         if item.status == QUEUED and not self._may_download(item):
             return "held"
@@ -898,6 +937,8 @@ class QueueRunner:
         # needs the lock to answer a click (a check of 4 s froze it for 3.2 s; deep analysis 4, 2026-12-24)
         if self.store.running:
             for it in self.store.eligible(active_eps):
+                if it.paused:
+                    continue
                 # a restart is waiting: start nothing new except a download, which the restart may stop and
                 # which then resumes (owner 2026-12-02); its engine starts only the download step. When that is
                 # done the item waits for the restart
@@ -928,7 +969,7 @@ class QueueRunner:
             if not busy and not self.store.running:
                 self._release_runner_lock()
         if self._was_busy and not busy and self.store.running and not any(
-                i.status in (QUEUED, RUNNING) for i in self.store.items):
+                i.status in (QUEUED, RUNNING) and not i.paused for i in self.store.items):
             LOG.info("queue finished")
             if self.on_idle:
                 with contextlib.suppress(Exception):
@@ -938,7 +979,7 @@ class QueueRunner:
     def _start_item(self, it: Item) -> bool:
         """Start a run of ``it``, unless it was stopped, held or removed while the checks were made."""
         with self._lock, self.store.lock:
-            if self._stop.is_set() or not self.store.running or it.status != QUEUED or it not in self.store.items or it.id in self.active \
+            if self._stop.is_set() or not self.store.running or it.status != QUEUED or it.paused or it not in self.store.items or it.id in self.active \
                     or (self.hold_new and it.id not in self._despite_restart and not self._may_download(it)):
                 return False
             if it.job:                                   # a resumed item: its place counts from now (see HeavyGate)
@@ -1014,6 +1055,8 @@ class QueueRunner:
                 self.active[it.id] = (self.active[it.id][0], engine)
                 if self.hold_new and it.id not in self._despite_restart:   # a restart is waiting: no new step
                     engine.wind_down.set()                 # (but a download, which the restart may stop)
+            if it.paused:                                  # paused while it was starting
+                engine.pause()
             it.detail = ""
             self.store.save()
             self._changed(it.id)
@@ -1035,6 +1078,8 @@ class QueueRunner:
             # 2026-12-17: three downloads stuck on a lost connection ended 13 s to 2 min after the window closed, as
             # "stopped", and the new window found nothing to resume): it waits in the queue again
             it.status, it.detail = QUEUED, "resumes where it stopped"
+        if it.status != QUEUED:
+            it.paused = False
         if expected:
             from fstk.workflow.engine import HEAVY
 

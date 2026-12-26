@@ -4,18 +4,8 @@ import sys
 import threading
 import time
 
-import pytest
-
 from fstk.tools import process
-from fstk.tools.process import PAUSE
-
-
-@pytest.fixture(autouse=True)
-def _unpaused():
-    PAUSE.resume()
-    yield
-    PAUSE.resume()
-
+from fstk.tools.process import Cancel
 
 COUNTER = ("import sys,time\n"
            "for i in range(400):\n"
@@ -37,16 +27,16 @@ def _run_in_thread(lines, cancel=None):
 
 def test_pause_freezes_a_running_tool_and_resume_continues_it():
     lines: list[str] = []
-    t, out = _run_in_thread(lines, cancel=(cancel := threading.Event()))
+    t, out = _run_in_thread(lines, cancel=(cancel := Cancel()))
     deadline = time.time() + 10
     while len(lines) < 3 and time.time() < deadline:
         time.sleep(0.05)
-    PAUSE.pause()
+    cancel.pause.pause()
     time.sleep(0.6)                                      # let the monitor suspend it
     n = len(lines)
     time.sleep(1.0)
     assert len(lines) <= n + 1, "output kept coming while paused"
-    PAUSE.resume()
+    cancel.pause.resume()
     deadline = time.time() + 10
     while len(lines) < n + 5 and time.time() < deadline:
         time.sleep(0.05)
@@ -58,11 +48,11 @@ def test_pause_freezes_a_running_tool_and_resume_continues_it():
 
 def test_cancel_while_paused_still_stops_the_tool():
     lines: list[str] = []
-    cancel = threading.Event()
+    cancel = Cancel()
     t, out = _run_in_thread(lines, cancel)
     while len(lines) < 2:
         time.sleep(0.05)
-    PAUSE.pause()
+    cancel.pause.pause()
     time.sleep(0.6)
     cancel.set()
     t.join(20)
@@ -73,14 +63,14 @@ def test_python_stage_waits_at_report_until_resumed():
     from fstk.stages.base import StageContext
 
     ctx = StageContext.__new__(StageContext)
-    ctx.cancel, ctx.progress = threading.Event(), lambda m, f: seen.append(f)
+    ctx.cancel, ctx.progress = Cancel(), lambda m, f: seen.append(f)
     seen: list = []
-    PAUSE.pause()
+    ctx.cancel.pause.pause()
     t = threading.Thread(target=lambda: ctx.report(0.5, "x"))
     t.start()
     time.sleep(0.5)
     assert seen == [] and t.is_alive()
-    PAUSE.resume()
+    ctx.cancel.pause.resume()
     t.join(5)
     assert seen == [0.5]
 

@@ -725,15 +725,18 @@ class SettingsDialog(QDialog):
         form.addRow("", _note("Below normal keeps the computer responsive while Orc, VapourSynth and the encoder "
                               "use every core. Takes effect for tools started from now on."))
         form.addRow("Heavy jobs at once:", QLabel("1 (one stack/encode at a time; downloads run alongside)"))
-        self.one_download = QCheckBox("Download one episode at a time")
-        self.one_download.setObjectName("downloads_in_turn")
-        self.one_download.setChecked(bool(self.services.app_prefs()["downloads_in_turn"]))
-        self.one_download.setToolTip("Off: every episode in the queue downloads at once, as long as there is room on the "
-                                     "drive. On: the others wait in the queue until the first is downloaded, and Start "
-                                     "anyway on the Queue tab starts one beside it.\n\nWithin an "
-                                     "episode the app tries three and four files at once and keeps that only while it "
-                                     "is faster.")
-        form.addRow("Downloads:", self.one_download)
+        self.download_turns = QComboBox()
+        self.download_turns.setObjectName("download_turns")
+        for key, text in (("drive", "One episode at a time on each drive (recommended)"),
+                          ("one", "One episode at a time"), ("all", "All episodes at once")):
+            self.download_turns.addItem(text, key)
+        self.download_turns.setCurrentIndex(self.download_turns.findData(self.services.app_prefs()["download_turns"]))
+        self.download_turns.setToolTip("A hard disk that several episodes are written to at once slows all of them, and "
+                                       "everything else that uses it. Episodes that go to different drives download side "
+                                       "by side.\n\nThe others wait in the queue; Start anyway on the Queue tab starts "
+                                       "one beside the one that is downloading.\n\nWithin an episode the app tries three "
+                                       "and four files at once and keeps that only while it is faster.")
+        form.addRow("Downloads:", self.download_turns)
         # moved here from General (UI plan #20): they decide how an episode is processed
         form.addRow("Captures to download and stack:", self.copies)
         form.addRow("Dropout correction:", self.dropouts_all)
@@ -920,7 +923,7 @@ class SettingsDialog(QDialog):
                                               "developer_mode": self.developer.isChecked(),
                                               "skip_reviews": self.skip_reviews.isChecked(),
                                               "carry_on": self.carry_on.isChecked(),
-                                              "downloads_in_turn": self.one_download.isChecked(),
+                                              "download_turns": self.download_turns.currentData(),
                                               "auto_share": self.auto_share.isChecked(),
                                               "auto_share_captures": self.auto_share_captures.isChecked(),
                                               "dvd_copy": self.dvd_copy.isChecked(),

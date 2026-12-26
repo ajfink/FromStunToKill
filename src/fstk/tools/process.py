@@ -129,9 +129,9 @@ def kill_tree(proc: subprocess.Popen) -> None:
 
 
 class PauseControl:
-    """Pause/resume every tool this process runs: running trees are suspended (SIGSTOP / NtSuspendProcess via
+    """Pause/resume the tools of one run: running trees are suspended (SIGSTOP / NtSuspendProcess via
     psutil) and continued exactly where they stopped. Python-side stages wait at ``StageContext.report`` /
-    ``check_cancel``. One switch for the whole run (the GUI runs one plan at a time)."""
+    ``check_cancel``. Each run has its own, on its cancel signal (``Cancel``, ADR 0044)."""
 
     def __init__(self) -> None:
         self._flag = threading.Event()
@@ -198,7 +198,23 @@ class PauseControl:
                     q.resume()
 
 
-PAUSE = PauseControl()
+class Cancel(threading.Event):
+    """A run's cancel signal, and with it the run's own pause switch: whatever is started with it (or with a signal made
+    from it that passes ``pause`` on) is paused and stopped with that run, and nothing else is. A tool started without
+    one, such as a version check or the debug bundle's, never stands still because something was paused (Flex
+    2026-12-25: pausing one download kept another episode from starting and the bundle from being saved)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.pause = PauseControl()
+
+
+_NEVER_PAUSED = PauseControl()
+
+
+def pause_of(cancel: Any) -> PauseControl:
+    """The pause switch of the run ``cancel`` belongs to; one that is never on for a tool of no run."""
+    return getattr(cancel, "pause", None) or _NEVER_PAUSED
 
 
 def _windows_process_tree(proc: subprocess.Popen):
@@ -540,22 +556,23 @@ def run_pipeline(commands: Sequence[Sequence[str | os.PathLike]], *, log_path: P
             finally:
                 procs[0].stdin.close()
         cancelled = timed_out = False
-        paused_before = PAUSE.paused_total
+        pause = pause_of(cancel)
+        paused_before = pause.paused_total
         usage = _Usage(procs)
         wait = min(FIRST_LOOK_S, poll_interval)
         while any(p.poll() is None for p in procs):
             usage.maybe_sample(log)
             if cancel is not None and cancel.is_set():
                 cancelled = True
-            elif (timeout is not None and not PAUSE.is_paused
-                  and time.monotonic() - started - (PAUSE.paused_total - paused_before) > timeout):
+            elif (timeout is not None and not pause.is_paused
+                  and time.monotonic() - started - (pause.paused_total - paused_before) > timeout):
                 timed_out = True
             if cancelled or timed_out:
                 for p in reversed(procs):
-                    PAUSE.release(p)
+                    pause.release(p)
                     stop_tree(p)
                 break
-            PAUSE.sync(procs)
+            pause.sync(procs)
             time.sleep(wait)
             wait = min(wait * 1.5, poll_interval)
         for p in procs:
@@ -592,7 +609,7 @@ def run_pipeline(commands: Sequence[Sequence[str | os.PathLike]], *, log_path: P
 class Stream:
     """One tool that this program reads from (``read``, ``readline``) or writes to (``write``), a block at a time.
 
-    What the tool says is logged and kept (``said``), it is paused with everything else, and ``cancel`` stops it even
+    What the tool says is logged and kept (``said``), it is paused with its run, and ``cancel`` stops it even
     while this program waits for its next byte (before, only the arrival of a frame let a reader notice a cancel, so
     a tool that hung could not be stopped). ``finish`` waits for its end and gives the exit code; leaving the ``with``
     block earlier ends the tool.
@@ -607,6 +624,7 @@ class Stream:
         self.args, self.name, self.cancel = argv, Path(argv[0]).stem, cancel
         self.cancelled = False
         self._pausable, self._started = pausable, time.monotonic()
+        self._pause = pause_of(cancel)
         self._log = _Log(log_path, redact)
         self._tail: deque[str] = deque(maxlen=TAIL_LINES)
         self._log.write(f"\n[{utc_now_iso()}] RUN: {_display(argv)}\n")
@@ -629,11 +647,11 @@ class Stream:
         while not self._ended.wait(0.2) and self.proc.poll() is None:
             if self.cancel is not None and self.cancel.is_set():
                 self.cancelled = True
-                PAUSE.release(self.proc)
+                self._pause.release(self.proc)
                 kill_tree(self.proc)
                 return
             if self._pausable:
-                PAUSE.sync([self.proc])
+                self._pause.sync([self.proc])
 
     # ---- the tool's bytes
     def read(self, size: int) -> bytes:
@@ -665,14 +683,14 @@ class Stream:
         try:
             self.proc.wait(timeout)
         except subprocess.TimeoutExpired:
-            PAUSE.release(self.proc)
+            self._pause.release(self.proc)
             kill_tree(self.proc)
         self._close()
         return self.proc.returncode
 
     def kill(self) -> None:
         """End it now; nothing it still had to say or write matters."""
-        PAUSE.release(self.proc)
+        self._pause.release(self.proc)
         kill_tree(self.proc)
         self._close()
 

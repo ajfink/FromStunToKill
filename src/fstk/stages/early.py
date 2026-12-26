@@ -68,6 +68,7 @@ class _Stop:
 
     def __init__(self, cancel):
         self.cancel, self.own = cancel, threading.Event()
+        self.pause = getattr(cancel, "pause", None)           # paused with the run it belongs to
 
     def is_set(self) -> bool:
         return self.own.is_set() or (self.cancel is not None and self.cancel.is_set())

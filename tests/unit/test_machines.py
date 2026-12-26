@@ -125,7 +125,9 @@ def test_handoff_window_offers_other_machines_with_their_estimate(qtbot):
     assert not dlg.chosen
     dlg.tree.topLevelItem(1).setSelected(True)
     assert dlg.chosen == "FLEX-1" and dlg.go.isEnabled() and dlg.go.text() == "Hand off to LenovoFlex"
-    assert not dlg.send_media.isChecked()                       # no media here: nothing offered by default
+    assert dlg.send_media.isChecked() and "asking the drive" in dlg.send_media.text()    # open before the size is known
+    dlg.set_sizes(0.0, 0.0)
+    assert not dlg.send_media.isChecked() and dlg.chosen == "FLEX-1"   # no media here: nothing offered by default
     with_media = HandoffDialog("DS9:S02E05", "delivery", rows, media_gib=412.3)
     qtbot.addWidget(with_media)
     assert with_media.send_media.isChecked() and "412.3 GiB" in with_media.send_media.text()

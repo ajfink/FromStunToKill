@@ -245,6 +245,7 @@ class _DownloadStop:
 
     def __init__(self, external=None):
         self.external = external
+        self.pause = getattr(external, "pause", None)         # paused with the run it belongs to
         self._stop = threading.Event()
 
     def abort(self) -> None:

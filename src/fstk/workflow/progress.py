@@ -398,11 +398,12 @@ class Snapshot:
     state: str                                   # idle | running | waiting | failed | finished
     paused: bool = False
     checking: bool = False                       # a run is starting: it is checking its finished steps
+    resuming: bool = False                       # paused, told to go on, and waiting for its turn
 
     def headline(self, name: Callable[[StepProgress], str] | None = None) -> str:
         name = name or (lambda s: s.id)
         if self.paused:
-            return "Paused"
+            return "Goes on when the other episode's heavy step is done" if self.resuming else "Paused"
         if self.state == "finished":
             return f"All {self.total} steps done"
         if self.state == "failed" and self.failed:
@@ -452,6 +453,7 @@ class ProgressTracker:
         self.started = self.clock()
         self._run_seen = False      # set by the first event of a live run (see on_event)
         self.paused_at: float | None = None
+        self.resuming = False                        # told to go on, and waiting for its turn
 
     # ------------------------------------------------------------- inputs
     def load_state(self, state: Mapping[str, Any], *, live: bool = False) -> None:
@@ -471,9 +473,13 @@ class ProgressTracker:
     def on_event(self, event: Mapping[str, Any]) -> None:
         kind, sid = event.get("kind", ""), event.get("step")
         if kind == "paused":
-            self.paused_at = self.paused_at or self.clock()
+            self.paused_at, self.resuming = self.paused_at or self.clock(), False
+            return
+        if kind == "resume-waits":                       # it stood still in a heavy step: another run has the slot
+            self.resuming = True
             return
         if kind == "resumed":
+            self.resuming = False
             if self.paused_at is not None:               # time spent paused is not time spent working
                 gap = self.clock() - self.paused_at
                 self.started += gap
@@ -793,7 +799,7 @@ class ProgressTracker:
         else:
             state = "idle"
         return Snapshot(steps, done, len(steps), overall, self._overall_eta(steps, now), current, waiting, failed,
-                        now - self.started, state, self.paused_at is not None, bool(self.note))
+                        now - self.started, state, self.paused_at is not None, bool(self.note), self.resuming)
 
     def without_timing(self) -> list[str]:
         """The unfinished steps with no basis for a time estimate: no rate of their own, no usual transfer speed and

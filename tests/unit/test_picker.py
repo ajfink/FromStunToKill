@@ -360,3 +360,49 @@ def test_the_conversion_is_the_default_but_never_puts_a_finished_file_out_of_dat
         with ws.store.transaction(by="t", reason="pair") as m:
             m.doc["sources"]["pair"] = {**link, "part": part}
     assert not services.convert_470m("DS9:S01E01") and not services.convert_470m("DS9:S01E02")
+
+
+def test_the_window_opens_before_a_busy_drive_and_the_shared_folder_have_answered(services, qtbot, monkeypatch):
+    """Flex and Legion 2026-12-25: 21 s for the downloads drive, 27 s for the shared folder (ADR 0044)."""
+    import threading
+
+    from fstk.catalog.index import LocalStatus
+    from fstk.ui import background
+    from fstk.ui.picker import EpisodePicker
+    from fstk.workspace.shared import Presence
+
+    monkeypatch.setattr(background, "WAIT_S", 0.01)
+    drive, shared, real = threading.Event(), threading.Event(), services.local_status
+
+    def status(entry, *, folders=True):
+        if folders:
+            assert threading.current_thread() is not threading.main_thread()
+            drive.wait(10)
+            if entry.code == "S01E20" and entry.series == "DS9":
+                return LocalStatus("partial", "2 of 6 files")
+        return real(entry, folders=folders)
+
+    def presence():
+        assert threading.current_thread() is not threading.main_thread()
+        shared.wait(10)
+        return {"DS9:S01E20": [Presence("MAC-1", "active", "2026-12-25T10:00:00+00:00", "x", None, {}, False)]}
+
+    monkeypatch.setattr(services, "local_status", status)
+    monkeypatch.setattr(services, "all_presence", presence)
+    dlg = EpisodePicker(services, actor="op")
+    qtbot.addWidget(dlg)
+    item = _find(dlg.tree, "S01E20")
+    assert item.text(5) == "Looking…" and item.text(6) == "Looking…"
+    dlg.tree.setCurrentItem(item)
+    assert dlg.create_btn.isEnabled() and dlg.begin_btn.isEnabled()          # nothing has to be waited for
+    dlg.only_local.setChecked(True)
+    assert _find(dlg.tree, "S01E20") is None
+    drive.set()
+    qtbot.waitUntil(lambda: _find(dlg.tree, "S01E20") is not None, timeout=5000)
+    item = _find(dlg.tree, "S01E20")
+    assert item.text(5) == "Partly downloaded" and "1 on this computer" in item.parent().text(1)
+    assert item.text(6) == "Looking…"
+    dlg.tree.setCurrentItem(item)
+    shared.set()
+    qtbot.waitUntil(lambda: item.text(6) == "MAC (working on it)", timeout=5000)
+    assert "On other computers" in dlg.detail.toPlainText() and dlg.tree.currentItem() is item

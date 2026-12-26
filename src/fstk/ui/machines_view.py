@@ -2,8 +2,6 @@
 episode's remaining work would take there. Reading the shared folder happens off the window thread."""
 from __future__ import annotations
 
-import contextlib
-import threading
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject, Qt, Signal, Slot
@@ -75,26 +73,11 @@ def version_problems(statuses: list[MachineStatus], mine=None) -> list[str]:
     return out
 
 
-class _Loaded(QObject):
-    done = Signal(object)
-
-
 def load_async(loader: Callable[[], list], receiver: Callable[[object], None], parent: QObject) -> None:
     """Run ``loader`` on a worker thread and hand its result to ``receiver`` on the window thread."""
-    bridge = _Loaded(parent)                     # lives on the window thread: the result is delivered there
-    bridge.done.connect(receiver, Qt.ConnectionType.QueuedConnection)
-    bridge.done.connect(bridge.deleteLater, Qt.ConnectionType.QueuedConnection)
+    from fstk.ui.background import later
 
-    def work() -> None:
-        try:
-            result = loader()
-        except Exception:
-            result = []
-        # the window closed while this read (restart, quit: "Signal source has been deleted"): nobody is waiting
-        with contextlib.suppress(RuntimeError):
-            bridge.done.emit(result)
-
-    threading.Thread(target=work, name="machines-read", daemon=True).start()
+    later(parent, loader, receiver, lambda _exc: receiver([]))
 
 
 def doing(ms: MachineStatus) -> str:
@@ -245,7 +228,8 @@ class HandoffDialog(QDialog):
 
     def __init__(self, episode: str, kind: str, rows: list, parent=None, *, media_gib: float | None = None,
                  rates: dict[str, float] | None = None, both: tuple[list[str], list, float] | None = None):
-        """``both``: (the two parts, rows, GiB) when the episode is one part of a two-part story and both are here."""
+        """``both``: (the two parts, rows, GiB) when the episode is one part of a two-part story and both are here.
+        A size of None is not known yet: ``set_sizes`` brings it."""
         from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout
 
         super().__init__(parent)
@@ -253,7 +237,7 @@ class HandoffDialog(QDialog):
         self.resize(1150, 420 if both else 360)
         self.chosen = ""
         self._rates = rates or {}
-        self._one, self._both = ([episode], rows, media_gib or 0.0), both
+        self._one, self._both = ([episode], rows, media_gib), both
         lay = QVBoxLayout(self)
         self.question = QLabel()
         self.question.setWordWrap(True)
@@ -284,7 +268,10 @@ class HandoffDialog(QDialog):
         self.note.setPlaceholderText("Note for the other machine (what's done, what's next)")
         lay.addWidget(self.note)
         self.send_media = QCheckBox()
-        self.send_media.setChecked(bool(both[2] if both else media_gib))
+        size = both[2] if both else media_gib
+        self.send_media.setChecked(size is None or bool(size))
+        self._chose_media = False
+        self.send_media.clicked.connect(lambda: setattr(self, "_chose_media", True))
         self.media_way = QComboBox()
         self.media_way.addItem("directly over the network", "direct")
         self.media_way.addItem("through the shared folder", "share")
@@ -311,6 +298,15 @@ class HandoffDialog(QDialog):
         lay.addWidget(self.buttons)
         self._show_parts()
 
+    def set_sizes(self, one: float, both: float) -> None:
+        """How much would be sent, once the drive has said it."""
+        self._one = (*self._one[:2], one)
+        if self._both is not None:
+            self._both = (*self._both[:2], both)
+        if not self._chose_media:                         # nothing here to send: not ticked, as when it is known at once
+            self.send_media.setChecked(bool(both if self._both is not None else one))
+        self._show_parts()
+
     def _show_parts(self, *_checked) -> None:
         """Fill the table and the size for both parts, or for the one."""
         from fstk.workspace.machines import media_move_text
@@ -320,7 +316,7 @@ class HandoffDialog(QDialog):
         self.only_one.setVisible(self._both is not None and not together)
         self.question.setText(f"Who should run the rest of <b>{' and '.join(episodes)}</b> ({self._kind})? The times come "
                               "from each machine's own past runs; a step a machine has never run is named, not guessed.")
-        size = f" ({gib:,.1f} GiB)" if gib else ""
+        size = " (size: asking the drive…)" if gib is None else f" ({gib:,.1f} GiB)" if gib else ""
         whose = "their" if together else "this episode's"
         self.send_media.setText(f"Send {whose} media{size}, so the other "
                                 f"machine does not download or render {'them' if together else 'it'} again:")
@@ -328,7 +324,7 @@ class HandoffDialog(QDialog):
         self.tree.clear()
         for ms, est in rows:
             free = "now" if ms.state == "idle" else until(ms) or ms.state
-            move = "" if ms.mine else media_move_text(gib * 2**30, self._rates, ms.rates)
+            move = "" if ms.mine else "…" if gib is None else media_move_text(gib * 2**30, self._rates, ms.rates)
             item = QTreeWidgetItem([short_name(ms.machine) + (" (this one)" if ms.mine else ""),
                                     ms.state + (f": {doing(ms)}" if ms.running else ""), free, est.text(), move, ms.space_text()])
             item.setData(0, Qt.ItemDataRole.UserRole, "" if ms.mine else ms.device)

@@ -101,8 +101,9 @@ class ProgressPanel(QWidget):
         self.overall.setMaximumHeight(14)
         self.overall_label = QLabel("")
         self.pause_button = QPushButton("Pause")
-        self.pause_button.setToolTip("Freeze the running tools where they are and start nothing new; Resume "
-                                     "continues exactly from here")
+        self.pause_button.setToolTip("Hold this episode where it is; Resume continues exactly from here. Other episodes "
+                                     "and downloads carry on. If another episode has the heavy step by then, this one "
+                                     "goes on after it")
         self.pause_button.clicked.connect(self.pause_clicked.emit)
         self.cancel_button = QPushButton("Cancel")
         self.cancel_button.setToolTip("Stop the run. Finished steps are kept; the step in progress starts over "
@@ -195,12 +196,13 @@ class ProgressPanel(QWidget):
         self.set_runs([], None)
 
     # ------------------------------------------------------------------ run controls and picker
-    def set_running(self, running: bool, paused: bool = False) -> None:
-        """Pause/Cancel belong to a run going in this window: shown only then."""
+    def set_running(self, running: bool, paused: bool = False, *, waits: bool = False) -> None:
+        """Pause/Cancel belong to a run going in this window: shown only then. ``waits``: the episode is paused and
+        waits in the queue, so that only Resume makes sense."""
         self.running = running
-        self.pause_button.setVisible(running)
+        self.pause_button.setVisible(running or waits)
         self.cancel_button.setVisible(running)
-        self.pause_button.setEnabled(running)
+        self.pause_button.setEnabled(running or waits)
         self.cancel_button.setEnabled(running)
         self.pause_button.setText("Resume" if paused else "Pause")
 
@@ -766,7 +768,8 @@ class ProgressPanel(QWidget):
             if worked:
                 parts.append(f"work time so far {format_duration(worked)} (the steps' own times added up)")
         if snap.paused:
-            parts.append("PAUSED: tools are frozen and resume exactly where they stopped")
+            parts.append("it was paused, and goes on by itself in its turn" if snap.resuming else
+                         "PAUSED: only this episode; it goes on exactly where it stopped")
         if self.tracker.note:
             parts.append(self.tracker.note)
         self.detail.setText("   ·   ".join(parts))

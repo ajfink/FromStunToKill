@@ -58,7 +58,7 @@ from fstk.stages.base import (
     output_scope_for,
     skips_reviews,
 )
-from fstk.tools.process import PAUSE
+from fstk.tools.process import Cancel
 from fstk.workspace.space import SpaceLedger
 from fstk.workspace.volumes import hint_for_space
 
@@ -230,6 +230,24 @@ class HeavyGate:
                 if self._count <= 0:
                     self._holder, self._count, self._label = None, 0, ""
 
+    def lend(self, owner: object) -> int:
+        """``owner`` is paused: others may go, and it is no longer in line. How many of its steps had the gate."""
+        with self._lock:
+            self._waiting.pop(owner, None)
+            self._expected.pop(getattr(owner, "job", ""), None)
+            if self._holder is not owner:
+                return 0
+            count, self._holder, self._count, self._label = self._count, None, 0, ""
+            return count
+
+    def take_back(self, owner: object, count: int, priority: int, label: str) -> bool:
+        """``owner`` goes on with the ``count`` steps it stood still in, once it is its turn."""
+        if not self.try_acquire(owner, priority, label):
+            return False
+        with self._lock:
+            self._count += count - 1
+        return True
+
     def forget(self, owner: object) -> None:
         with self._lock:
             self._waiting.pop(owner, None)
@@ -295,6 +313,7 @@ class _Either:
 
     def __init__(self, run: threading.Event):
         self.run, self.own = run, threading.Event()
+        self.pause = getattr(run, "pause", None)               # paused with the run
 
     def is_set(self) -> bool:
         return self.run.is_set() or self.own.is_set()
@@ -328,7 +347,7 @@ class Engine:
         self.events = events
         self.tool_overrides = tool_overrides or {}
         self.ledger = ledger or SpaceLedger.for_profile(profile)
-        self.cancel = threading.Event()
+        self.cancel = Cancel()                     # with the pause switch of this run only (ADR 0044)
         # "Restart when idle" (owner 2026-12-01): start no further step; the steps running now finish, then the run
         # ends with the rest "interrupted" and its queue item waits again, carrying on from the next step later
         self.wind_down = threading.Event()
@@ -338,6 +357,11 @@ class Engine:
         self._state_lock = threading.Lock()
         self.state: dict[str, Any] = {}
         self._stops: dict[str, _Either] = {}       # running step → its own cancel (ADR 0034)
+        self._pause_lock = threading.Lock()
+        self._lent: dict[HeavyGate, tuple[int, str]] = {}      # paused: the gates it gave up (steps in them, label)
+        self._resuming = False                      # resumed, and waiting for its turn in those
+        self._gate_label: dict[HeavyGate, str] = {}
+        self._combining: tuple[object, str] | None = None
         self._looking = False                      # ``look_ahead``: nothing is saved, no event goes out
         #: where the run is before its steps start (the queue's watchdog reads it): these phases take seconds; one
         #: that lasts minutes is a stuck start (Legion 2026-12-03: after a restart S02E15's run stopped between
@@ -348,16 +372,53 @@ class Engine:
         self.phase, self.phase_since = name, time.monotonic()
 
     # ---------------------------------------------------------------- pause / resume
+    @property
+    def paused(self) -> bool:
+        """The person paused this run (and has not said to go on)."""
+        return self.cancel.pause.is_paused and not self._resuming
+
     def pause(self) -> None:
-        """Freeze running tools where they are and start no new step until ``resume``."""
-        if not PAUSE.is_paused:
-            PAUSE.pause()
+        """Freeze this run's tools where they are and start no new step until ``resume``. Other runs carry on, and may
+        have the heavy slot meanwhile (ADR 0044)."""
+        with self._pause_lock:
+            self._resuming, new = False, not self.cancel.pause.is_paused
+            self.cancel.pause.pause()
+        if new:
             self._emit("paused")
 
     def resume(self) -> None:
-        if PAUSE.is_paused:
-            PAUSE.resume()
-            self._emit("resumed")
+        """Go on: at once, or when it is this run's turn again if it stood still in a heavy step."""
+        with self._pause_lock:
+            if not self.cancel.pause.is_paused or self._resuming:
+                return
+            self._resuming = bool(self._lent)
+            if not self._resuming:
+                self.cancel.pause.resume()
+        self._emit("resume-waits" if self._resuming else "resumed")
+
+    def _mind_the_pause(self) -> bool:
+        """Every pass of the scheduler: give up the gates while paused, take them back before going on. True while it
+        stands still."""
+        with self._pause_lock:
+            if not self.cancel.pause.is_paused:
+                return False
+            if not self._resuming:
+                for gate in (HEAVY, PREPARING):
+                    if count := gate.lend(self):
+                        self._lent[gate] = (count + self._lent.get(gate, (0, ""))[0], self._gate_label.get(gate, ""))
+                if self._combining is not None:
+                    COMBINING.end(self)
+                return True
+            for gate, (count, label) in list(self._lent.items()):
+                if not gate.take_back(self, count, self.priority, label):
+                    return True
+                del self._lent[gate]
+            if self._combining is not None:
+                COMBINING.begin(self, *self._combining)
+            self._resuming = False
+            self.cancel.pause.resume()
+        self._emit("resumed")
+        return False
 
     # ---------------------------------------------------------------- disk-space recheck
     @staticmethod
@@ -833,13 +894,12 @@ class Engine:
         except BaseException:
             HEAVY.arrive(self.job)
             raise
-        PAUSE.resume()
         try:
             return self._run_locked()
         finally:
             self._phase("ended")
             HEAVY.arrive(self.job)
-            PAUSE.resume()
+            self.cancel.pause.resume()
             if self.profile.shared_root:
                 self._emit("shared-publish", outcome=try_publish(self.profile, self.episode))
 
@@ -1085,8 +1145,9 @@ class Engine:
                     self._look_at_open_reviews(running)
                     launched = False
                     winding = self.wind_down.is_set()
-                    held_back = PAUSE.is_paused and not winding and bool(self._ready())
-                    ready = [] if PAUSE.is_paused else self._ready()
+                    still = self._mind_the_pause()
+                    held_back = still and not winding and bool(self._ready())
+                    ready = [] if still else self._ready()
                     if winding:
                         # a restart is waiting: only a download may still start. It resumes from what is on disk,
                         # so the restart does not wait for it (owner 2026-12-02: a new intake sat "waiting" behind
@@ -1114,8 +1175,11 @@ class Engine:
                                 self._waiting_heavy.add(sid)
                                 self._emit("step-waiting", step=sid, detail=wait_for)
                             continue
+                        if gate is not None:
+                            self._gate_label[gate] = f"{self.episode} {sid}"
                         if stage_id == "stack-render":
-                            COMBINING.begin(self, drive, str(self.episode))
+                            self._combining = (drive, str(self.episode))
+                            COMBINING.begin(self, *self._combining)
                         self._waiting_heavy.discard(sid)
                         if res:
                             busy[res] += 1
@@ -1173,8 +1237,14 @@ class Engine:
 
     def _let_go(self, sid: str, res: str | None) -> None:
         if (gate := _gate(res)) is not None:
-            gate.release(self)
+            with self._pause_lock:
+                count, label = self._lent.pop(gate, (0, ""))
+                if count > 1:
+                    self._lent[gate] = (count - 1, label)
+                elif not count:
+                    gate.release(self)
         if self._step(sid)["stage"] == "stack-render":
+            self._combining = None
             COMBINING.end(self)
 
     def _capture_drive(self) -> object:

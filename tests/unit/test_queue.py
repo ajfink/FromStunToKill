@@ -777,13 +777,13 @@ def test_one_episode_downloads_at_a_time_unless_started_anyway(tmp_path, monkeyp
     """ADR 0035 (owner 2026-12-24, S3). An intake with nothing to download is never held, nor is a finished-file run."""
     import threading
 
-    from fstk.workflow.queue import RUNNING
+    from fstk.workflow.queue import ONE_AT_A_TIME, RUNNING
 
     store = QueueStore(tmp_path / "queue.json")
     runner = QueueRunner(store, planner=lambda e, k: None, engine_factory=lambda *a: None, max_active=3)
     first, second, third = (store.add(e, "intake") for e in ("DS9:S02E04", "DS9:S02E09", "DS9:S02E10"))
     local, deliver = store.add("DS9:S02E11", "intake"), store.add("DS9:S01E01", "delivery")
-    runner.download_queues = lambda ep: ep != "DS9:S02E11"             # that one's captures are in a local folder
+    runner.download_queues = lambda ep: None if ep == "DS9:S02E11" else ONE_AT_A_TIME   # its captures are in a local folder
     store.running = True
     started, over = [], threading.Event()
 
@@ -813,33 +813,41 @@ def test_downloads_run_together_also_where_the_old_default_was_saved(tmp_path):
     from fstk.ui.services import Services
 
     svc = SimpleNamespace(APP_PREFS=Services.APP_PREFS, RETIRED_PREFS=Services.RETIRED_PREFS,
-                          profile=SimpleNamespace(ui={"one_download": True, "auto_share": True}))
+                          profile=SimpleNamespace(ui={"one_download": True, "downloads_in_turn": True, "auto_share": True}))
     prefs = Services.app_prefs(svc)
-    assert prefs["downloads_in_turn"] is False and prefs["auto_share"] is True
+    assert prefs["download_turns"] == "drive" and prefs["auto_share"] is True
     assert set(prefs) == set(Services.APP_PREFS)                      # so that the next Settings save is not refused
 
 
-def test_what_still_downloads_is_told_from_the_newest_run(tmp_path, monkeypatch):
+def test_what_a_download_takes_turns_on(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
     from fstk.ui.services import Services
+    from fstk.workflow import engine
+    from fstk.workflow.queue import ONE_AT_A_TIME
 
-    doc, state, prefs = {"archive_item": "x"}, {}, {"downloads_in_turn": True}
-    svc = SimpleNamespace(app_prefs=lambda: prefs, jobs=lambda ep: ["delivery-1", "intake-1", "intake-2"],
+    doc, state, prefs, asked = {"archive_item": "x"}, {}, {"download_turns": "drive"}, []
+    svc = SimpleNamespace(app_prefs=lambda: prefs, jobs=lambda ep: ["delivery-1", "intake-1", "intake-2"], _drives={},
+                          profile=SimpleNamespace(episode_downloads=lambda ep, src: tmp_path / ep.code),
                           workspace=lambda ep: SimpleNamespace(store=SimpleNamespace(load=lambda: SimpleNamespace(
                               doc={"sources": doc}))),
                           job_state=lambda ep, job: state[job])
+    monkeypatch.setattr(engine, "capture_drive", lambda prof, ep, src: asked.append(str(ep)) or "E")
     state.update({"intake-1": {"steps": {"download": {"status": "passed"}}},
                   "intake-2": {"steps": {"download": {"status": "interrupted"}}}})
-    assert Services.download_queues(svc, "DS9:S02E04") is True
-    state["intake-2"]["steps"]["download"]["status"] = "passed"
-    assert Services.download_queues(svc, "DS9:S02E04") is False
-    prefs["downloads_in_turn"] = False
+    assert Services.download_queues(svc, "DS9:S02E04") == Services.download_queues(svc, "DS9:S02E05") == ("drive", "E")
+    Services.download_queues(svc, "DS9:S02E04")
+    assert asked == ["DS9:S02E04", "DS9:S02E05"]                    # each folder's drive once: a busy one is slow
+    prefs["download_turns"] = "one"
+    assert Services.download_queues(svc, "DS9:S02E04") == ONE_AT_A_TIME
+    state["intake-2"]["steps"]["download"]["status"] = "passed"      # nothing left to fetch: waits for nobody
+    assert Services.download_queues(svc, "DS9:S02E04") is None
     state["intake-2"]["steps"]["download"]["status"] = "interrupted"
-    assert Services.download_queues(svc, "DS9:S02E04") is False
-    prefs["downloads_in_turn"] = True
+    prefs["download_turns"] = "all"
+    assert Services.download_queues(svc, "DS9:S02E04") is None
+    prefs["download_turns"] = "drive"
     doc.clear()
-    assert Services.download_queues(svc, "DS9:S02E04") is False
+    assert Services.download_queues(svc, "DS9:S02E04") is None
 
 
 def test_part_two_is_combined_ahead_and_then_both_run_in_order(env):

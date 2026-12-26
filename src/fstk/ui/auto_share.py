@@ -15,8 +15,8 @@ sender's copy are the ordinary hand-off's. This is only what a person would do b
 The two parts of a two-part story go as one (ADR 0038). Part I stops after it is combined, Part II is combined next, and
 then both are handed over together, or neither.
 
-``decide`` runs in the run's own thread and ``gate`` in the queue's; everything else on the window's thread, reading the shared folder in the
-background.
+``decide`` runs in the run's own thread and ``gate`` in the queue's; everything else on the window's thread, reading the shared folder
+and the episode's files in the background.
 """
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ import time
 from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
 
 from fstk.core.errors import FstkError
+from fstk.ui.background import ask
 from fstk.ui.machines_view import load_async
 from fstk.workspace.auto_share import AGAIN_S, TAKE_WITHIN_S, WITHDRAW_AFTER_S, Offer
 from fstk.workspace.machines import short_name
@@ -67,6 +68,8 @@ class AutoShare:
         self._first: Offer | None = None             # Part II is being combined before both parts go
         self._again_at: dict[str, float] = {}        # episode → not offered again before this
         self._answered: set[tuple] = set()           # hand-offs of two parts, answered with their other part
+        self._handing: Offer | None = None           # being handed over: its files are read first, in the background
+        self._stay = False                           # somebody wants that one to stay after all
         self._busy = self._once_more = False         # one look at a time
         self._said: dict[str, str] = {}              # episode → why it stays, as last written in the log
         self._needs_dvd: set[str] = set()            # prepared; its finished file waits for the DVD choice only
@@ -288,6 +291,8 @@ class AutoShare:
             with self._lock:
                 chosen = dict(self._chosen)
             for offer in {o.episode: o for o in chosen.values()}.values():
+                if offer == self._handing:
+                    continue
                 mine = [items.get(ep) for ep in offer.episodes]
                 if any(i is not None and i.status == RUNNING for i in mine):
                     continue                                    # a step beside the combine is still finishing
@@ -297,7 +302,7 @@ class AutoShare:
             for episode, item in items.items():
                 # waiting its turn here: in the queue, or started and behind another episode's heavy step
                 waits = item.status == QUEUED or (item.status == RUNNING and item.waiting_turn)
-                if not waits or not self._may_offer(episode) or not (item.kind == "delivery" or (
+                if not waits or item.paused or not self._may_offer(episode) or not (item.kind == "delivery" or (
                         item.kind == "intake" and self.services.shares_captures() and self.services.lined_up(episode))):
                     continue
                 offer = self._look(episode)
@@ -333,14 +338,32 @@ class AutoShare:
             self._no_longer_ahead(offer.combine_first)
 
     def _send(self, episode: str, offer: Offer) -> None:
+        """Its files are read first, which takes a minute on a busy drive (the window stood still for it, Flex
+        2026-12-25): in the background."""
+        if self._handing is not None:                   # one at a time; asked again at the next look
+            return
+        self._handing, self._stay = offer, False
+
+        def still() -> None:
+            if self._stay:
+                raise FstkError("it stays on this computer")
+
         how = {"to": offer.device, "actor": self.w.actor, "send_media": True, "via": "direct",
-               "note": "sent automatically", "auto": {"need_gib": offer.need_gib, "captures_gib": offer.captures_gib}}
-        try:
-            if offer.parts:
-                self.services.handoff_both(offer.parts, **how)
-            else:
-                self.services.handoff(episode, **how)
-        except (FstkError, OSError) as exc:
+               "note": "sent automatically", "auto": {"need_gib": offer.need_gib, "captures_gib": offer.captures_gib},
+               "still": still}
+        ask(self._bell, lambda: self.services.handoff_both(offer.parts, **how) if offer.parts
+            else self.services.handoff(episode, **how), lambda _out: self._sent(episode, offer),
+            lambda exc: self._sent(episode, offer, exc))
+
+    def _sent(self, episode: str, offer: Offer, exc: BaseException | None = None) -> None:
+        self._handing, stay = None, self._stay
+        if stay:
+            if exc is None:                             # it was handed over at the very moment: back it comes
+                self.take_back(episode, "kept here")
+            return
+        if exc is not None:
+            if not isinstance(exc, (FstkError, OSError)):
+                LOG.error("automatic sending of %s failed", episode, exc_info=exc)
             LOG.warning("automatic sending of %s: %s", episode, exc)
             self._rest(*offer.episodes)
             self.w.append_log(f"{' and '.join(offer.episodes)} not sent to {short_name(offer.machine)}: {exc}", "warn")
@@ -373,6 +396,8 @@ class AutoShare:
         offer = self.going(episode)
         if offer is None:
             return []
+        if offer == self._handing:
+            self._stay = True
         self._forget(offer)
         parts = list(offer.parts or offer.episodes)
         self._rest(*parts)

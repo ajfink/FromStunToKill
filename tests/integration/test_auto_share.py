@@ -254,6 +254,46 @@ def test_an_offer_nobody_answers_is_taken_back_and_never_taken_late(two, monkeyp
     assert real(EP) is None and a.requeued == [str(EP)]
 
 
+@pytest.mark.parametrize("late", [False, True])
+def test_its_files_are_read_beside_the_window_and_it_can_still_stay(two, monkeypatch, late, qtbot):
+    """The window stood still for the reading (Flex 2026-12-25). While it goes on, the episode can be kept."""
+    import threading
+
+    from fstk.ui import background
+
+    monkeypatch.setattr(background, "WAIT_S", 0.01)
+    a, b = two
+    a.queue_runner.store.add(str(EP), "delivery")
+    reading, go, tree = threading.Event(), threading.Event(), type(a.services.shared_tree())
+    real, ring = tree.media_inventory, tree.ring
+
+    def slow(self, episode, *, hashed=True):
+        if hashed and not late:
+            assert threading.current_thread() is not threading.main_thread()
+            reading.set()
+            go.wait(10)
+        return real(self, episode, hashed=hashed)
+
+    def rung(self, *args, **kw):                                      # the last thing a hand-off does
+        reading.set()
+        go.wait(10)
+        return ring(self, *args, **kw)
+
+    monkeypatch.setattr(tree, "media_inventory", slow)
+    if late:
+        monkeypatch.setattr(tree, "ring", rung)
+    a.auto.decide(str(EP), "stack-render")
+    a.look()
+    assert reading.wait(5) and a.auto.going(str(EP))
+    a.look()                                                          # not a second time meanwhile
+    assert a.auto.keep(str(EP)) == [str(EP)]
+    go.set()
+    qtbot.waitUntil(lambda: a.auto._handing is None, timeout=5000)
+    assert a.services.handoff_record(EP) is None and not b.services.incoming_handoffs()
+    assert a.requeued == ([str(EP)] if late else [])                  # handed over already: it came back, queue and all
+    assert late or [i.status for i in a.queue_runner.store.items] == ["queued"]
+
+
 def test_nothing_is_sent_with_the_setting_off_a_review_open_or_captures_kept(two, monkeypatch):
     from types import SimpleNamespace
 
@@ -290,12 +330,12 @@ def test_the_setting_is_off_until_ticked_and_the_table_shows_the_space(two, qtbo
     dlg = SettingsDialog(a.services)
     qtbot.addWidget(dlg)
     assert dlg.pages["Folders"].isAncestorOf(dlg.auto_share) and not dlg.auto_share.isChecked()
-    assert dlg.pages["Processing"].isAncestorOf(dlg.one_download) and not dlg.one_download.isChecked()
+    assert dlg.pages["Processing"].isAncestorOf(dlg.download_turns) and dlg.download_turns.currentData() == "drive"
     dlg.auto_share.setChecked(True)
-    dlg.one_download.setChecked(True)
+    dlg.download_turns.setCurrentIndex(dlg.download_turns.findData("one"))
     dlg.save()
     prefs = a.services.app_prefs()
-    assert prefs["auto_share"] is True and prefs["downloads_in_turn"] is True
+    assert prefs["auto_share"] is True and prefs["download_turns"] == "one"
 
     view = MachinesView(lambda: [])
     qtbot.addWidget(view)

@@ -140,6 +140,8 @@ class Services:
         self._dvd_checked: dict[str, float] = {}
         #: queue items put back when space came back: item → (when, drive, GiB) (``space_is_back``)
         self._space_back: dict[str, tuple[float, str, float]] = {}
+        self._shared_name = ""                                 # this computer's name in the shared folder, once known
+        self._drives: dict[str, object] = {}                   # download folder → its drive (``download_queues``)
         from fstk.ui.seen import Seen
 
         self.seen = Seen()                              # what the window shows of files on drives that may be slow
@@ -186,6 +188,7 @@ class Services:
 
     def all_presence(self) -> dict[str, list]:
         tree = self.shared_tree()
+        self._shared_name = tree.device if tree else ""
         return tree.all_presence() if tree else {}
 
     def presence_soon(self, episode: str | EpisodeId) -> list:
@@ -198,8 +201,12 @@ class Services:
         tree = self.shared_tree()
         return tree.presence(EpisodeId.parse(str(episode))) if tree else []
 
-    def handed_to_me(self, episode: str | EpisodeId):
-        """The peer Presence that handed this episode to this device, if any."""
+    def handed_to_me(self, episode: str | EpisodeId, known: list | None = None):
+        """The peer Presence that handed this episode to this device, if any. ``known``: its rows of ``all_presence``,
+        so that nothing is asked of the shared folder."""
+        if known is not None and self._shared_name:
+            return next((p for p in known if not p.mine and p.state == "handed-off"
+                         and (p.detail.get("handoff") or {}).get("to") == self._shared_name), None)
         tree = self.shared_tree()
         if not tree:
             return None
@@ -420,7 +427,9 @@ class Services:
 
     def handoff(self, episode: str | EpisodeId, *, to: str, actor: str, note: str = "",
                 send_media: bool = False, via: str = "share", auto: dict | None = None,
-                together: dict | None = None) -> dict:
+                together: dict | None = None, still=None) -> dict:
+        """``still()`` raises when it is no longer wanted; asked, with whether the episode started meanwhile, after its
+        files were read, which can take minutes on a busy drive."""
         tree = self.shared_tree()
         if tree is None:
             raise FstkError(self.shared_problem)
@@ -428,8 +437,14 @@ class Services:
         self._not_running(ep)
         if (copy := self.dvd_copies.get(ep.canonical)) is not None:
             copy.stop.set()                                 # not here yet: the DVD goes from where it is
+
+        def check() -> None:
+            self._not_running(ep)
+            if still is not None:
+                still()
+
         out = tree.handoff(ep, to=to, actor=actor, note=note, send_media=send_media, via=via, auto=auto,
-                           together=together)
+                           together=together, check=check)
         if auto is None:
             from fstk.workspace import handoff_cancel
 
@@ -444,7 +459,7 @@ class Services:
         return {**out, "queue_items_removed": dropped}
 
     def handoff_both(self, parts, *, to: str, actor: str, note: str = "", send_media: bool = False,
-                     via: str = "share", auto: dict | None = None) -> list[dict]:
+                     via: str = "share", auto: dict | None = None, still=None) -> list[dict]:
         """Hand off both parts of a two-part story as one: both, or neither (ADR 0038). The other computer takes them
         over together, and this one deletes its copies only when it has every file of both."""
         eps = [EpisodeId.parse(str(p)) for p in parts]
@@ -457,7 +472,7 @@ class Services:
         try:
             for ep in eps:
                 out.append(self.handoff(ep, to=to, actor=actor, note=note, send_media=send_media, via=via, auto=auto,
-                                        together=together))
+                                        together=together, still=still))
         except (FstkError, OSError):
             if any(self.frozen_reason(ep) for ep in eps):     # one went and the other did not: it comes back
                 self.reclaim(next(ep for ep in eps if self.frozen_reason(ep)), actor=actor)
@@ -700,7 +715,7 @@ class Services:
         tree = self.shared_tree()
         if tree is None:
             return 0.0
-        rows = tree.media_inventory(EpisodeId.parse(str(episode)))
+        rows = tree.media_inventory(EpisodeId.parse(str(episode)), hashed=False)
         return sum(int(r.get("bytes") or 0) for r in rows if r.get("present") and r.get("needed", True)) / 2**30
 
     def stage_media(self, episode: str | EpisodeId, *, progress=None, cancel=None) -> dict:
@@ -741,10 +756,10 @@ class Services:
         tree = self.shared_tree()
         return tree.peers() if tree else []
 
-    def local_status(self, entry):
+    def local_status(self, entry, *, folders: bool = True):
         from fstk.catalog.index import local_status
 
-        return local_status(entry, self.profile)
+        return local_status(entry, self.profile, folders=folders)
 
     def existing_for_catalog(self, entry) -> EpisodeId | None:
         from fstk.workspace.episodes import existing_for_catalog
@@ -3058,20 +3073,31 @@ class Services:
         runner.download_queues = self.download_queues
         return runner
 
-    def download_queues(self, episode: str) -> bool:
-        """Must this episode's download wait while another episode's runs here (Settings › Processing)? Not when it
-        has nothing left to fetch: a local capture folder, or a run whose download is done."""
-        if not self.app_prefs()["downloads_in_turn"]:
-            return False
+    def download_queues(self, episode: str) -> object:
+        """What this episode's download takes turns on (Settings › Processing): its drive, or everything. None: it waits
+        for nobody, or has nothing left to fetch (a local capture folder, or a run whose download is done)."""
+        from fstk.workflow.engine import capture_drive
+        from fstk.workflow.queue import ONE_AT_A_TIME
+
+        turns = self.app_prefs()["download_turns"]
+        if turns == "all":
+            return None
         ep = EpisodeId.parse(str(episode))
-        if not self.workspace(ep).store.load().doc["sources"].get("archive_item"):
-            return False
+        sources = self.workspace(ep).store.load().doc["sources"]
+        if not sources.get("archive_item"):
+            return None
         jobs = [j for j in self.jobs(ep) if j.startswith("intake-")]
         if jobs:
             with contextlib.suppress(OSError, ValueError):
                 step = (self.job_state(ep, jobs[-1]).get("steps") or {}).get("download") or {}
-                return step.get("status") not in ("passed", "skipped")
-        return True
+                if step.get("status") in ("passed", "skipped"):
+                    return None
+        if turns == "one":
+            return ONE_AT_A_TIME
+        folder = str(self.profile.episode_downloads(ep, sources))
+        if self._drives.get(folder) is None:            # asked once: a busy drive can take seconds to answer
+            self._drives[folder] = capture_drive(self.profile, ep, sources)
+        return ("drive", self._drives[folder])
 
     @staticmethod
     def sleep_command(os_name: str | None = None) -> list[str]:
@@ -3101,7 +3127,7 @@ class Services:
                  "skip_reviews": False,       # no step waits for a person's judgment (ADR 0031)
                  "auto_share": False,         # send episodes to faster computers, take them from slower ones (ADR 0036)
                  "auto_share_captures": False,        # … also before they are combined, with their captures
-                 "downloads_in_turn": False,  # one episode's captures download at a time (ADR 0035; off since CP314)
+                 "download_turns": "drive",   # one episode at a time to each drive; "one" in all, or "all" at once (ADR 0044)
                  "carry_on": True,            # the run works on while a review waits, and redoes it if rejected (ADR 0034)
                  "delete_captures": False,    # delete an episode's captures by itself once nothing needs them (CP301)
                  "dvd_copy": False,           # copy a chosen DVD into the episode's working folder (CP301)
@@ -3115,7 +3141,7 @@ class Services:
 
     #: settings of older versions. "one_download" was on by default and every saved Settings wrote it down, so what is
     #: saved does not say that anybody chose it
-    RETIRED_PREFS = frozenset({"one_download"})
+    RETIRED_PREFS = frozenset({"one_download", "downloads_in_turn"})
 
     def dropouts_every_episode(self) -> bool:
         """The app setting runs Orc's Dropout Correction on stacked episodes too (CP216)."""
@@ -3156,8 +3182,8 @@ class Services:
             raise FstkError("auto_share must be true or false")
         if not isinstance(merged["auto_share_captures"], bool):
             raise FstkError("auto_share_captures must be true or false")
-        if not isinstance(merged["downloads_in_turn"], bool):
-            raise FstkError("downloading one episode at a time is on or off")
+        if merged["download_turns"] not in ("drive", "one", "all"):
+            raise FstkError("downloads take turns per drive (drive), one episode at a time (one) or not at all (all)")
         if not isinstance(merged["carry_on"], bool):
             raise FstkError("carrying on while a review waits is on or off")
         if not isinstance(merged["skip_reviews"], bool):
@@ -3882,7 +3908,7 @@ class Services:
             return None, ["it is combined already"]             # it came from another computer that way
         if not with_captures and (needs := captures_needed(m, master_present=True)):
             return None, [f"its captures are still needed here: {needs}"]
-        rows = [r for r in tree.media_inventory(ep) if r.get("needed", True)]
+        rows = [r for r in tree.media_inventory(ep, hashed=False) if r.get("needed", True)]
         captures = [r for r in rows if r.get("capture")]
         if with_captures:
             if not captures or not all(r.get("present") for r in captures):
@@ -3932,7 +3958,7 @@ class Services:
                 return None, [f"{which} is combined already"]        # they came from another computer that way
             if uncombined and n == 1:
                 return None, [f"the captures of {which} are not combined yet"]
-            rows = [r for r in tree.media_inventory(ep) if r.get("needed", True)]
+            rows = [r for r in tree.media_inventory(ep, hashed=False) if r.get("needed", True)]
             if uncombined:
                 captures = [r for r in rows if r.get("capture")]
                 if not captures or not all(r.get("present") for r in captures):

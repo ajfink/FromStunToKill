@@ -95,7 +95,7 @@ def how_it_works_html() -> str:
             "the Reviews tab has the pictures or sound to judge, with a short list of what to look for.</p>"
             "<p><b>Several episodes.</b> Episodes run one heavy step at a time, in the order of the Queue tab. New "
             "captures are lined up and their sound decoded beside it, and "
-            "downloads run beside them.</p></qt>")
+            "downloads run beside them, one episode at a time on each drive. Pause holds only the episode shown.</p></qt>")
 
 
 def glossary_html() -> str:

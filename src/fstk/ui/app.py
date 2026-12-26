@@ -350,6 +350,8 @@ class Banner(QFrame):
         self.setVisible(bool(text))
 
 
+#: the parts behind the buttons most often clicked first
+LOAD_FIRST = ("fstk.ui.settings", "fstk.ui.picker", "fstk.ui.machines_view", "fstk.ui.dvd", "fstk.ui.remove")
 SPACE_LOOK_MS = 60_000      # how often work stopped for disk space is compared with the drive
 DOORBELL_MS = 2000          # how often the doorbells addressed to this machine are looked at
 RECEIPT_RETRY_S = 300       # a hand-off's "received" note not given yet is tried again this often (2026-12-12)
@@ -870,7 +872,8 @@ class MainWindow(QMainWindow):
         self.show_log_action = A("Show the log", lambda: None, "Show or hide the full log at the bottom", "Ctrl+L")
         self.show_log_action.setCheckable(True)
         self.show_log_action.toggled.connect(lambda on: self.set_log_open(on))
-        self.pause_action = A("Pause / Resume", self.toggle_pause, "Freeze or continue the running tools")
+        self.pause_action = A("Pause this episode", self.toggle_pause, "Hold the episode shown where it is, or let it go on. "
+                              "Other episodes and downloads carry on")
         self.cancel_action = A("Cancel the run", self.cancel_run, "Stop the run; finished steps are kept")
         quit_action = A("Quit", self.close, "", "Ctrl+Q")
 
@@ -958,7 +961,6 @@ class MainWindow(QMainWindow):
         for a in (self.intake_button, self.deliver_button, self.no_dvd_run_action, self.run_button):
             a.setEnabled(enabled)
         self.main_run.setEnabled(enabled)
-        self.pause_action.setEnabled(not enabled and self.thread is not None)
         self.cancel_action.setEnabled(self.thread is not None)
 
     def _update_run_button(self, episode: str | None) -> None:
@@ -1093,6 +1095,8 @@ class MainWindow(QMainWindow):
             status, tn = f"{stage + ' · ' if stage else ''}running {self.tracker.snapshot().overall:.0%}", "busy"
         if self._held_for_update(canonical) == "held":
             status, tn = "paused for the app update", "info"
+        if (what := self._pausable(canonical)) is not None and what.paused:
+            status, tn = (f"{status.split(' · ', 1)[0]} · " if " · " in status else "") + "paused", "info"
         moving = (getattr(self, "_media_progress", None) or {}).get(canonical)
         if moving is not None:                              # a hand-off's files on their way: what this episode does now
             share = f" {moving['done'] / moving['total']:.0%}" if moving.get("total") else ""
@@ -1275,6 +1279,7 @@ class MainWindow(QMainWindow):
         """The Episode menu (menu bar and right-click on the list), grouped so a first-time user can find things
         (UI plan #17): adding episodes at the top, then setup, reviews, freeing space and other computers."""
         m.aboutToShow.connect(self._update_cancel_handoff)
+        m.aboutToShow.connect(lambda: self._show_pause(self.episode))
         m.addAction(self.pick_button)
         m.addAction(self.add_folder_action)
         m.addSeparator()
@@ -1294,6 +1299,7 @@ class MainWindow(QMainWindow):
             for a in actions:
                 sub.addAction(a)
         m.addAction(self.join_action)
+        m.addAction(self.pause_action)
         m.addSeparator()
         m.addAction(self.remove_button)
         m.setToolTipsVisible(True)
@@ -1880,6 +1886,15 @@ class MainWindow(QMainWindow):
         window_busy = self.thread is not None and not (ignore_downloads and self._window_run_downloading_only())
         return window_busy or queue_busy
 
+    def _all_paused(self) -> bool:
+        """Everything that runs here was paused by the person."""
+        engine = getattr(self.worker, "engine", None) if self.worker is not None else None
+        runner = self.queue_runner
+        if self.thread is None and not runner.active:
+            return False
+        return (self.thread is None or bool(engine is not None and engine.paused)) \
+            and all(runner.is_paused(i) for i in list(runner.active))
+
     def _window_run_downloading_only(self) -> bool:
         """This window's own run has only downloads running (nothing else started yet, or nothing else left)."""
         from fstk.stages.base import get_stage
@@ -2004,10 +2019,9 @@ class MainWindow(QMainWindow):
         """Hold off sleep while something runs or moves here, on mains power, unless paused or switched off
         (Settings > General). Returns whether it is held."""
         from fstk.tools.keepawake import plugged_in
-        from fstk.tools.process import PAUSE
 
         try:
-            working = (self.busy_here() and not PAUSE.is_paused) or bool(self.transfers_here())
+            working = (self.busy_here() and not self._all_paused()) or bool(self.transfers_here())
             wanted = working and bool(self.services.app_prefs().get("keep_awake")) and plugged_in()
         except Exception:
             LOG.exception("keep-awake check")
@@ -2957,12 +2971,13 @@ class MainWindow(QMainWindow):
         episodes = list(parts or [self.episode])
         which = " and ".join(episodes)
         try:
-            if parts:
-                h = self.services.handoff_both(parts, to=device, actor=self.actor, note=note, send_media=send_media,
-                                               via=via)[0]
-            else:
-                h = self.services.handoff(self.episode, to=device, actor=self.actor, note=note, send_media=send_media,
-                                          via=via)
+            from fstk.ui.background import waiting
+
+            how = {"to": device, "actor": self.actor, "note": note, "send_media": send_media, "via": via}
+            only = self.episode
+            h = waiting(self, f"Handing {which} to {device.rsplit('-', 1)[0]}. The files that go along are checked first; on a "
+                              "drive that is busy that can take a minute.",
+                        lambda: self.services.handoff_both(parts, **how)[0] if parts else self.services.handoff(only, **how))
         except (FstkError, OSError) as exc:
             QMessageBox.warning(self, "Handoff not made", str(exc))
             return None
@@ -3152,17 +3167,24 @@ class MainWindow(QMainWindow):
             return
         if self.services.frozen_reason(self.episode) and not self._handoff_again():
             return
-        peers = self.services.peers()
+        from fstk.ui.background import ask, waiting
+
+        episode, busy = self.episode, "Asking the shared folder what the other computers are doing…"
+        peers = waiting(self, busy, self.services.peers)
         if not peers:
             QMessageBox.information(self, "No other machine", self.services.shared_problem or
                                     "No other device has joined the shared workspace yet.")
             return
-        parts = self.services.together(self.episode)
+        svc = self.services
+
+        def look() -> tuple:
+            parts = svc.together(episode)
+            return (parts, *svc.handoff_estimates(episode), svc.remaining_stages(episode)[1],
+                    [s for p in parts for s in svc.remaining_stages(p)[1]])
+
         try:
-            kind, rows = self.services.handoff_estimates(self.episode)
-            stages = self.services.remaining_stages(self.episode)[1]
+            parts, kind, rows, stages, both_stages = waiting(self, busy, look)
             statuses = [ms for ms, _est in rows]
-            both_stages = [s for p in parts for s in self.services.remaining_stages(p)[1]]
         except (FstkError, OSError) as exc:
             QMessageBox.warning(self, "Hand off", str(exc))
             return
@@ -3170,19 +3192,20 @@ class MainWindow(QMainWindow):
             if device not in {ms.device for ms in statuses}:
                 statuses.append(MachineStatus(device=device, machine=device.rsplit("-", 1)[0], stale=True))
                 rows.append((statuses[-1], estimate(stages, {})))
-        media = 0.0
-        with contextlib.suppress(FstkError, OSError):
-            media = self.services.media_gib(self.episode)
-        both = None
-        if parts:
-            size = 0.0
-            with contextlib.suppress(FstkError, OSError):
-                size = sum(self.services.media_gib(p) for p in parts)
-            both = (parts, [(ms, estimate(both_stages, ms.medians)) for ms in statuses], size)
+        both = (parts, [(ms, estimate(both_stages, ms.medians)) for ms in statuses], None) if parts else None
         rates = {}
         with contextlib.suppress(Exception):
             rates = self.services.usual_rates()
-        dlg = HandoffDialog(self.episode, kind, rows, parent=self, media_gib=media, rates=rates, both=both)
+        dlg = HandoffDialog(self.episode, kind, rows, parent=self, rates=rates, both=both)
+
+        def sizes() -> tuple[float, float]:                    # the window is open meanwhile: a busy drive is slow
+            each = {}
+            for ep in dict.fromkeys((episode, *parts)):
+                with contextlib.suppress(FstkError, OSError):
+                    each[ep] = svc.media_gib(ep)
+            return each.get(episode, 0.0), sum(each.get(p, 0.0) for p in parts)
+
+        ask(dlg, sizes, lambda found: dlg.set_sizes(*found))
         if dlg.exec() and dlg.chosen:
             how = (dlg.chosen, dlg.note.text(), dlg.send_media.isChecked(), dlg.media_way.currentData())
             if dlg.both_parts.isChecked():
@@ -4156,8 +4179,8 @@ class MainWindow(QMainWindow):
         runner = getattr(self, "queue_runner", None)
         if runner is not None:
             for it in list(runner.store.items):
-                if it.status == RUNNING and it.waiting_turn and it.episode != self.run_episode:
-                    queued.append(Job(it.episode, it.kind, "", "", "queue"))     # waiting its turn: not running
+                if it.status == RUNNING and (it.waiting_turn or it.paused) and it.episode != self.run_episode:
+                    queued.append(Job(it.episode, it.kind, "", "", "queue"))     # waiting its turn, or paused: not running
                 elif it.status == RUNNING and it.episode != self.run_episode:
                     tracker = runner.trackers.get(it.id)
                     when, step = eta(tracker) if tracker is not None else ("", "")
@@ -4589,11 +4612,13 @@ class MainWindow(QMainWindow):
         runner = getattr(self, "queue_runner", None)
         if runner is None:
             return
-        try:
-            results = self.services.recheck_queue_space(runner)
-        except (FstkError, OSError) as exc:
-            LOG.warning("space re-check after %s was removed: %s", episode, exc)
-            return
+        from fstk.ui.background import ask
+
+        ask(self, lambda: self.services.recheck_queue_space(runner), lambda found: self._space_after_freeing(episode, found),
+            lambda exc: LOG.warning("space re-check after %s was removed: %s", episode, exc))
+
+    def _space_after_freeing(self, episode: str, results: list[dict]) -> None:
+        runner = self.queue_runner
         back = [r for r in results if r["ok"]]
         for r in back:
             self.append_log(f"{r['episode']}: {r['kind']} — enough space now that {episode} was removed here; "
@@ -4810,19 +4835,45 @@ class MainWindow(QMainWindow):
             engine.resume()                              # a paused run must wake up to cancel
         self.append_log("cancel requested")
 
-    def toggle_pause(self) -> None:
-        LOG.info("action pause-toggle")
-        engine = self._shown_engine()
-        if engine is None:
-            return
-        from fstk.tools.process import PAUSE
+    def _pausable(self, episode: str | None):
+        """What Pause and Resume work on for this episode: the engine of this window's own run, or its queue item
+        (running here, else the one waiting). None: nothing of it runs or waits here."""
+        from fstk.workflow.queue import HELD, QUEUED
 
-        if PAUSE.is_paused:
-            engine.resume()
+        if not episode:
+            return None
+        if self.thread is not None and self.run_episode in (None, episode):
+            return getattr(self.worker, "engine", None)
+        if self.queue_runner.other_runner() is not None:
+            return None
+        return self._live_queue_item(episode) or next(
+            (i for i in self.queue_runner.store.items if i.episode == episode and i.status in (QUEUED, HELD)), None)
+
+    def toggle_pause(self) -> None:
+        """Pause or resume the episode shown, and only that one (ADR 0044)."""
+        what = self._pausable(self.episode)
+        LOG.info("action pause-toggle episode=%s", self.episode)
+        if what is None:
+            return
+        pause = not what.paused
+        if hasattr(what, "episode") and hasattr(what, "id"):
+            self.queue_runner.set_paused(what.id, pause)
         else:
-            engine.pause()
-        self.progress_panel.set_running(True, paused=PAUSE.is_paused)
+            what.pause() if pause else what.resume()
+        self._show_pause(self.episode)
         self.update_progress()
+        self._label_episode_of(self.episode)
+        self.queue_panel.refresh()
+
+    def _show_pause(self, episode: str | None) -> None:
+        """The Pause / Resume button and menu line, for the episode shown."""
+        what = self._pausable(episode)
+        paused = bool(what is not None and what.paused)
+        live = what is not None and (not hasattr(what, "status") or what.status == "running")
+        self.pause_action.setText("Resume this episode" if paused else "Pause this episode")
+        self.pause_action.setEnabled(what is not None)
+        if live or paused:                                     # one that waits shows Resume once it is paused
+            self.progress_panel.set_running(live, paused=paused, waits=paused and not live)
 
     def _remember_panes(self, sizes: dict) -> None:
         """Keep where the person put a pane's edge (one splitter's sizes at a time)."""
@@ -4977,8 +5028,14 @@ class MainWindow(QMainWindow):
         engine = self._shown_engine()
         if engine is not None and getattr(engine, "job", job) != job:
             engine = None
+        from fstk.ui.background import waiting
+
+        episode, said = self.episode, []
         try:
-            results = self.services.recheck_space(self.episode, job, events=self.on_event, engine=engine)
+            results = waiting(self, "Measuring the free space…",
+                              lambda: self.services.recheck_space(episode, job, events=said.append, engine=engine))
+            for ev in said:
+                self.on_event(ev)
         except FstkError as exc:
             QMessageBox.warning(self, "Cannot re-check space", str(exc))
             return
@@ -5022,6 +5079,10 @@ class MainWindow(QMainWindow):
         self.update_progress()
 
     def _show_saved_progress(self, episode: str) -> None:
+        self._saved_progress(episode)
+        self._show_pause(episode)
+
+    def _saved_progress(self, episode: str) -> None:
         """Between runs: a job's saved state (the latest, or the one picked in the run picker), so progress survives
         closing the app and earlier runs can be looked at.
 
@@ -5058,8 +5119,6 @@ class MainWindow(QMainWindow):
         live_tracker = self.queue_runner.trackers.get(live_item.id) if live_item is not None else None
         if live_tracker is not None and (self._picked_job is None or self._picked_job == live_item.job):
             # the queue runs this episode in this window: its own tracker is the live truth, from the first moment
-            from fstk.tools.process import PAUSE
-
             runs = self.services.runs(episode)
             if runs:
                 self.progress_panel.set_runs([(j, label + (" · running in the queue" if j == live_item.job else ""))
@@ -5068,7 +5127,7 @@ class MainWindow(QMainWindow):
             self.progress_panel.allow_restart = False
             self.tracker = live_tracker
             self.progress_panel.set_tracker(live_tracker)
-            self.progress_panel.set_running(True, paused=PAUSE.is_paused)
+            self.progress_panel.set_running(True, paused=live_item.paused)
             self.progress_panel.detail.setText(f"running in the queue ({live_item.kind})")
             return
         runs = self.services.runs(episode)
@@ -5112,10 +5171,8 @@ class MainWindow(QMainWindow):
         live_queue = self.queue_runner.trackers.get(queued.id) if in_queue else None
         if live_queue is not None:
             # the queue runs it in this process: its own tracker is the live truth (steps, %, messages)
-            from fstk.tools.process import PAUSE
-
             self.watch.stop()
-            self.progress_panel.set_running(True, paused=PAUSE.is_paused)   # Pause/Cancel drive the queue's run
+            self.progress_panel.set_running(True, paused=queued.paused)   # Pause/Cancel drive the queue's run
             self.progress_panel.allow_restart = False
             self.tracker = live_queue
             self.progress_panel.set_tracker(live_queue)
@@ -5144,7 +5201,7 @@ class MainWindow(QMainWindow):
             if in_queue:
                 view.note = f"running in the queue ({queued.kind})"
             elif queued is not None and queued.status in ("queued", "held"):
-                view.note = "" if self._held_for_update(episode) else "waiting in the queue"       # its saved result is shown, but it is not running yet
+                view.note = "" if self._held_for_update(episode) else "paused" if queued.paused else "waiting in the queue"       # its saved result is shown, but it is not running yet
             self.tracker = view
             self.progress_panel.set_tracker(view)
         else:
@@ -5473,12 +5530,13 @@ def main(argv: list[str] | None = None) -> int:
         sys.excepthook = hook
         import threading
 
-        from fstk.core.frozen import freeze
+        from fstk.core.frozen import freeze, load_ahead
         from fstk.ui.hangwatch import HangWatch
 
         window.hang_watch = HangWatch(window)               # a window that stops answering says where it is stuck
         window.hang_watch.start()
-        threading.Thread(target=freeze, args=(Path(__file__).resolve().parents[1], _report_ui_error.stamp, code_stamp),
+        package, stamp = Path(__file__).resolve().parents[1], _report_ui_error.stamp
+        threading.Thread(target=lambda: load_ahead(freeze(package, stamp, code_stamp), LOAD_FIRST, ("fstk.cli",)),
                          name="keep-code", daemon=True).start()
     window.show()
     code = app.exec()

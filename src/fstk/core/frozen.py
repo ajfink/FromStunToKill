@@ -8,6 +8,7 @@ or cannot all be read: loading then works as before.
 """
 from __future__ import annotations
 
+import importlib
 import importlib.abc
 import importlib.machinery
 import importlib.util
@@ -66,3 +67,22 @@ def freeze(package: Path, stamp_at_start, stamp) -> Frozen | None:
     LOG.debug("%d parts of the app are kept in memory (%.1f MB)", len(sources),
               sum(len(s) for _, s in sources.values()) / 1e6)
     return finder
+
+
+def load_ahead(finder: Frozen | None, first: tuple[str, ...] = (), skip: tuple[str, ...] = ()) -> int:
+    """Load every part of the app now, on the thread this is called on, instead of when it is first clicked: PySide looks
+    into the source file of each part as it loads, and with the app's folder on a busy network share the first click on
+    Settings took 46 s (Legion 2026-12-25). ``first``: parts to begin with. How many were loaded."""
+    names = [n for n in first if finder is not None and n in finder.sources]
+    names += [n for n in sorted(finder.sources if finder is not None else ()) if n not in names]
+    count = 0
+    for name in names:
+        if name in sys.modules or name.endswith("__main__") or name.startswith(skip or ("\0",)):
+            continue
+        try:
+            importlib.import_module(name)
+            count += 1
+        except Exception as exc:                 # it is loaded, and any problem shown, when it is needed
+            LOG.debug("%s was not loaded ahead: %r", name, exc)
+    LOG.debug("%d parts of the app were loaded ahead", count)
+    return count

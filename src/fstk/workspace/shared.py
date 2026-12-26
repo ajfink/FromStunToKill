@@ -170,22 +170,25 @@ class SharedTree:
     def presence(self, episode: EpisodeId) -> list[Presence]:
         out = []
         for device in [self.device, *self.peers()]:
-            path = self.episode_dir(device, episode) / "status.json"
-            if not path.is_file():
-                continue
-            try:
-                doc = read_json(path)
-            except FstkError as exc:
-                out.append(Presence(device, "unreadable", "", "", None, {"error": str(exc)}, device == self.device))
-                continue
-            out.append(Presence(device, doc.get("state", "?"), doc.get("updated_utc", ""), doc.get("title", ""),
-                                doc.get("snapshot"), doc, device == self.device))
+            row = self._presence_row(device, self.episode_dir(device, episode) / "status.json")
+            if row is not None:
+                out.append(row)
         return out
+
+    def _presence_row(self, device: str, path: Path) -> Presence | None:
+        if not path.is_file():
+            return None
+        try:
+            doc = read_json(path)
+        except FstkError as exc:
+            return Presence(device, "unreadable", "", "", None, {"error": str(exc)}, device == self.device)
+        return Presence(device, doc.get("state", "?"), doc.get("updated_utc", ""), doc.get("title", ""),
+                        doc.get("snapshot"), doc, device == self.device)
 
     def all_presence(self) -> dict[str, list[Presence]]:
         """Every episode any device has published: canonical id → presence rows."""
         found: dict[str, list[Presence]] = {}
-        for device in [self.device, *self.peers()]:
+        for device in [self.device, *self.peers()]:            # listed once, not once more for every episode
             base = self.devices / device / "episodes"
             try:
                 statuses = list(base.glob("*/*/status.json")) if base.is_dir() else []
@@ -197,9 +200,9 @@ class SharedTree:
                     ep = EpisodeId.parse(f"{status.parent.parent.name}:{status.parent.name}")
                 except FstkError:
                     continue
-                found.setdefault(ep.canonical, [])
-        for canonical in found:
-            found[canonical] = self.presence(EpisodeId.parse(canonical))
+                rows = found.setdefault(ep.canonical, [])
+                if (row := self._presence_row(device, status)) is not None:
+                    rows.append(row)
         return found
 
     # ------------------------------------------------------------------ incoming hand-offs (owner 2026-12-01)
@@ -679,9 +682,9 @@ class SharedTree:
         return doc
 
     # ------------------------------------------------------------------ handoff
-    def media_inventory(self, episode: EpisodeId) -> list[dict]:
+    def media_inventory(self, episode: EpisodeId, *, hashed: bool = True) -> list[dict]:
         """Each manifest artifact and each capture file: logical location, size + head/tail hash if present here,
-        and (on a shared volume) the path another machine can reach it by."""
+        and (on a shared volume) the path another machine can reach it by. ``hashed=False``: sizes only."""
         from . import media_transfer as mt
         from .capture_release import captures_needed, master_present
 
@@ -691,13 +694,13 @@ class SharedTree:
             path, logical = self._artifact_path(episode, spec)
             if key in mt.FULL_CHECK:
                 logical["verify"] = mt.VERIFY_FULL
-            rows.append(mt.file_row(key, path, self.pmap, **logical))
+            rows.append(mt.file_row(key, path, self.pmap, **logical) if hashed else mt.size_row(key, path, **logical))
         sources = m.doc.get("sources") or {}
         why = captures_needed(m, master_present=master_present(self.profile, episode, m))
         if why is None:                     # stacked, EFM chosen: the work left does not read the captures
             rows += mt.capture_rows(self.profile, episode, sources, self.pmap, needed=False)
         else:
-            rows += mt.capture_rows(self.profile, episode, sources, self.pmap)
+            rows += mt.capture_rows(self.profile, episode, sources, self.pmap, hashed=hashed)
         return rows
 
     def _artifact_path(self, episode: EpisodeId, spec: dict) -> tuple[Path, dict]:
@@ -741,7 +744,7 @@ class SharedTree:
         return set(vols) if isinstance(vols, list) else None
 
     def handoff(self, episode: EpisodeId, *, to: str, actor: str, note: str = "", send_media: bool = False,
-                via: str = "share", auto: dict | None = None, together: dict | None = None) -> dict:
+                via: str = "share", auto: dict | None = None, together: dict | None = None, check=None) -> dict:
         """``together``: {"id", "parts"} of a two-part story whose parts go as one (ADR 0038). ``send_media`` with ``via``: "share" (copied into the shared folder, ADR 0010) or "direct" (the receiver
         downloads them from this app over the network, ADR 0014; the record carries the random token it needs)."""
         if via not in ("share", "direct"):
@@ -755,6 +758,8 @@ class SharedTree:
             raise SharedError(frozen_reason(self.profile, episode))
         self._local_state(episode)
         inventory = self.media_inventory(episode)
+        if check is not None:                      # raises when something changed while the files were read
+            check()
         status = self.publish(episode, state="active")
         handoff = {"to": to, "by": actor, "utc": utc_now_iso(), "note": note, "snapshot": status["snapshot"],
                    "manifest_sha256": status["manifest_sha256"], "media": inventory,

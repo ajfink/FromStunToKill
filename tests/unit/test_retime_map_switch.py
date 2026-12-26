@@ -84,6 +84,26 @@ def test_a_plain_edit_gets_no_extra_segment():
     assert found == [] and lines == [a, b]
 
 
+@pytest.mark.parametrize("slip", [0.03, -0.03, 0.2])
+def test_a_match_that_slips_inside_a_segment_is_no_segment(slip):
+    """S02E13 2026-12-26: after a 1 s cut the next line fitted for 6 s, then 2 s of an effect read 30 ms off, then it
+    fitted again. That was taken for a segment between the two, and began at the cut: 9 s of 5.1 one picture off."""
+    from fstk.media.retime_map import refine_gaps
+
+    rng = np.random.default_rng(8)
+    ld, _ = envelopes(0.0, 0.0)
+    cut, k = 1.04, round(abs(slip) / HOP)
+    dvd = _edit(ld, rng, [(101.0, cut)])
+    i, j = round((107.0 + cut) / HOP), round((111.5 + cut) / HOP)
+    shifted = dvd.copy()                                  # the DVD's effect there: the same sound a little later or earlier
+    shifted[i:j] = dvd[i - k:j - k] if slip > 0 else dvd[i + k:j + k]
+    a, b = Line(40.0, 97.0, 0.0, 1.0, 20, 1.0), Line(118.0, 180.0, cut, 1.0, 20, 1.0)
+    lines, found = refine_gaps([a, b], ld, shifted, HOP)
+    assert found == [] and lines == [a, b], found
+    w, _ = locate_switch(a, b, ld, shifted, HOP)
+    assert abs(w - 101.0) <= 0.5, w
+
+
 @pytest.mark.parametrize("seed", [5, 7, 9])
 @pytest.mark.parametrize("missing", [0.3, 1.0, 2.8])
 def test_an_ld_only_fill_starts_where_the_dvd_stops_matching(seed, missing):

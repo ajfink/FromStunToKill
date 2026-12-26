@@ -124,6 +124,24 @@ def progress_seconds(output: str) -> float | None:
     return None
 
 
+#: an exact cut is looked for this long before its start: longer than any audio packet, and than a Matroska cluster is apart
+CUT_LEAD_S = 3.0
+
+
+def exact_cut(start_s: float | None, duration_s: float | None) -> tuple[list[str], list[str]]:
+    """(arguments before ``-i``, after it) that give exactly this stretch, also of the sound.
+
+    FFmpeg's seek alone starts at a packet of the picture, and the sound then begins with its own next packet: up to a tenth
+    of a second late when every picture can be sought to, as in a file with FFV1 video. Two tracks with packets of
+    different length so seem to be apart (Mac 2026-12-26, S02E13: the sync check failed on its own +-60 ms). So the seek
+    goes to a moment before, and what comes too early is decoded and dropped."""
+    length = [] if duration_s is None else ["-t", f"{duration_s:.4f}"]
+    if start_s is None:
+        return length, []
+    near = max(0.0, start_s - CUT_LEAD_S)
+    return (["-ss", f"{near:.4f}"] if near else []), ["-ss", f"{start_s - near:.4f}", *length]
+
+
 class FFmpeg:
     def __init__(self, ffmpeg: str | Path, ffprobe: str | Path, *, log_dir: Path | None = None):
         self.ffmpeg = str(ffmpeg)
@@ -232,15 +250,15 @@ class FFmpeg:
                  audio_map: str = "0:a:0", cancel=None) -> Path:
         """H.264 8-bit + AAC excerpt of ``src`` for A/V review on machines that cannot play HEVC Main 10.
 
-        Review-only: never a deliverable. Frame accurate (input seek then decode), SAR kept, the audio
+        Review-only: never a deliverable. Frame accurate (``exact_cut``), SAR kept, the audio
         stream under review copied through AAC at 256 kb/s. Written to a temporary name and renamed,
         so a half-written proxy is never offered to the player.
         """
         out = Path(out)
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_name(out.stem + ".part" + out.suffix)
-        res = process.run([self.ffmpeg, "-y", "-hide_banner", "-nostdin", "-loglevel", "error",
-                           "-ss", f"{float(start_s):.3f}", "-t", f"{float(length_s):.3f}", "-i", str(src),
+        near, cut = exact_cut(float(start_s), float(length_s))
+        res = process.run([self.ffmpeg, "-y", "-hide_banner", "-nostdin", "-loglevel", "error", *near, "-i", str(src), *cut,
                            "-map", "0:v:0", "-map", audio_map, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
                            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart",
                            "-sn", "-dn", str(tmp)],
@@ -572,9 +590,8 @@ class FFmpeg:
         """
         import numpy as np
 
-        seek = (["-ss", f"{start_s:.3f}"] if start_s is not None else []) + \
-               (["-t", f"{duration_s:.3f}"] if duration_s is not None else [])
-        res = process.run([self.ffmpeg, "-hide_banner", "-nostdin", "-v", "error", *seek, "-i", str(path),
+        near, cut = exact_cut(start_s, duration_s)
+        res = process.run([self.ffmpeg, "-hide_banner", "-nostdin", "-v", "error", *near, "-i", str(path), *cut,
                            "-map", selector, "-ac", "1", "-ar", str(sample_rate), "-f", "s16le", "-"],
                           capture_stdout=True, log_path=self._log("pcm"), cancel=cancel)
         if res.returncode != 0:
@@ -587,10 +604,9 @@ class FFmpeg:
         deliverables (seek-tested by QC)."""
         import numpy as np
 
-        seek = (["-ss", f"{start_s:.4f}"] if start_s is not None else []) + \
-               (["-t", f"{duration_s:.4f}"] if duration_s is not None else [])
+        near, cut = exact_cut(start_s, duration_s)
         rate = ["-ar", str(sample_rate)] if sample_rate else []
-        res = process.run([self.ffmpeg, "-hide_banner", "-nostdin", "-v", "error", *seek, "-i", str(path),
+        res = process.run([self.ffmpeg, "-hide_banner", "-nostdin", "-v", "error", *near, "-i", str(path), *cut,
                            "-map", selector, "-ac", str(channels), *rate, "-f", "f32le", "-"],
                           capture_stdout=True, log_path=self._log("pcm-f32"), cancel=cancel)
         if res.returncode != 0:

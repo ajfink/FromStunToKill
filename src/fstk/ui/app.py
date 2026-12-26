@@ -58,6 +58,7 @@ from fstk.core.errors import FstkError
 from fstk.core.identity import EpisodeId
 from fstk.media import convert470m
 from fstk.ui.auto_share import AutoShare
+from fstk.ui.background import Lane
 from fstk.ui.colours import quiet_css, tone
 from fstk.ui.details import DetailsPanel
 from fstk.ui.handoff_cancel import HandoffCancel
@@ -675,6 +676,7 @@ class MainWindow(QMainWindow):
         self._offer_dismissed: set = set()                # (episode, device) pairs said "Not now" to
         self._offer_announced: set = set()                # already in the log and the tray
         self.machine_beat.start()
+        self.looks, self.rung = Lane(self), Lane(self)     # what is read from the shared folder, one at a time
         # the doorbell: another machine that hands an episode here (or answers one sent from here) rings, and the
         # shared folder is read at once instead of at the next 60 s beat (owner 2026-12-09: 20 s and more)
         self._bells: dict | None = None
@@ -4246,6 +4248,9 @@ class MainWindow(QMainWindow):
         rang = [peer for peer, when in bells.items() if when and when != before.get(peer)]
         if rang:
             LOG.info("doorbell from %s: reading the shared folder now", ", ".join(sorted(rang)))
+            # what they rang about first: three small files, not every episode of every computer
+            self.rung.ask("rung " + " ".join(sorted(rang)), lambda: self.services.rung_for(rang), self._incoming_loaded,
+                          again=True)
             self.check_peers()
 
     def profile_has_shared(self) -> bool:
@@ -4256,11 +4261,11 @@ class MainWindow(QMainWindow):
         a different version of the app."""
         from fstk.ui.machines_view import load_async
 
-        load_async(self.services.machines, self._peers_loaded, self)
-        load_async(self.services.incoming_handoffs, self._incoming_loaded, self)
-        load_async(self.services.declined_handoffs, self._declines_loaded, self)
-        load_async(self.services.completed_handoffs, self._completed_loaded, self)
+        self.looks.ask("incoming", self.services.incoming_handoffs, self._incoming_loaded)
         self.handoff_cancel.check()
+        self.looks.ask("declined", self.services.declined_handoffs, self._declines_loaded)
+        self.looks.ask("completed", self.services.completed_handoffs, self._completed_loaded)
+        self.looks.ask("machines", self.services.machines, self._peers_loaded)
         self.auto_share.tick()
         if not getattr(self, "_after_bring_seeded", False):        # kept across a restart: read from the records
             self._after_bring_seeded = True
@@ -4459,6 +4464,9 @@ class MainWindow(QMainWindow):
                         self.queue_runner.start()
                     self.queue_panel.refresh()
                 return None
+            if kind == "delivery" and self.services.dvd_unset(episode):
+                self._queue_until_dvd(episode)
+                return kind
             writer = self.services.write_delivery_plan if kind == "delivery" else self.services.write_intake_plan
             self.services.enqueue_plan(writer(episode))
         except (FstkError, OSError) as exc:
@@ -4473,6 +4481,22 @@ class MainWindow(QMainWindow):
         self.set_banner(f"{episode} is taken over: its {kind} joined this machine's queue and runs in its turn "
                         "(see the Queue tab).", "good")
         return kind
+
+    def _queue_until_dvd(self, episode: str) -> None:
+        """Its finished file takes its place in the queue and waits there for the DVD choice, also across a restart. It was
+        only said before, and choosing the DVD then started nothing (Legion 2026-12-26, S01E03)."""
+        self.queue_runner.store.add(episode, "delivery")
+        with contextlib.suppress(FstkError):
+            self.queue_runner.start()
+        self.queue_panel.refresh()
+        text = f"{episode} is here. Choose its DVD, or say that there is none: then it goes on by itself."
+        self.append_log(text, "warn")
+        self.notify("Choose the DVD", text)
+        self.set_banner(text, "warn", [("Choose DVD…", lambda: self._choose_dvd_of(episode))], kind="needs")
+
+    def _choose_dvd_of(self, episode: str) -> None:
+        self.select_episode(episode)
+        self.open_dvd()
 
     @Slot(object)
     def _declines_loaded(self, items) -> None:

@@ -49,8 +49,8 @@ def _stack(ident: int | None) -> str:
     frame = sys._current_frames().get(ident) if ident is not None else None
     return "".join(traceback.format_stack(frame)).rstrip() if frame is not None else "(the thread has ended)"
 SCHEMA = "fstk-queue-v1"
-KINDS = {"intake": "Intake (download → stack reference → audio)",
-         "delivery": "Delivery (stack → encode → QC)",
+KINDS = {"intake": "Download and prepare",
+         "delivery": "Make the finished file",
          "reencode": "Re-encode with current settings",
          "run": "Work started from the episode view or a review window (its own plan)"}
 QUEUED, RUNNING, DONE = "queued", "running", "done"
@@ -551,6 +551,8 @@ class QueueRunner:
         self.media_gate: Callable[[str], str] | None = None
         #: a finished-file run waits while its DVD is copied into the working folder ('' = it need not)
         self.dvd_gate: Callable[[str], str] | None = None
+        #: episode → why "Download and prepare" has nothing to do ('' = it has): such an item ends as done at once
+        self.nothing_to_do: Callable[[str], str] | None = None
         #: (episode, stage) → stop this run here, asked in the run's own thread as a step passes: another computer takes
         #: the rest (ADR 0036). ``share_gate`` then keeps the item from starting again meanwhile ('' = it may start)
         self.leave_after: Callable[[str, str], bool] | None = None
@@ -590,6 +592,27 @@ class QueueRunner:
             why = ""
         self._gate_seen[episode] = (now, why)
         return why
+
+    def _already_done(self, item: Item) -> bool:
+        """An intake asked for by name only (no plan, never started) of an episode that needs none: done, so that what
+        waits behind it goes on."""
+        if item.kind != "intake" or item.plan or item.job or self.nothing_to_do is None or self.gate(item.episode):
+            return False
+        try:
+            why = self.nothing_to_do(item.episode)
+        except Exception:
+            LOG.exception("could not ask whether %s needs preparing", item.episode)
+            return False
+        if not why:
+            return False
+        with self.store.lock:
+            if item.status != QUEUED or item not in self.store.items:
+                return False
+            item.status, item.detail, item.finished_utc = DONE, why, utc_now_iso()
+            self.store.save()
+        LOG.info("queue end %s intake → done %s", item.episode, why)
+        self._changed(item.id)
+        return True
 
     def _share_wait(self, item: Item) -> str:
         return (self.share_gate(item.episode, item.kind) or "") if self.share_gate is not None else ""
@@ -951,6 +974,8 @@ class QueueRunner:
                 if it.kind != "intake" and self.slots_used() >= self.max_active:
                     continue
                 if it.episode in active_eps or (paired(it) and it.group in active_eps):
+                    continue
+                if self._already_done(it):
                     continue
                 why = (self._share_wait(it) or self.gate(it.episode) or (self._dvd_wait(it.episode) if it.kind == "delivery" else "")
                        or self.download_wait(it))

@@ -8,7 +8,6 @@ or cannot all be read: loading then works as before.
 """
 from __future__ import annotations
 
-import importlib
 import importlib.abc
 import importlib.machinery
 import importlib.util
@@ -72,16 +71,21 @@ def freeze(package: Path, stamp_at_start, stamp) -> Frozen | None:
 def load_ahead(finder: Frozen | None, first: tuple[str, ...] = (), skip: tuple[str, ...] = ()) -> int:
     """Load every part of the app now, on the thread this is called on, instead of when it is first clicked: PySide looks
     into the source file of each part as it loads, and with the app's folder on a busy network share the first click on
-    Settings took 46 s (Legion 2026-12-25). ``first``: parts to begin with. How many were loaded."""
+    Settings took 46 s (Legion 2026-12-25). ``first``: parts to begin with. How many were loaded.
+
+    PySide looks when an ``import`` statement names a part for the first time, not when ``importlib`` loads it: with
+    ``import_module`` the first click still read the file (Legion 2026-12-26, "Find or add episode"). So each is named here
+    the way a statement does, also those that are loaded already."""
     names = [n for n in first if finder is not None and n in finder.sources]
     names += [n for n in sorted(finder.sources if finder is not None else ()) if n not in names]
     count = 0
     for name in names:
-        if name in sys.modules or name.endswith("__main__") or name.startswith(skip or ("\0",)):
+        if name.endswith("__main__") or name.startswith(skip or ("\0",)):
             continue
+        new = name not in sys.modules
         try:
-            importlib.import_module(name)
-            count += 1
+            __import__(name, fromlist=("__name__",))
+            count += new
         except Exception as exc:                 # it is loaded, and any problem shown, when it is needed
             LOG.debug("%s was not loaded ahead: %r", name, exc)
     LOG.debug("%d parts of the app were loaded ahead", count)

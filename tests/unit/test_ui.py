@@ -1176,6 +1176,18 @@ def test_work_added_by_hand_to_a_queue_shown_as_running_starts(services, qtbot, 
     assert started == [True, True]
 
 
+def test_a_taken_over_episode_without_a_dvd_choice_waits_in_the_queue_for_it(services, qtbot, monkeypatch, tmp_path):
+    """Legion 2026-12-26, S01E03: it was only said, and choosing the DVD then started nothing."""
+    w = _takeover_window(services, qtbot, monkeypatch, tmp_path)
+    state = {"state": "unset"}
+    monkeypatch.setattr(services, "dvd_status", lambda ep: state)
+    assert w._queue_next_run("DS9:S01E20") == "delivery"
+    assert [(i.episode, i.kind, i.status) for i in w.queue_runner.store.items] == [("DS9:S01E20", "delivery", "queued")]
+    assert "Choose its DVD" in w.banner.label.text() and "choose its DVD" in w.queue_runner._dvd_wait("DS9:S01E20")
+    state["state"] = "none"
+    assert w.queue_runner._dvd_wait("DS9:S01E20") == ""                  # the queue goes on with it by itself
+
+
 def test_an_episode_already_queued_by_hand_still_gets_the_queue_going(services, qtbot, monkeypatch, tmp_path):
     w = _takeover_window(services, qtbot, monkeypatch, tmp_path)
     started = []
@@ -1728,8 +1740,11 @@ def test_a_doorbell_makes_the_window_read_the_shared_folder_at_once(services, qt
     assert read == []                                   # first look: nothing announced
     w._bells_heard({"Legion": 111})
     assert read == []                                   # unchanged
+    asked = []
+    monkeypatch.setattr(services, "rung_for", lambda peers: asked.append(peers) or [])
     w._bells_heard({"Legion": 222})
     assert read == [1]                                  # rang: read the shared folder now
+    qtbot.waitUntil(lambda: asked == [["Legion"]], timeout=5000)     # what it rang about before all the rest
     w._bells_heard({"Legion": 222, "Mac": 0})
     assert read == [1]                                  # a new machine that never rang is not a ring
 

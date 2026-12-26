@@ -182,12 +182,11 @@ def test_without_a_dvd_choice_it_asks_and_then_goes_on(done, monkeypatch):
     state = {"state": "unset"}
     monkeypatch.setattr(a.services, "dvd_status", lambda ep: state)
     a.auto.prepared(str(EP))
-    assert _queue(a) == [] and "Choose its DVD" in a.said[-1]
+    assert _queue(a) == [(str(EP), "delivery")] and "Choose its DVD" in a.said[-1]    # its place, also after a restart
+    assert "choose its DVD" in a.services.dvd_wait(EP) and a.auto.gate(str(EP)) == ""     # waits for that, not for a look
     state["state"] = "none"
-    a.auto.dvd_chosen("VOY:S09E99")                                       # another episode's
-    assert _queue(a) == []
     a.auto.dvd_chosen(str(EP))
-    assert _queue(a) == [(str(EP), "delivery")]
+    assert _queue(a) == [(str(EP), "delivery")] and a.services.dvd_wait(EP) == ""
 
 
 def test_finished_work_is_not_replaced_by_itself(done, monkeypatch):

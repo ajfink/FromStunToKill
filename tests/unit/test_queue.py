@@ -147,7 +147,7 @@ def test_queue_tab_adds_runs_and_reports(env, monkeypatch):
                        notify=lambda title, text: notes.append(title), sleep=lambda: notes.append("slept"))
     panel._fill_add_menu()
     labels = [a.text() for a in panel.add_menu.actions() if a.text()]
-    assert labels[0] == "DS9:S01E21: intake, then delivery" and labels[-1] == "Several episodes…"
+    assert labels[0] == "DS9:S01E21: Download and prepare, then make the finished file" and labels[-1] == "Several episodes…"
     panel.add("DS9:S01E21", ("intake", "delivery"))
     assert [i.kind for i in store.items] == ["intake", "delivery"] and panel.table.rowCount() == 2
     panel.sleep_box.setChecked(True)
@@ -922,3 +922,21 @@ def test_a_run_that_goes_to_another_computer_ends_right_after_that_step(env):
     away["on"], runner.leave_after = False, None                       # nobody took it: it carries on here
     assert wait_for(lambda: store.get(it.id).status == DONE)
     runner.stop()
+
+
+def test_an_intake_with_nothing_to_do_lets_the_rest_go_on(env):
+    """Legion 2026-12-26: S01E03 came combined from the Flex; an intake added for it wanted to download it all again and
+    waited for another download, and its finished file behind it."""
+    prof, tmp = env
+    store = QueueStore(tmp / "queue.json")
+    runner = make_runner(env, store)
+    runner.download_queues = lambda ep: "one drive"
+    runner.nothing_to_do = lambda ep: "nothing left to do: its captures came here combined" if ep == "DS9:S01E21" else ""
+    first, second = store.add("DS9:S01E21", "intake"), store.add("DS9:S01E21", "delivery")
+    planned = []
+    real = runner.planner
+    runner.planner = lambda ep, kind: planned.append((ep, kind)) or real(ep, kind)
+    runner.start()
+    assert wait_for(lambda: second.status == DONE)
+    assert first.status == DONE and "came here combined" in first.detail and planned == [("DS9:S01E21", "delivery")]
+    runner.shutdown(5)

@@ -99,6 +99,10 @@ class AutoShare:
         self._needs_dvd.discard(episode)
         if why == "dvd":
             self._needs_dvd.add(episode)
+            if not self.services.may_overwrite(episode):     # its place in the queue, also after a restart
+                with contextlib.suppress(FstkError):
+                    self.w.queue_runner.store.add(episode, "delivery")
+                self.w.queue_panel.refresh()
             text = f"{episode} is prepared. Choose its DVD, or say that there is none: then it goes on by itself."
             self.w.append_log(text, "warn")
             self.w.notify("Choose the DVD", text)
@@ -223,6 +227,8 @@ class AutoShare:
         if kind == "intake" and not (self.services.shares_captures() and self.services.lined_up(episode)):
             self._downloads[episode] = time.monotonic()  # still to be downloaded: its run asks when it gets there
             return ""
+        if kind == "delivery" and self.services.dvd_unset(episode):
+            return ""                                    # it waits for the DVD choice: asked once that is made
         with self._lock:
             self._looking.add(episode)
         threading.Thread(target=self._look_before, args=(episode,), name="auto-share-look", daemon=True).start()

@@ -292,6 +292,7 @@ def test_combined_already_the_look_before_the_run_keeps_part_one_from_going_on(p
     a.auto._bell._answer = lambda: None
     combine(pair.slow, P1)
     pair.left[str(P1)] = list(LEFT)
+    a.services.dvd_unset = lambda ep: False
     assert a.auto.gate(str(P1)).startswith("looking whether")
     qtbot.waitUntil(lambda: a.auto.gate(str(P1)).startswith("waits while VOY:S01E02 is combined"), timeout=5000)
 

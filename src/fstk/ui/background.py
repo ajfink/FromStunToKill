@@ -169,3 +169,40 @@ class Latest:
     @property
     def busy(self) -> bool:
         return self._busy
+
+
+class Lane:
+    """Looks at the shared folder, one after the other on one thread at a time. Asked for every minute, on a folder that
+    took minutes to answer they ran beside each other and made it slower still (Legion 2026-12-26). One that waits or runs
+    already is not asked for again; with ``again`` it runs once more after the present one, which may have begun too
+    early to see what is new."""
+
+    def __init__(self, parent: QObject):
+        self.parent = parent
+        self._waiting: dict[str, tuple] = {}
+        self._running = ""
+
+    def ask(self, name: str, fn: Callable[[], Any], done: Callable[[Any], None], *, again: bool = False) -> None:
+        """``done(answer)``, or ``done([])`` when it failed."""
+        if name in self._waiting or (name == self._running and not again):
+            return
+        self._waiting[name] = (fn, done)
+        self._next()
+
+    def _next(self) -> None:
+        if self._running or not self._waiting:
+            return
+        name = next(iter(self._waiting))
+        fn, done = self._waiting.pop(name)
+        self._running = name
+
+        def over(value: Any) -> None:
+            self._running = ""
+            self._next()                                 # first: ``done`` may ask the person something
+            done(value)
+
+        def failed(exc: BaseException) -> None:
+            LOG.debug("%s: %r", name, exc)
+            over([])
+
+        later(self.parent, fn, over, failed)

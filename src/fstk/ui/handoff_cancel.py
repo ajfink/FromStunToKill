@@ -242,8 +242,8 @@ class HandoffCancel:
 
     # ------------------------------------------------------------------ looked at with the other computers' status
     def check(self) -> None:
-        load_async(self.services.cancel_requests, self.requested, self.w)
-        load_async(self.services.pending_cancels, self.answered, self.w)
+        self.w.looks.ask("cancels asked for", self.services.cancel_requests, self.requested)
+        self.w.looks.ask("cancels answered", self.services.pending_cancels, self.answered)
 
     def requested(self, items) -> None:
         """Receiver: another computer wants a hand-off back."""

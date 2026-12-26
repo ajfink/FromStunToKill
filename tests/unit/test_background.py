@@ -171,7 +171,7 @@ def test_the_parts_of_the_app_are_loaded_ahead(tmp_path, monkeypatch):
 
     pkg = tmp_path / "aheadpkg"
     pkg.mkdir()
-    for name, text in {"__init__": "", "a": "", "b": "x = 1", "broken": "import nothing_like_this", "cli": "",
+    for name, text in {"__init__": "", "a": "import os", "b": "x = 1", "broken": "import nothing_like_this", "cli": "",
                        "__main__": "raise SystemExit"}.items():
         (pkg / f"{name}.py").write_text(text)
     monkeypatch.syspath_prepend(str(tmp_path))
@@ -183,3 +183,62 @@ def test_the_parts_of_the_app_are_loaded_ahead(tmp_path, monkeypatch):
     finally:
         sys.meta_path.remove(finder)
     assert load_ahead(None) == 0
+
+
+def test_a_first_click_reads_no_file_of_the_app_after_loading_ahead():
+    """PySide looks into a part's file when an import statement first names it, which ``importlib`` does not count as
+    (Legion 2026-12-26: the add-episode window waited for the shared folder although it was loaded)."""
+    import subprocess
+    import sys
+    import textwrap
+
+    code = textwrap.dedent("""
+        import inspect, sys
+        from pathlib import Path
+        from PySide6.QtWidgets import QApplication
+        import fstk
+        from fstk.core.frozen import freeze, load_ahead
+        app = QApplication([])
+        load_ahead(freeze(Path(fstk.__file__).parent, 1, lambda: 1), (), ("fstk.cli",))
+        read, real = [], inspect.getsource
+        inspect.getsource = lambda o: read.append(o) or real(o)
+        from fstk.ui.settings import SettingsDialog
+        from fstk.ui.picker import EpisodePicker
+        from fstk.ui.dvd import DvdDialog
+        sys.exit(str(read) if read else 0)
+        """)
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, check=False)
+    assert out.returncode == 0, out.stderr[-2000:]
+
+
+def test_looks_at_the_shared_folder_run_one_after_the_other(qtbot):
+    from PySide6.QtWidgets import QWidget
+
+    from fstk.ui import background
+
+    w, gate, now, most, said = QWidget(), threading.Event(), [], [], []
+    qtbot.addWidget(w)
+    lane = background.Lane(w)
+
+    def look(name):
+        now.append(name)
+        most.append(len(now))
+        gate.wait(5)
+        now.remove(name)
+        if name == "bad":
+            raise OSError("gone")
+        return name
+
+    for _beat in range(3):                                       # a minute passes, and another, and it still reads
+        for name in ("a", "bad", "c"):
+            lane.ask(name, lambda n=name: look(n), said.append)
+    gate.set()
+    qtbot.waitUntil(lambda: len(said) == 3, timeout=5000)
+    assert said == ["a", [], "c"] and max(most) == 1
+    gate.clear()
+    lane.ask("a", lambda: look("a"), said.append)
+    qtbot.waitUntil(lambda: now == ["a"], timeout=5000)
+    lane.ask("a", lambda: look("a"), said.append)                 # it runs: not again
+    lane.ask("a", lambda: look("a"), said.append, again=True)     # somebody rang meanwhile: once more after it
+    gate.set()
+    qtbot.waitUntil(lambda: len(said) == 5, timeout=5000)

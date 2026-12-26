@@ -23,6 +23,7 @@ import logging
 import os
 import secrets
 import shutil
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -30,7 +31,7 @@ from typing import Any
 from fstk import __version__
 from fstk.build import RUNNING
 from fstk.core.errors import FstkError, ManifestError
-from fstk.core.fsio import atomic_write_bytes, atomic_write_json, canonical_json, read_json
+from fstk.core.fsio import MissingFileError, atomic_write_bytes, atomic_write_json, canonical_json, read_json
 from fstk.core.hashing import SCOPE_HEAD_TAIL, Fingerprint, sha256_bytes
 from fstk.core.identity import EpisodeId
 from fstk.core.timeutil import utc_now_iso, utc_stamp
@@ -97,6 +98,11 @@ class Presence:
         return " ".join(bits)
 
 
+#: when this process last checked the shared folder and this machine's own folder in it (monotonic seconds)
+_CHECKED: dict[tuple, float] = {}
+CHECK_AGAIN_S = 300.0
+
+
 class SharedTree:
     """This device's view of the shared root."""
 
@@ -107,12 +113,19 @@ class SharedTree:
         self.root = Path(profile.shared_root)
         if not self.root.is_dir():
             raise SharedError(f"shared_root {self.root} is not reachable (offline share?); local work is unaffected")
-        if any((self.root / name).exists() for name in ("WORKFLOW_VERSION", "ldcommon.py", "scripts")):
-            raise SharedError(f"{self.root} looks like a v38 release tree; give fstk its own shared folder "
-                              "(e.g. W:\\fstk-shared) so v38's devices/ folders are never touched")
         self.devices = self.root / "devices"
         self.ident: DeviceIdentity = load_or_create(profile)
-        self.folder = claim_folder(self.devices, self.ident, os_name=profile.os)
+        # the folder itself is checked, and the heartbeat written, now and then only: this object is made for every
+        # question to the shared folder, some ten a minute, and on a busy share each of these steps takes half a second
+        key, now = (str(self.root), str(profile.path), self.ident.name), time.monotonic()
+        if now - _CHECKED.get(key, -1e9) < CHECK_AGAIN_S:
+            self.folder = self.devices / self.ident.name
+        else:
+            if any((self.root / name).exists() for name in ("WORKFLOW_VERSION", "ldcommon.py", "scripts")):
+                raise SharedError(f"{self.root} looks like a v38 release tree; give fstk its own shared folder "
+                                  "(e.g. W:\\fstk-shared) so v38's devices/ folders are never touched")
+            self.folder = claim_folder(self.devices, self.ident, os_name=profile.os)
+            _CHECKED[key] = now
         self.pmap = portable.PathMap.for_profile(profile)
 
     offline = False
@@ -176,19 +189,19 @@ class SharedTree:
         return out
 
     def _presence_row(self, device: str, path: Path) -> Presence | None:
-        if not path.is_file():
-            return None
         try:
-            doc = read_json(path)
-        except FstkError as exc:
+            doc = read_json(path)                 # one question to the share, not "is it there" and then the file
+        except MissingFileError:
+            return None
+        except (FstkError, OSError) as exc:
             return Presence(device, "unreadable", "", "", None, {"error": str(exc)}, device == self.device)
         return Presence(device, doc.get("state", "?"), doc.get("updated_utc", ""), doc.get("title", ""),
                         doc.get("snapshot"), doc, device == self.device)
 
-    def all_presence(self) -> dict[str, list[Presence]]:
-        """Every episode any device has published: canonical id → presence rows."""
+    def all_presence(self, *, own: bool = True) -> dict[str, list[Presence]]:
+        """Every episode any device has published: canonical id → presence rows. ``own=False``: only the others'."""
         found: dict[str, list[Presence]] = {}
-        for device in [self.device, *self.peers()]:            # listed once, not once more for every episode
+        for device in [*([self.device] if own else []), *self.peers()]:            # listed once, not once more for every episode
             base = self.devices / device / "episodes"
             try:
                 statuses = list(base.glob("*/*/status.json")) if base.is_dir() else []
@@ -206,12 +219,31 @@ class SharedTree:
         return found
 
     # ------------------------------------------------------------------ incoming hand-offs (owner 2026-12-01)
-    def incoming_handoffs(self) -> list[dict]:
+    def rung_for(self, peers: list[str]) -> list[dict]:
+        """``incoming_handoffs`` of just the episodes these machines rang about. Reading every episode of every machine
+        took minutes on a busy share while the hand-off lay there (Legion 2026-12-26)."""
+        found: dict[str, list[Presence]] = {}
+        for peer in peers:
+            with contextlib.suppress(OSError, ValueError, FstkError):
+                todo = [str(read_json(self._doorbell(peer, self.device)).get("episode") or "")]
+                for name in todo:
+                    if not name:
+                        continue
+                    ep = EpisodeId.parse(name)
+                    row = self._presence_row(peer, self.episode_dir(peer, ep) / "status.json")
+                    if row is None:
+                        continue
+                    found.setdefault(ep.canonical, []).append(row)
+                    parts = ((row.detail.get("handoff") or {}).get("together") or {}).get("parts") or []
+                    todo += [p for p in map(str, parts) if p not in todo]        # both parts of a story come together
+        return self.incoming_handoffs(found)
+
+    def incoming_handoffs(self, among: dict[str, list[Presence]] | None = None) -> list[dict]:
         """Hand-offs other machines addressed to this one that it has not taken over or declined. Each:
         ``episode``, ``from``, ``handoff`` (the record: utc, note, snapshot, media, transfer/direct), ``title``,
-        ``blocked`` (why it cannot be taken over here as things stand, else "")."""
+        ``blocked`` (why it cannot be taken over here as things stand, else ""). ``among``: rows read already."""
         out = []
-        for canonical, rows in self.all_presence().items():
+        for canonical, rows in (self.all_presence(own=False) if among is None else among).items():
             ep = EpisodeId.parse(canonical)
             for p in rows:
                 h = p.detail.get("handoff") or {}

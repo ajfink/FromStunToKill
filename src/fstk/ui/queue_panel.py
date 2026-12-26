@@ -67,8 +67,9 @@ class AddSeveralDialog(QDialog):
         row = QHBoxLayout()
         row.addWidget(QLabel("Task:"))
         self.kind = QComboBox()
-        self.kind.setToolTip("What to queue for each ticked episode: intake, delivery, or both in order.")
-        self.kind.addItem("Intake, then delivery", "both")
+        self.kind.setToolTip("What to queue for each ticked episode: Download and prepare, Make the finished file, or both in "
+                             "order.")
+        self.kind.addItem("Download and prepare, then make the finished file", "both")
         for k, text in KINDS.items():
             self.kind.addItem(text, k)
         row.addWidget(self.kind, 1)
@@ -436,15 +437,25 @@ class QueuePanel(QWidget):
         self.add_menu.clear()
         ep = self.current_episode()
         if ep:
-            for label, kinds in ((f"{ep}: intake, then delivery", ("intake", "delivery")),
-                                 (f"{ep}: intake", ("intake",)), (f"{ep}: delivery", ("delivery",)),
-                                 (f"{ep}: re-encode with current settings", ("reencode",))):
+            choices = [(f"{ep}: Download and prepare, then make the finished file", ("intake", "delivery")),
+                       (f"{ep}: Download and prepare", ("intake",)), (f"{ep}: Make the finished file", ("delivery",)),
+                       (f"{ep}: re-encode with current settings", ("reencode",))]
+            if self._prepared_already(ep):               # it came here combined: preparing it downloads all of it again
+                choices = choices[2:]
+            for label, kinds in choices:
                 self.add_menu.addAction(label, lambda k=kinds, e=ep: self.add(e, k))
             self.add_menu.addSeparator()
         self.add_menu.addAction("Several episodes…", self._add_several)
 
+    def _prepared_already(self, episode: str) -> bool:
+        with contextlib.suppress(Exception):
+            return bool(self.runner.nothing_to_do and self.runner.nothing_to_do(episode))
+        return False
+
     def add(self, episode: str, kinds: tuple[str, ...]) -> None:
         added = []
+        if len(kinds) > 1 and self._prepared_already(episode):
+            kinds = tuple(k for k in kinds if k != "intake")
         for k in kinds:
             try:
                 self.store.add(episode, k)

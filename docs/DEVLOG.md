@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP318 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP319 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP317 (CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP319 (Claude): an episode that came combined from another computer goes straight on to its finished file, also when its DVD is chosen later; a hand-off is read first, looks at the shared folder no longer pile up, a first click reads nothing from it.
 - CP318 (Claude): Pause and Resume for one episode; downloads take turns per drive; windows open before a slow drive or the shared folder has answered (ADR 0044).
 - CP317 (Claude): work stopped for disk space goes on by itself once there is room.
 - CP316 (Claude): the window no longer waits for slow or network drives when an episode is shown or work starts; short stops are logged.
@@ -5827,3 +5828,16 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - `machines_view.load_async` uses the same code: its thread could be the last to let go of a window's object, which crashed one test run in five here with the first version of `ui/background.py`.
 - Measured with 30 ms added to every file call: the add-episode window opened in 28 s with 914 questions on the window's thread before, in 0.1 s with none now.
 - Full suite on Linux: 1864 passed, 6 skipped; ruff passed. Not yet tried on the Flex or the Legion with a busy disk.
+
+## CP319 — a combined episode goes on by itself; lighter use of the shared folder (2026-12-26)
+
+- **Owner:** "Legion accepted a post-stack transfer from LenovoFlex, but it's refusing to start work because it thinks it needs to do a download"; before that, S01E03's hand-off took minutes to show up on the Legion.
+- **S01E03 on the Legion.** It came combined and without a DVD choice. Its finished file could not be planned, which was only said in the log, and choosing the DVD later started nothing. "Add to queue: intake, then delivery" then queued a real intake: 454 GiB to download again, behind S01E08's download on the same drive, with the finished file held behind it.
+  - The finished file now takes its place in the queue at once and waits there for the DVD choice, also across a restart (`Services.dvd_wait`). The same for an episode prepared here.
+  - "Add to queue" no longer offers Download and prepare for an episode that came combined. One already in the queue ends as done, and what waits behind it starts (`Services.nothing_to_prepare`, `QueueRunner._already_done`). Tried with the Legion's own records from the bundle. Asking for it in the episode's menu still downloads it again, after a question.
+  - The queue's menus use the buttons' names (Download and prepare, Make the finished file).
+- **A hand-off is read first.** The doorbell names the episode: only that one is read (`SharedTree.rung_for`), then the rest.
+- **Looks no longer pile up** (`background.Lane`): the questions asked every minute run one after the other, and one that still runs is not asked again.
+- **Fewer steps for each question:** the shared folder was checked, and this machine's heartbeat written, before every question to it. Now every 5 minutes. A status file is read without asking first whether it is there.
+- **A first click reads nothing from the app's folder.** PySide looks into a part's file when an `import` statement first names it; `importlib`, used in CP318, does not count as one.
+- Full suite on Linux: 1871 passed, 6 skipped; ruff passed. Not yet tried on the Flex or the Legion.

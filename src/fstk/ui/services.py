@@ -33,6 +33,7 @@ from fstk.workflow.stepstate import seen_status, seen_steps
 from fstk.workspace.episodes import is_hidden
 
 LOG_SETTINGS = logging.getLogger("fstk.ui")
+DVD_CHOICE = "waits for you: choose its DVD, or say that there is none (Episode › Choose DVD…)"
 SPACE_AGAIN_S = 600.0             # an item put back when space came back is not put back again before this
 
 
@@ -219,6 +220,11 @@ class Services:
         """Hand-offs addressed to this machine, not yet taken over or declined (``SharedTree.incoming_handoffs``)."""
         tree = self.shared_tree()
         return tree.incoming_handoffs() if tree else []
+
+    def rung_for(self, peers: list[str]) -> list[dict]:
+        """Hand-offs to this machine that these machines just rang about (``SharedTree.rung_for``)."""
+        tree = self.shared_tree()
+        return tree.rung_for(peers) if tree else []
 
     def confirm_handoff_received(self, episode: str | EpisodeId, *, step: str, actor: str) -> tuple[dict | None, str]:
         """Receiver: a step of a taken-over episode passed here; tell the sender once its media are all here and
@@ -1806,9 +1812,11 @@ class Services:
         return True
 
     def dvd_wait(self, episode: str | EpisodeId) -> str:
-        """Why the episode's finished-file run waits ('' when it need not): its DVD is on its way into the working
-        folder. A copy that failed does not hold the run: it reads the original. (The queue asks every second.)"""
+        """Why the episode's finished-file run waits ('' when it need not): nobody has said yet which DVD it has, or its DVD
+        is on its way into the working folder. A copy that failed does not hold the run: it reads the original. (The queue asks every second.)"""
         key = str(EpisodeId.parse(str(episode)))
+        if self.dvd_unset(key):
+            return DVD_CHOICE
         words = "waiting for its DVD to be copied into the working folder"
         job = self.dvd_copies.get(key)
         if job is not None and job.active:
@@ -1822,6 +1830,12 @@ class Services:
             return words
         self._dvd_checked[key] = now
         return ""
+
+    def dvd_unset(self, episode: str | EpisodeId) -> bool:
+        """Nobody has said which DVD the episode has, or that it has none."""
+        with contextlib.suppress(FstkError, OSError, ValueError):
+            return self.dvd_status(episode)["state"] == "unset"
+        return False
 
     # ---------------------------------------------------------------- DVD opening packs
     def opening_pack_target(self, episode: str | EpisodeId) -> Path:
@@ -1973,6 +1987,20 @@ class Services:
                 if (st := next((st for st in steps.values() if st.get("stage") == "stack-render"), None)) is not None:
                     return st.get("status") == "passed"
         return None
+
+    def nothing_to_prepare(self, episode: str | EpisodeId) -> str:
+        """Why "Download and prepare" has nothing to do ('' = it has): the episode came here from another computer with its
+        captures combined. Its captures are not here, so it would download them all again (Legion 2026-12-26, S01E03:
+        454 GiB, behind another download). Somebody who wants that asks for it in the episode's own menu."""
+        from fstk.workspace.capture_release import master_present
+        from fstk.workspace.shared import ADOPTED_MARKER
+
+        with contextlib.suppress(FstkError, OSError, ValueError):
+            ws = self.workspace(episode)
+            if (ws.state_dir / ADOPTED_MARKER).is_file() and not self._intake_combined(episode) \
+                    and master_present(self.profile, ws.episode, ws.store.load()):
+                return "nothing left to do: its captures came here combined"
+        return ""
 
     def combined_here(self, episode: str | EpisodeId) -> bool:
         """Intake on this computer combined the captures, and the master is here."""
@@ -3068,6 +3096,7 @@ class Services:
         runner = QueueRunner(self.queue_store(), planner=self.queue_plan, engine_factory=factory,
                              timings=self.timings())
         runner.dvd_gate = self.dvd_wait
+        runner.nothing_to_do = self.nothing_to_prepare
         runner.media_gate = self.media_coming       # a taken-over episode waits for its media to come over
         runner.bytes_hints, runner.size_hints = self.bytes_hints, self.size_hints
         runner.download_queues = self.download_queues

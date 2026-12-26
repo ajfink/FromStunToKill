@@ -871,3 +871,57 @@ def test_a_hand_off_during_the_download_brings_what_is_downloaded_and_the_downlo
     assert all(fetched.get(n) is None and n in fetched for n in names if "-P1" in n)
     for n in names:
         assert (here / n).read_bytes() == FILES[n]
+
+
+def test_only_the_episode_somebody_rang_about_is_read(pair, monkeypatch):
+    """Legion 2026-12-26: a hand-off lay there for minutes while every episode of every computer was read."""
+    pc_a, mac, folder = pair
+    create_from_local(pc_a, folder, actor="op")
+    a, b = SharedTree(pc_a), SharedTree(mac)
+    for n in range(5):                                       # other episodes there
+        other = a.episode_dir(a.device, EpisodeId.parse(f"VOY:S02E0{n + 1}"))
+        other.mkdir(parents=True)
+        (other / "status.json").write_text(json.dumps({"state": "active"}))
+    a.handoff(EP, to=b.device, actor="op")
+    read, real = [], SharedTree._presence_row
+    monkeypatch.setattr(SharedTree, "_presence_row", lambda self, d, p: read.append(p.parent.name) or real(self, d, p))
+    assert [i["episode"] for i in b.rung_for([a.device])] == [str(EP)] and read == ["S01E01"]
+    assert b.rung_for(["NOBODY-1"]) == []
+    assert [i["episode"] for i in b.incoming_handoffs()] == [str(EP)]            # the look at everything finds it too
+    b.adopt(EP, source=a.device, actor="op")
+    assert b.rung_for([a.device]) == []                                         # taken over: not asked again
+
+
+def test_an_episode_that_came_combined_is_not_prepared_again(pair):
+    """Legion 2026-12-26, S01E03: "Download and prepare" of it meant 454 GiB from the Archive again, behind another
+    download, and its finished file waited for that."""
+    from fstk.ui.services import Services
+
+    pc_a, mac, folder = pair
+    _stacked(pc_a, folder, master_bytes=b"m" * 1000)
+    a, b = SharedTree(pc_a), SharedTree(mac)
+    svc = Services(mac)
+    a.handoff(EP, to=b.device, actor="op", send_media=True)
+    a.stage_media(EP)
+    b.adopt(EP, source=a.device, actor="op")
+    assert svc.nothing_to_prepare(EP) == ""                                    # the master is not here yet
+    svc.bring_media(str(EP))
+    assert "came here combined" in svc.nothing_to_prepare(EP) and svc.intake_done(EP)
+    assert Services(pc_a).nothing_to_prepare(EP) == ""                         # not where it was prepared
+
+
+def test_the_shared_folder_itself_is_checked_now_and_then_only(pair, monkeypatch):
+    """Every question to it checked it and wrote this machine's heartbeat first: ten times a minute, on a share that took
+    half a second for each step (Legion 2026-12-26)."""
+    from fstk.workspace import shared
+
+    pc_a, mac, _folder = pair
+    claimed, real = [], shared.claim_folder
+    monkeypatch.setattr(shared, "claim_folder", lambda *a, **kw: claimed.append(1) or real(*a, **kw))
+    trees = [SharedTree(pc_a) for _ in range(5)]
+    assert len(claimed) == 1 and len({t.folder for t in trees}) == 1
+    SharedTree(mac)
+    assert len(claimed) == 2                                      # another machine's own folder
+    monkeypatch.setattr(shared, "CHECK_AGAIN_S", 0.0)
+    SharedTree(pc_a)
+    assert len(claimed) == 3

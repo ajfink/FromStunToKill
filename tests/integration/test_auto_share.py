@@ -362,6 +362,7 @@ def uncombined(two):
 
 def test_a_run_about_to_start_is_held_for_one_look_and_sent_with_its_captures(uncombined, qtbot):
     a, b = uncombined
+    a.services.dvd_unset = lambda ep: False
     rang = []
     a.auto._bell._answer = lambda: rang.append(1)                    # the window's look follows at once
     a.queue_runner.store.add(str(EP), "delivery")
@@ -393,6 +394,7 @@ def test_with_only_the_first_setting_an_uncombined_episode_is_combined_here(unco
 
 def test_a_look_that_finds_nobody_lets_the_run_start(uncombined, qtbot):
     a, b = uncombined
+    a.services.dvd_unset = lambda ep: False
     b.jobs = ([Job("DS9:S02E07", "delivery", "encode")], [])
     b.publish_machine_status()
     a.queue_runner.store.add(str(EP), "delivery")

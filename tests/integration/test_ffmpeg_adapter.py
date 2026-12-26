@@ -121,3 +121,50 @@ def test_missing_timestamps_fail_closed(monkeypatch, tmp_path):
 def test_probe_missing_file(ff, tmp_path):
     with pytest.raises(ArtifactError):
         ff.probe(tmp_path / "nope.mkv")
+
+
+@pytest.fixture(scope="module")
+def two_soundtracks(tmp_path_factory):
+    """FFV1 (every picture can be sought to) with two soundtracks of the same sound, their packets of different length."""
+    if not HAVE:
+        pytest.skip("ffmpeg missing")
+    import wave
+
+    import numpy as np
+
+    d = tmp_path_factory.mktemp("two")
+    rng = np.random.default_rng(1)
+    n = 48000 * 40
+    x = (rng.normal(0, 5000, n) * np.repeat(rng.random(n // 2400 + 1), 2400)[:n]).clip(-32000, 32000).astype("<i2")
+    with wave.open(str(d / "a.wav"), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(48000)
+        w.writeframes(x.tobytes())
+
+    def run(*args):
+        subprocess.run(["ffmpeg", "-v", "error", *args], check=True)
+
+    run("-i", str(d / "a.wav"), "-ac", "2", "-ar", "44100", "-c:a", "flac", str(d / "ld.flac"))
+    run("-i", str(d / "a.wav"), "-c:a", "flac", "-frame_size", "1152", str(d / "five.flac"))
+    run("-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24000/1001:duration=40", "-c:v", "ffv1", "-g", "1", str(d / "v.mkv"))
+    run("-i", str(d / "v.mkv"), "-i", str(d / "ld.flac"), "-i", str(d / "five.flac"), "-map", "0:v", "-map", "1:a",
+        "-map", "2:a", "-c", "copy", str(d / "both.mkv"))
+    return d / "both.mkv", x.astype(np.float32)
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("at_s", [0.5, 11.0, 20.0, 27.7624, 31.3])
+def test_a_stretch_of_sound_starts_where_it_was_asked_for(ff, two_soundtracks, at_s):
+    """Mac 2026-12-26, S02E13: the sync check read each soundtrack up to 80 ms late, by its own amount, and failed."""
+    import numpy as np
+
+    path, whole = two_soundtracks
+    for sel in ("0:a:0", "0:a:1"):
+        for got in (ff.pcm(path, sel, 48000, start_s=at_s, duration_s=4.0),
+                    ff.pcm_f32(path, sel, 1, start_s=at_s, duration_s=4.0, sample_rate=48000)[:, 0]):
+            assert abs(len(got) - 4 * 48000) <= 48, (sel, len(got))
+            i, m = round(at_s * 48000), 4800
+            seg, ref = got[24000:72000], whole[i + 24000 - m:i + 72000 + m]
+            c = np.fft.irfft(np.fft.rfft(ref, 1 << 17) * np.conj(np.fft.rfft(seg, 1 << 17)))[:2 * m + 1]
+            assert abs(int(np.argmax(c)) - m) <= 48, (sel, (int(np.argmax(c)) - m) / 48)       # within 1 ms

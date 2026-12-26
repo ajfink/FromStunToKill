@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP319 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP321 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP317 (CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP321 (Claude): the final check no longer fails on its own reading of a lossless (FFV1) file; a slipped match no longer puts 9 s of 5.1 one picture off (S02E13 on the Mac).
 - CP319 (Claude): an episode that came combined from another computer goes straight on to its finished file, also when its DVD is chosen later; a hand-off is read first, looks at the shared folder no longer pile up, a first click reads nothing from it.
 - CP318 (Claude): Pause and Resume for one episode; downloads take turns per drive; windows open before a slow drive or the shared folder has answered (ADR 0044).
 - CP317 (Claude): work stopped for disk space goes on by itself once there is room.
@@ -5841,3 +5842,12 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Fewer steps for each question:** the shared folder was checked, and this machine's heartbeat written, before every question to it. Now every 5 minutes. A status file is read without asking first whether it is there.
 - **A first click reads nothing from the app's folder.** PySide looks into a part's file when an `import` statement first names it; `importlib`, used in CP318, does not count as one.
 - Full suite on Linux: 1871 passed, 6 skipped; ruff passed. Not yet tried on the Flex or the Legion.
+
+## CP321 — S02E13 failed its final check on the Mac (2026-12-26)
+
+- **Owner:** "Before we push anything to github, let's stamp out this Mac issue". The finished file failed twice, with "between-track sync" and "retime output gaps". Two separate faults, neither special to the Mac.
+- **Between-track sync: the check read the sound wrongly.** FFmpeg's seek starts at a packet of the picture, and each soundtrack with its own next packet. With FFV1 every picture can be sought to, so each track began up to 80 ms late, by its own amount. H.265 hides it: its seek goes back to an earlier key picture. A made-up file in perfect sync: 44 ms rms as FFV1 (limit 40; S02E13 had 41.5), 0.1 ms as H.265. `ffmpeg.exact_cut` seeks to 3 s before and decodes up to the wanted moment: 0.1 ms and 0.0 ms. Used by `pcm`, `pcm_f32` and the A/V review clips. The limits are unchanged.
+- **Retime output gaps: a real error in the 5.1, 33 ms for 9 s at 21:16.** After a 1.04 s cut the next segment fitted for 6 s, then the match slipped by 30 ms for 2 s, then it fitted again. `refine_gaps` took the 2 s for a segment of its own, which then began at the cut. A run now counts as a segment only when the first line does not fit after it, nor the second one before it. The pattern was measured on S02E13's own soundtracks, from the file delivered on 2026-12-03, which has the same 33 ms there; the whole retime step was not run on them.
+- S02E13: "Restart from here" on "Retime DVD 5.1 + subtitles onto the LD timeline". The picture is not encoded again.
+- Made on CP319, without CP320, so the Mac can have it first.
+- Full suite on Linux: 1879 passed, 6 skipped; ruff passed. Not yet run on the Mac.

@@ -36,6 +36,9 @@ MIN_CORR = 0.6
 #: switch cannot express that, and the retimed 5.1 sat 60 / 300 ms off for those seconds. The gap is scanned with
 #: 3 s windows every ``SCAN_STEP_S`` for the DVD lag against each neighbor's line (±``SUB_SEARCH_S``); a run of
 #: at least ``SUB_MIN_S`` whose lag agrees within ``JUMP_MS`` and matches neither neighbor becomes its own segment.
+#: Such a run lies between the two only when the first line does not fit again after it, nor the second one before it
+#: (for ``SUB_MIN_S`` in all). Otherwise it is the match that slipped, over an effect or music (S02E13 2026-12-26: the
+#: second line fitted for 6 s, 2 s read 30 ms off, then it fitted again; the 5.1 was set one picture off for 9 s).
 SUB_SEARCH_S = 0.5
 SUB_MIN_S = 1.5
 
@@ -235,6 +238,12 @@ def locate_switch(a: Line, b: Line, ld_env: np.ndarray, dvd_env: np.ndarray, hop
     return w, {"scan_points": len(cs), "clear": clear, "method": method}
 
 
+def _between(a: Line, b: Line, fits: list[Line | None], first: int, last: int) -> bool:
+    """Whether points ``first``..``last`` lie between the two lines: ``b`` does not fit before them, nor ``a`` after."""
+    wrong = sum(f is b for f in fits[:first]) + sum(f is a for f in fits[last + 1:])
+    return wrong * SCAN_STEP_S < SUB_MIN_S
+
+
 def refine_gaps(lines: list[Line], ld_env: np.ndarray, dvd_env: np.ndarray, hop: float) -> tuple[list[Line], list[dict]]:
     """Insert a segment wherever the audio between two segments' windows sits at a third, steady offset (see
     ``SUB_SEARCH_S``). Returns the lines and what was inserted."""
@@ -247,18 +256,23 @@ def refine_gaps(lines: list[Line], ld_env: np.ndarray, dvd_env: np.ndarray, hop:
         b = lines[i + 1]
         cs = np.arange(a.wav_end, b.wav_start + 1e-9, SCAN_STEP_S)
         level: list[float | None] = []
+        fits: list[Line | None] = []                           # the neighbor that explains the point
         for c in cs:
+            fit = None
             value = None
             for ln in (a, b):
                 lag, corr = _lag(ld_env, dvd_env, hop, c, ln.dvd(c), SUB_SEARCH_S)
                 if not (np.isfinite(lag) and corr >= MIN_CORR) or abs(abs(lag) - SUB_SEARCH_S) < 2 * hop:
                     continue                                   # no match, or pinned on the search edge
                 d = ln.dvd(c) + lag - ln.beta * c              # this point's "alpha" (DVD offset)
-                if any(abs(d - other.alpha) * 1000 <= JUMP_MS for other in (a, b)):
+                fit = next((other for other in (a, b) if abs(d - other.alpha) * 1000 <= JUMP_MS), None)
+                if fit is not None:
                     value = None                               # a neighbor explains it
                     break
                 value = d
             level.append(value)
+            fits.append(fit)
+
         best: tuple[int, int] | None = None
         start = 0
         while start < len(level):
@@ -269,7 +283,8 @@ def refine_gaps(lines: list[Line], ld_env: np.ndarray, dvd_env: np.ndarray, hop:
             while end + 1 < len(level) and level[end + 1] is not None and \
                     abs(level[end + 1] - float(np.median(level[start:end + 1]))) * 1000 <= JUMP_MS:
                 end += 1
-            if (cs[end] - cs[start]) >= SUB_MIN_S and (best is None or end - start > best[1] - best[0]):
+            if (cs[end] - cs[start]) >= SUB_MIN_S and (best is None or end - start > best[1] - best[0]) and \
+                    _between(a, b, fits, start, end):
                 best = (start, end)
             start = end + 1
         if best is not None:

@@ -361,6 +361,17 @@ def test_an_intake_still_downloading_does_not_take_a_place(tmp_path):
     assert runner.slots_used() == 2          # the finished download and the delivery
 
 
+def test_an_intake_whose_run_has_just_begun_is_downloading(tmp_path):
+    """CI on Windows 2026-12-27: before the engine had read its steps, the download counted as over, and the next one to
+    the same drive began beside it."""
+    begun = _Eng()
+    begun.state = {}
+    runner, store, ids = _active_runner(tmp_path, [("intake", begun)])
+    assert runner.downloading(ids[0]) and runner.slots_used() == 0
+    runner.download_queues = lambda ep: ("drive", "E")
+    assert "is downloaded" in runner.download_wait(store.add("DS9:S01E21", "intake"))
+
+
 def test_an_intake_without_a_download_step_counts(tmp_path):
     runner, _, ids = _active_runner(tmp_path, [("intake", _Eng())])
     assert not runner.downloading(ids[0]) and runner.slots_used() == 1

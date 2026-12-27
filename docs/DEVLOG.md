@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP321 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP317 (CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
+**HEAD:** CP322 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP321 (CP318–321 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
 **Updated:** 2026-12-22 by Claude (CP284: optional BT.470M → BT.709 conversion; earlier: 2026-12-21 by Claude (CP265: borderline LaserDisc sound timing is now a review, not a dead end; earlier: 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).))
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP322 (Claude): the apps' direct line sends a hand-off only with the files it names; a download that has just begun counts as one (found by the tests on GitHub).
 - CP321 (Claude): the final check no longer fails on its own reading of a lossless (FFV1) file; a slipped match no longer puts 9 s of 5.1 one picture off (S02E13 on the Mac).
 - CP320 (Claude): the apps on different computers tell each other directly what changed, so a hand-off arrives at once and the sender knows it; the shared folder is the fallback (ADR 0045).
 - CP319 (Claude): an episode that came combined from another computer goes straight on to its finished file, also when its DVD is chosen later; a hand-off is read first, looks at the shared folder no longer pile up, a first click reads nothing from it.
@@ -5862,3 +5863,12 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - S02E13: "Restart from here" on "Retime DVD 5.1 + subtitles onto the LD timeline". The picture is not encoded again.
 - Made on CP319, without CP320, so the Mac can have it first.
 - Full suite on Linux: 1879 passed, 6 skipped; ruff passed. Not yet run on the Mac.
+
+## CP322 — what the tests on GitHub found in CP318 and CP320 (2026-12-27)
+
+- **Owner:** S02E13 passed on the Mac with CP321 (14 of 14 checks, sync 0.3 ms rms, the false edit is gone); "go ahead and push it". The run on GitHub failed on all three systems, each time in one test, and hung on Linux with Python 3.15.
+- **A hand-off could arrive before its files** (Linux; CP320). `Link` notes what changed, then reads each file again to send it. A status written in between went out under the old one's name, before the snapshot it names. The same on the way into the shared folder. A file that is newer than the last look now waits for the next one, which follows at once. A test makes this happen every time.
+- **Two downloads to one drive** (Windows; CP318). Between the start of a run and the moment the engine has read its steps, its download did not count, so the next one to the same drive could begin beside it.
+- **Tests only:** the shared Archive line in `test_lanes` keeps its speed also where a sleep takes longer than asked (Mac); an app that closes may cut the line under its last answer.
+- **The hang is not explained.** Python 3.15.3, FFmpeg 8.0.1, one test process and one `ffmpeg` left over. Not seen again here with 3.15 beta 4: the full suite with and without this checkpoint, the FFmpeg tests three times with that FFmpeg, and 6,400 cuts with `exact_cut`. The runs on GitHub now stop a test after 5 minutes, name it and show where it stood.
+- Full suite on Linux: 1892 passed, 6 skipped; ruff passed.

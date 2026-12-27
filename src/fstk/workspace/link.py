@@ -246,6 +246,11 @@ class OwnFolder:
                     continue
                 with contextlib.suppress(FileNotFoundError):       # gone again: the next look says so
                     raw = (self.dir / rel).read_bytes()
+                    if tag(raw) != self.tags.get(rel):
+                        # written since the last look: it may name a snapshot that is not in ``changed``. The next look
+                        # sees both, and calls for this again
+                        whole = False
+                        continue
                     atomic_write_bytes(self.share / rel, raw)
                     self.published[rel] = tag(raw)
             for rel in gone if whole else ():
@@ -654,11 +659,22 @@ class Link:
             for rel in changed:
                 with contextlib.suppress(OSError):
                     raw = (self.own.dir / rel).read_bytes()
+                    if tag(raw) != mine[rel]:
+                        # written since the last look. A status could so arrive before the snapshot it names (CI
+                        # 2026-12-27): look again first
+                        more = True
+                        self._look.set()
+                        break
                     if files and size + len(raw) > MAX_BATCH:
                         more = True
                         break
                     size += len(raw)
                     files[rel] = base64.b64encode(raw).decode()
+            if more and not files and not gone:
+                with self._news:
+                    self._news.wait(0.1)
+                if time.monotonic() < until and not self.stopping.is_set():
+                    continue
             return {"files": files, "gone": gone, "more": more}
 
 

@@ -656,7 +656,7 @@ class QueueRunner:
             return False
         engine = self.active.get(item_id, (None, None))[1]
         state = getattr(engine, "state", None)
-        if not isinstance(state, dict):
+        if not isinstance(state, dict) or not state:     # its run has only just begun: the engine has not read its steps
             return True
         dl = (state.get("steps") or {}).get("download")
         return dl is not None and dl.get("status") not in ("passed", "skipped")

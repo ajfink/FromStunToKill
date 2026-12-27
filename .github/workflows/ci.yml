@@ -41,7 +41,9 @@ jobs:
       - run: ruff check src tests tools
       # `python -m pytest`, not the `pytest` program: the lock tests check that a live owner runs under Python
       # one test process per processor core: 3 or 4 here
-      - run: python -m pytest -q -n auto
+      # a test that stands still for 5 minutes ends its process, which names it and shows where it stood (2026-12-27: a run
+      # hung until the job's 45 minutes were over, and nothing said in which test)
+      - run: python -m pytest -q -n auto -o faulthandler_timeout=300 -o faulthandler_exit_on_timeout=true
 
   # the real VapourSynth, with the plugin versions users get, renders a QTGMC repair on each system. The job above has no
   # VapourSynth: there every picture test runs a stand-in

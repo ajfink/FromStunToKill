@@ -123,7 +123,8 @@ def test_an_app_that_closes_is_read_in_the_shared_folder_again(two):
     tree = SharedTree(b.profile)
     assert tree.folder_of(a.name) == tree.devices / a.name
     assert [i["episode"] for i in b.incoming_handoffs()] == [str(EP)]            # all of it had reached the shared folder
-    assert "closing" in b.reached(a.name)[1] or "reach" in b.reached(a.name)[1]
+    why = b.reached(a.name)[1]                              # its last answer came whole, or the line was cut under it
+    assert "closing" in why or "no answer" in why or "reach" in why, why
     a.start_link()                                                              # open again: found at once, not in a minute
     assert until(lambda: b.link().live(a.name), 5)
 
@@ -239,6 +240,40 @@ def test_a_large_folder_comes_in_parts_and_a_snapshot_before_its_status(two, mon
     snaps = [i for i, r in enumerate(order) if "/snapshots/" in r]
     assert snaps and max(snaps) < last
     b.adopt(EP, source=a.name, actor="op")
+
+
+def test_a_status_written_since_the_last_look_waits_for_its_snapshot(two, monkeypatch):
+    """CI 2026-12-27: the app had looked, then the episode was handed off; the new status went out under the old one's
+    name, before the snapshot it names. The same on the way into the shared folder."""
+    a, b = two
+    own, rel = a.link().own, "episodes/VOY/S01E01/status.json"
+    SharedTree(a.profile).publish(EP)
+    assert until(lambda: rel in own.tags and own.tags[rel] == link.tag((own.dir / rel).read_bytes()))
+    real = own.look
+    monkeypatch.setattr(own, "look", lambda: False)
+    time.sleep(0.1)                                       # a look that had begun ends
+    a.handoff(EP, to=b.name, actor="op")
+    snap = json.loads((own.dir / rel).read_text())["handoff"]["snapshot"]
+
+    def named(status: bytes) -> bool:
+        return json.loads(status)["state"] == "handed-off"
+
+    said = a.link()._wait_for_news({}, time.monotonic())
+    assert rel not in said["files"] and said["more"]
+    own.published.pop(rel, None)
+    own.publish()
+    there = own.share / rel
+    assert not there.is_file() or not named(there.read_bytes())
+
+    monkeypatch.setattr(own, "look", real)
+    a.link().changed()
+    assert until(lambda: b.incoming_from(a.name))
+    assert until(lambda: there.is_file() and named(there.read_bytes()))
+    assert (there.parent / "snapshots" / snap / "files.json").is_file()
+    said = a.link()._wait_for_news({}, time.monotonic())
+    order = list(said["files"])
+    assert named(base64.b64decode(said["files"][rel]))
+    assert max(i for i, r in enumerate(order) if f"/snapshots/{snap}/" in r) < order.index(rel)
 
 
 def test_only_one_app_on_a_computer_keeps_the_folder(pair):  # noqa: F811

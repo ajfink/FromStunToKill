@@ -87,6 +87,7 @@ class Shared:
     def __init__(self, payloads, *, shared=False, refuse=False):
         self.payloads, self.shared, self.refuse = payloads, shared, refuse
         self.open_now, self.peak, self.ranges, self.lock = 0, 0, [], threading.Lock()
+        self.due = 0.0
 
     def __call__(self, req, timeout):
         name = req.full_url.rsplit("/", 1)[-1]
@@ -111,7 +112,13 @@ class Shared:
                     outer.open_now -= 1
 
             def read(self, _n):
-                time.sleep(0.004 * (outer.open_now if outer.shared else 1))
+                pause = 0.004
+                if outer.shared:              # one line for all: 1000 bytes every 4 ms, also where a sleep takes longer
+                    with outer.lock:          # than asked (the Mac's CI: more files at once looked faster)
+                        now = time.monotonic()
+                        outer.due = max(outer.due, now - 0.05) + 0.004
+                        pause = max(0.0, outer.due - now)
+                time.sleep(pause)
                 block = outer.payloads[name][self.at:self.at + 1000]
                 self.at += len(block)
                 return block

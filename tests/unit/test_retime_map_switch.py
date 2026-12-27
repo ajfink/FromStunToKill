@@ -105,6 +105,20 @@ def test_a_match_that_slips_inside_a_segment_is_no_segment(slip):
 
 
 @pytest.mark.parametrize("seed", [5, 7, 9])
+def test_a_fill_in_the_quiet_between_two_acts_starts_there(seed):
+    """S01E08 2026-12-27 (3:03): the music fades, 1.6 s of quiet are missing on the DVD, the next scene rises. On the
+    first line the DVD's rise lay 1.6 s early over the LD's, and the two slopes matched: the cut came after them."""
+    rng = np.random.default_rng(seed)
+    t = np.arange(round(200 / HOP)) * HOP
+    level = np.interp(t, [0, 101.0, 102.5, 104.5, 109.0, 200], [7.0, 7.0, 2.5, 2.5, 6.5, 6.5])   # log loudness, as ``envelope``
+    ld = (level + np.convolve(rng.normal(0, 0.9, len(t)), np.ones(8) / 8, mode="same")).astype(np.float32)
+    dvd = _edit(ld, rng, [(102.5, -1.6)])
+    a, b = Line(40.0, 95.0, 0.0, 1.0, 20, 1.0), Line(116.0, 180.0, -1.6, 1.0, 20, 1.0)
+    w, info = locate_switch(a, b, ld, dvd, HOP)
+    assert info["method"] == "score" and 101.5 <= w <= 103.6, w
+
+
+@pytest.mark.parametrize("seed", [5, 7, 9])
 @pytest.mark.parametrize("missing", [0.3, 1.0, 2.8])
 def test_an_ld_only_fill_starts_where_the_dvd_stops_matching(seed, missing):
     """S02E08 4:21: a 2.8 s LD-only fill was cut anywhere inside the stretch neither line matched (2.25 s late in

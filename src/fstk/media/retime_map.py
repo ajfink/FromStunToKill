@@ -217,6 +217,14 @@ def locate_switch(a: Line, b: Line, ld_env: np.ndarray, dvd_env: np.ndarray, hop
             z = np.where(np.fmax(za, zb) >= MIN_CORR, z, 0.0)
     # best split: before it a explains better, after it b does
     cost = [np.sum(np.maximum(z[:k], 0)) + np.sum(np.maximum(-z[k:], 0)) for k in range(len(z) + 1)]
+    if step < 0 and method == "score":
+        # LD-only material is filled with the LD's own sound, which is right whatever the scan says inside the fill. So the
+        # split is where the first line before it and the second one after the fill match best together (S01E08
+        # 2026-12-27: in the quiet after an act's fade the first line seemed to match again; the cut came 2 s late and the
+        # next scene's 5.1 began 1.6 s early)
+        after = np.array([_match(ld_env, dvd_env, hop, c - step, b.dvd(c - step)) for c in cs])
+        ea, eb = (np.nan_to_num(np.maximum(m - MIN_CORR, 0.0)) for m in (za, after))
+        cost = [float(np.sum(ea[k:]) + np.sum(eb[:k])) for k in range(len(cs) + 1)]     # the matches given up
     k = int(np.argmin(cost))
     best = [i for i, c in enumerate(cost) if c <= cost[k] + 1e-9]
     if len(best) > 1 and step < 0 and method == "score":

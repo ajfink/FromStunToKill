@@ -180,6 +180,10 @@ def create_from_catalog(profile, entry: CatalogEntry, *, actor: str, catalog_sum
                            "raw_efm_count": entry.raw_efm_count, "selected_bytes": entry.selected_bytes,
                            "warnings": list(entry.warnings),
                            "snapshot_generated_at_utc": (catalog_summary or {}).get("generated_at_utc")}}
+    from fstk.catalog.readystack import is_stack_item
+
+    if existing == "error" and is_stack_item(entry.identifier) and store.exists() and is_hidden(profile, ep):
+        existing = "inherit"      # kept from when the app only knew the item with another episode's captures (CP173)
     if store.exists() and existing == "inherit":
         _reopen_hidden(profile, store, ep)
         with store.transaction(by=actor, reason=f"Archive item set to {entry.identifier} (existing project kept)",

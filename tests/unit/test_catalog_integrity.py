@@ -73,8 +73,7 @@ def test_shared_captures_of_two_equal_length_episodes_are_left_out_of_both():
 
 def test_the_bundled_catalog_shows_the_three_mixups():
     ix = CatalogIndex.load()
-    e = ix.find("DS9", 3, 4)
-    assert not e.selectable and "S02E04's captures" in e.reason
+    assert ix.problems["DS9-S03E04-LaserDisc-Copies"].foreign == "S02E04"      # made from a stack: test_ready_stack
     assert ix.find("DS9", 2, 3).capture_labels == ("L1", "L2", "L3", "M1", "P1", "P2", "P3", "P4")
     assert ix.find("DS9", 2, 23).capture_labels == ("L1", "L2", "L3", "M1", "P1")
     assert ix.find("DS9", 2, 4).capture_labels == ("L1", "L2", "L3", "M1", "P4")

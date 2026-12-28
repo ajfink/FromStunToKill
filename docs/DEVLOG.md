@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP326 (CP325 and CP326: tests only; main on `W:\FromStunToKill` and `Z:\FromStunToKill` is at CP324). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP325 (CP318–325 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
+**HEAD:** CP327 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP326 (CP318–326 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
 **Updated:** 2026-12-22 by Claude (CP284: optional BT.470M → BT.709 conversion; earlier: 2026-12-21 by Claude (CP265: borderline LaserDisc sound timing is now a review, not a dead end; earlier: 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).))
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP327 (Claude): S03E04 "Equilibrium" can be added: it comes from the uploader's ready-made stack.
 - CP326 (Claude): tests only: the test of early work beside a combine waits for the work to begin, not one second.
 - CP325 (Claude): tests only: the test of several downloads at once no longer depends on the computer's clock.
 - CP324 (Claude): a DVD 5.1 that fails its own check waits for a person also with "Skip human reviews" on; when the final check fails on it, the banner offers the step that makes it.
@@ -5907,3 +5908,13 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **GitHub, CP325:** the corrected download test passed. Linux with Python 3.12 passed; Windows and Linux with 3.15 each failed one other test, the same one: `test_early_work::test_nothing_is_lined_up_from_a_drive_being_combined_from`. The Mac jobs found no free machine and never started.
 - The test looked after exactly one second whether the first capture's sound was being decoded. That begins after 0.1 s here; with six busy processes and random stalls after up to 0.8 s (60 starts each). The delays spread with the load and do not gather at one second, so no missed wake-up in the app. The test now waits for the first decode, then 0.8 s more for what must not happen.
 - The whole suite once on a computer made slow (two busy processes beside four test processes, coarse sleeps, random stalls of 50 to 250 ms): 1898 passed, 6 skipped. ruff passed.
+
+## CP327 — S03E04 "Equilibrium" from the uploader's ready-made stack (2026-12-27)
+
+- **Owner:** "Add it to the app", after DS9: Redefined was seen working on S03E04, which CP173 had to refuse: its Archive item holds S02E04's captures.
+- `catalog/readystack.py`: an episode whose own item holds another episode's captures is offered from the uploader's season item (`DS9-S03-LaserDisc-1-of-3`), only its own three files (76 GiB). It runs as one capture, labeled ST1. Only S03E04 is affected; every other episode is still stacked by the app from its captures (owner, 2026-12-12).
+- **Names:** the stack is `…-Equilibrium-v2.tbc`, its sound `…-Equilibrium.efm`. The app finds a sound by its picture's name, so both are saved as `…-Equilibrium-ST1.*`; `RemoteFile.remote` keeps the Archive's name for the request.
+- **The sound is another capture's, not the stack's:** in 164 of the uploader's 166 stacks the EFM is byte for byte one capture's. Measured against the stack's picture on three episodes, that capture begins 10 or 20 fields earlier or 12 later (S03E08's changes to 60 on the way). With a DVD the app measures the start. Without one it would stop, S03E04's sound being 14 fields longer than its picture. The picker says that the DVD is needed.
+- A project kept from before CP173 and removed from the list is pointed at the stack when the episode is added again; the refusal of the wrong item says so.
+- **Checked on the Archive's own files:** the list and names; the whole sidecar (166,260 fields, none missing or out of order; 305 dropouts in 129 fields; median 42.9 dB, S04E03's one capture 38.8); six frames, which show "Equilibrium". Not yet run: the download, Orc on the stack, the sound against the DVD.
+- Full suite on Linux: 1905 passed, 6 skipped; ruff passed. Not yet run on Windows or the Mac.

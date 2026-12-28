@@ -47,8 +47,8 @@ def test_index_counts_titles_and_selectability(index):
     assert {f["name"].rsplit(".", 1)[-1] for f in e20.selected_files} >= {"tbc", "json", "efm"}
     emissary = index.find("DS9", 1, 1)
     assert not emissary.selectable and "two-part" in emissary.reason
-    # DS9-S03E04's Archive item is S02E04's captures byte for byte (catalog/integrity.py, 2026-12-09): not startable
-    assert index.summary()["selectable"] == 124 - 2 - 1 + 120
+    # all but Emissary's two parts (S03E04 from the uploader's stack: catalog/readystack.py)
+    assert index.summary()["selectable"] == 124 - 2 + 120
 
 
 def test_search_natural_language_and_title(index):

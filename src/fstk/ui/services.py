@@ -1130,6 +1130,7 @@ class Services:
 
     def read_item_captures(self, episode: str | EpisodeId) -> list[str]:
         """Read the Archive's own list of the episode's captures (a network request; not on the window's thread)."""
+        from fstk.catalog import readystack
         from fstk.core.fsio import atomic_write_json
         from fstk.tools.archive_http import ArchiveClient
         from fstk.workspace.pressing import ITEM_FILE
@@ -1138,7 +1139,7 @@ class Services:
         item = (ws.store.load().doc.get("sources") or {}).get("archive_item")
         if not item:
             return []
-        names = sorted(f.name for f in ArchiveClient().selection(item).files if f.is_tbc)
+        names = sorted(f.name for f in readystack.selection(ArchiveClient(), item, ws.episode).files if f.is_tbc)
         folder = self.profile.root("reports", ws.episode)
         folder.mkdir(parents=True, exist_ok=True)
         atomic_write_json(folder / ITEM_FILE, {"schema": "fstk-archive-captures-v1", "identifier": item,

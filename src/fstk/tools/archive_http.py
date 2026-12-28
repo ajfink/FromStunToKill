@@ -117,6 +117,7 @@ class RemoteFile:
     name: str
     size: int
     md5: str
+    remote: str = ""            # the file's name on the Archive when it gets another one here (catalog/readystack.py)
 
     @property
     def is_tbc(self) -> bool:
@@ -138,13 +139,14 @@ class Selection:
         return sorted({PurePosixPath(f.name).stem.rsplit("-", 1)[-1] for f in self.files if f.is_tbc})
 
 
-def select_files(identifier: str, metadata: dict[str, Any]) -> Selection:
+def select_files(identifier: str, metadata: dict[str, Any], keep: Callable[[str], bool] | None = None) -> Selection:
+    """The item's TBC, sidecar and EFM files. ``keep``: only these names count (one episode of a season's item)."""
     if not isinstance(metadata, dict) or not metadata.get("metadata") or not metadata.get("files"):
         raise ArtifactError(f"Archive metadata response has no item/file list for {identifier!r}.")
     chosen = []
     for f in metadata["files"]:
         name = str(f.get("name") or "")
-        if not SELECT_RE.search(name):
+        if not SELECT_RE.search(name) or (keep is not None and not keep(name)):
             continue
         if not name or PurePosixPath(name).name != name or "\\" in name:
             raise ArtifactError(f"Unsafe Archive filename in metadata: {name!r}")
@@ -291,8 +293,8 @@ class ArchiveClient:
             raise ToolError(f"{OFFLINE}: could not read the Archive's list of files for {identifier!r}: "
                             f"{connection_problem(exc)}. Retry when the connection is back.") from None
 
-    def selection(self, identifier: str) -> Selection:
-        return select_files(identifier, self.metadata(identifier))
+    def selection(self, identifier: str, keep: Callable[[str], bool] | None = None) -> Selection:
+        return select_files(identifier, self.metadata(identifier), keep)
 
     def file_url(self, identifier: str, name: str) -> str:
         return f"{self.base_url}/download/{urllib.parse.quote(identifier)}/{urllib.parse.quote(name)}"
@@ -366,7 +368,7 @@ class ArchiveClient:
             headers = {"User-Agent": "fstk"}
             if have:
                 headers["Range"] = f"bytes={have}-"
-            req = urllib.request.Request(self.file_url(identifier, f.name), headers=headers)
+            req = urllib.request.Request(self.file_url(identifier, f.remote or f.name), headers=headers)
             try:
                 with self.open(req, self.timeout) as resp:
                     status = getattr(resp, "status", 200)

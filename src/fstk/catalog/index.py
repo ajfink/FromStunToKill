@@ -11,6 +11,7 @@ Selection rules (v38 ``workflow_app_model.resolve_archive_picker_selection``, un
 * only an exact standalone ``episode-copy`` item is selectable;
 * DS9 S01E01/E02 (Emissary) needs its dedicated two-part route — listed, not selectable;
 * TNG exists only inside a multi-episode extra item — listed as lookup-only;
+* an episode whose own item holds another's captures comes from the uploader's ready-made stack (``readystack.py``);
 * catalog warnings (e.g. a single capture) are shown; later stage gates stay authoritative.
 
 Titles come from capture filenames and are display hints until confirmed against the
@@ -29,6 +30,7 @@ from fstk.core.errors import ConfigError
 from fstk.core.identity import EpisodeId
 from fstk.workspace.pressing import strip_marker
 
+from . import readystack
 from .archive import CATALOG_SCHEMA, load_catalog, parse_episode_request, resolve_episode
 
 PICKER_SERIES = ("DS9", "VOY", "TNG")
@@ -189,6 +191,10 @@ class CatalogIndex:
                     warnings = [*warnings, *trouble.warnings()]
                     if trouble.foreign:
                         selectable, reason, title = False, trouble.reason(series), ""
+                        ready = readystack.find(catalog, series, season, episode)
+                        if ready is not None and series in PROCESSABLE_SERIES:
+                            self.entries.append(self._ready_stack(series, season, episode, *ready, trouble.foreign))
+                            continue
                     if trouble.excluded:
                         out = set(trouble.excluded)
                         selected = tuple(f for f in selected if capture_label(f["name"]) not in out)
@@ -210,6 +216,19 @@ class CatalogIndex:
                         item["identifier"], item.get("url", ""), "combined-item", (), None, None, (),
                         tuple(warnings), selectable, reason))
         self.entries.sort(key=lambda e: (PICKER_SERIES.index(e.series), e.season, e.episode, e.kind))
+
+    @staticmethod
+    def _ready_stack(series: str, season: int, episode: int, item: dict, names: dict[str, str],
+                     foreign: str) -> CatalogEntry:
+        """An episode whose own item holds another's captures, from the uploader's stack (catalog/readystack.py)."""
+        files = tuple({"name": names[r["name"]], "size": int(r.get("size") or 0), "md5": r.get("md5")}
+                      for r in item.get("files", []) if r.get("name") in names)
+        title = _title_from_files({"season": season, "episode": episode, "files": files}, series)
+        return CatalogEntry(
+            series, season, episode, title.removesuffix(f"-{readystack.LABEL}"), item["identifier"], item.get("url", ""),
+            "episode-copy", (readystack.LABEL,), sum(1 for f in files if ".efm" in f["name"].casefold()),
+            sum(f["size"] for f in files), files,
+            (readystack.NOTE.format(foreign=foreign), readystack.DVD_NOTE), True)
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> CatalogIndex:

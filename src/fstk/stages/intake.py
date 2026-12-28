@@ -16,6 +16,7 @@ import contextlib
 import threading
 from pathlib import Path, PurePosixPath
 
+from fstk.catalog import readystack
 from fstk.core.errors import ArtifactError, GateError
 from fstk.core.fsio import atomic_write_json, read_json
 from fstk.core.hashing import SCOPE_HEAD_TAIL
@@ -60,8 +61,13 @@ def archive_mixups(ctx, identifier: str, sel):
     names = [f.name for f in sel.files]
     other = foreign_codes(names, code)
     if other:
+        instead = ""
+        with contextlib.suppress(Exception):                 # only a hint: the refusal stands without it
+            if readystack.find(load(), ctx.episode.series, ctx.episode.season, ctx.episode.number):
+                instead = (" The app can use a ready-made stack of this episode instead: remove the episode from the "
+                           "list and add it again.")
         raise GateError(f"the Archive item {identifier} holds {', '.join(other)}'s captures, not {code}'s: every "
-                        f"capture file is named {', '.join(other)}. Nothing was downloaded.")
+                        f"capture file is named {', '.join(other)}. Nothing was downloaded.{instead}")
     try:
         trouble = problems(load()).get(identifier)
     except Exception as exc:                                 # the catalog is navigation; say it, never guess
@@ -134,6 +140,11 @@ def left_out_text(use: str, left: dict[str, list[str]]) -> str:
                         for code, rows in left.items()) + ", a different disc")
 
 
+def _row(f) -> dict:
+    """A file to download, as the plan keeps it (``remote`` only when its name on the Archive is another)."""
+    return {"name": f.name, "size": f.size, "md5": f.md5, **({"remote": f.remote} if f.remote else {})}
+
+
 def _sidecars(files) -> list:
     return [f for f in files if f.name.casefold().endswith(".tbc.json")]
 
@@ -192,7 +203,7 @@ class ArchiveDownload(Stage):
         m = ctx.manifest
         ident = m.doc["sources"]["archive_item"]
         client = ctx.tool("archive")
-        sel = archive_mixups(ctx, ident, client.selection(ident))
+        sel = archive_mixups(ctx, ident, readystack.selection(client, ident, ctx.episode))
         every_capture = sorted(f.name for f in sel.files if f.is_tbc)
         mine, language, left = one_pressing(sel.files, m)
         if left:
@@ -250,8 +261,8 @@ class ArchiveDownload(Stage):
                                 f"({missing / GIB:.1f} GiB to fetch) → {dest}" + (f"; {note}" if note else "")
                                 + (f"; {left_out_text(language, left)}" if left else ""),
                         data={"identifier": ident, "dest": str(dest), "manifest": str(manifest_path),
-                              "selection": [{"name": f.name, "size": f.size, "md5": f.md5} for f in files],
-                              "item": [{"name": f.name, "size": f.size, "md5": f.md5} for f in sel.files],
+                              "selection": [_row(f) for f in files],
+                              "item": [_row(f) for f in sel.files],
                               "copies": count if limited else None, "copies_in_item": len(groups),
                               "title": sel.title, "total": total, "every_capture": every_capture})
 
@@ -324,7 +335,7 @@ class ArchiveDownload(Stage):
             files = [f for f in item if f.name.casefold().endswith(".tbc.json") or copy_label(f.name) in want
                      or copy_label(f.name) is None]
             ctx.report(0.0, f"Copies ranked from their sidecars: using {', '.join(chosen)} of {len(groups)}")
-            d = {**d, "selection": [{"name": f.name, "size": f.size, "md5": f.md5} for f in files],
+            d = {**d, "selection": [_row(f) for f in files],
                  "total": sum(f.size for f in files)}
         sel = Selection(d["identifier"], d["title"], tuple(RemoteFile(**f) for f in d["selection"]))
         total = max(1, d["total"])

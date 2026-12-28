@@ -58,6 +58,9 @@ The measurement is in the claude.ai project, `FINDING-CAPTURE-COUNT.md`:
 6. **Audio.** The EFM decode is built on each copy's TBC, so the digital audio is chosen from the copies in use.
 7. **One copy.** It is rendered unstacked, as before (CP175). The episode report carries "Warning: 1 copy, no
    stacking: its dropouts are not filled …" as a note. It does not block anything.
+8. **No captures of its own (CP327).** When an episode's Archive item holds another episode's captures (S03E04), the
+   uploader's ready-made stack is used as its one copy (`catalog/readystack.py`). An episode with captures never uses
+   it.
 
 ## Consequences
 

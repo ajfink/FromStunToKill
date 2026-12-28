@@ -173,7 +173,7 @@ One fresh encode from the measured IVTC script with the episode's output setting
 
 ## `episode-report` — Per-episode quality report and contact sheet
 
-Gathers the quality and QC results into one report next to the deliverable, ranks the worst moments and renders a contact sheet of them. Read-only with respect to the media.
+Gathers the quality and QC results into one report next to the deliverable, ranks the moments worth a look and renders a contact sheet of them. Read-only with respect to the media.
 
 - tools: ffmpeg
 - resource: prep

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 from pathlib import Path
+from typing import ClassVar
 
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QFont, QPixmap
@@ -40,12 +41,15 @@ from PySide6.QtWidgets import (
 )
 
 from fstk.core.errors import FstkError
+from fstk.quality.look import grab, plainly
 from fstk.tools.orc_efm import PARETO_METRICS
 from fstk.ui.colours import quiet_css, readable
+from fstk.ui.flagged import Flip, Look, Row, cells_for, flip_cells, image, read
 from fstk.ui.redrawn import RedrawnFrames
 from fstk.ui.visual import DetailsToggle, TimelineBar, headline_html
 
 STATUS_COLOURS = {"PASS": "#2e7d32", "WARN": "#ef6c00", "FAIL": "#c62828", "ERROR": "#6a1b9a", "SKIP": "#616161"}
+BY_EYE = "chosen by eye in the final review"            # the reason recorded when a person gives none
 EFM_COLUMNS = (("capture", "Capture"), ("assessment", "Assessment"), ("post_c2_data_loss_pct", "Post-C2 %"),
                ("c2_uncorrectable_pct", "C2 unc %"), ("c1_uncorrectable_pct", "C1 unc %"),
                ("missing_sections", "Missing"), ("concealed_samples", "Concealed"), ("muted_samples", "Muted"),
@@ -507,6 +511,7 @@ class DeliveryReview(QDialog):
 
     decided = Signal(str)
     plan_ready = Signal(str)
+    preview_ready = Signal(str)                          # short work that leaves this window open
 
     def __init__(self, services, episode: str, *, actor: str, parent=None):
         super().__init__(parent)
@@ -615,35 +620,25 @@ class DeliveryReview(QDialog):
         self.quality_text = QPlainTextEdit()
         self.quality_text.setReadOnly(True)
         self.quality_text.setToolTip("The episode quality report: the verdict and each measurement.")
-        self.contact_image = QLabel("No contact sheet.")
-        self.contact_image.setAlignment(Qt.AlignmentFlag.AlignTop)
-        scroll = QScrollArea()
-        scroll.setWidget(self.contact_image)
-        scroll.setWidgetResizable(True)
-        quality = QWidget()
-        ql = QVBoxLayout(quality)
-        ql.setContentsMargins(0, 0, 0, 0)
-        ql.addWidget(QLabel("<b>2. Worst moments</b> (optional): the frames the quality check found worst. To fix "
-                            "one, use the Frame fixes tab."))
-        ql.addWidget(scroll, 4)
         self.quality_toggle = DetailsToggle(self.quality_text, "the quality measurements")
-        ql.addWidget(self.quality_toggle)
-        ql.addWidget(self.quality_text, 2)
+        self.look = Look(self)
+        self.look.ready.connect(self._looked)
         self.tabs = QTabWidget()
         self.tabs.addTab(self.media, "1. Playback")
-        self.tabs.addTab(quality, "2. Worst moments (optional)")
+        self.tabs.addTab(self._fix_tab(), "2. Flagged frames (optional)")
         self.tabs.addTab(self._stretch_tab(), "3. Video-shot scenes (optional)")
-        self.tabs.addTab(self._fix_tab(), "Frame fixes (optional)")
         self.redrawn = RedrawnFrames(self.services.redrawn_frames(episode))
         self.redrawn.play.connect(self.play_moment)
         self.tabs.addTab(self.redrawn, self.redrawn.title())
         self._fill_quality()
         self._fill_fixes()
         self._fill_stretches()
+        self.tabs.currentChanged.connect(self._tab_shown)
         split.addWidget(left)
         split.addWidget(self.tabs)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 2)
+        split.setStretchFactor(0, 2)                     # the pictures get the room
+        split.setStretchFactor(1, 3)
+        split.setSizes([480, 760])
         from fstk.ui.panes import style
 
         style(split)
@@ -681,15 +676,13 @@ class DeliveryReview(QDialog):
 
     def done(self, result: int) -> None:
         self.media.release()                             # closed windows must not keep a clip open
+        self.look.close()
+        self._preview_timer.stop()
         super().done(result)
 
     def _fill_quality(self) -> None:
-        text, png = self.services.episode_quality(self.episode)
+        text, _png = self.services.episode_quality(self.episode)
         self.quality_text.setPlainText(text or "No episode quality report yet: run the episode-report stage.")
-        if png:
-            self.contact_image.setPixmap(QPixmap(str(png)))
-        else:
-            self.contact_image.setText("No contact sheet.")
 
     # ---------------------------------------------------------------- operator frame fixes
     FIX_ACTIONS = (("interpolate", "Redraw from the LD frames on either side (1–3 frames)"),
@@ -698,51 +691,129 @@ class DeliveryReview(QDialog):
                    ("leave", "Leave as captured"))
 
     def _fix_tab(self) -> QWidget:
-        w = QWidget()
+        from PySide6.QtWidgets import QButtonGroup
+
+        w = self.fix_page = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(QLabel("Worst moments (double-click to add a fix there). Frames are delivered-episode frames; "
-                             "a rectangle is x,y,w,h in the full picture (even numbers)."))
+        self._filling, self._looked_once, self._drafting = False, False, True
+        self.place: dict | None = None                   # what is shown: first, last, rects, reason
+        self._seen: set[int] = set()
+        self._answer: dict = {}
+        self.fix_intro = QLabel("")
+        self.fix_intro.setWordWrap(True)
+        lay.addWidget(self.fix_intro)
         self.moments = QListWidget()
-        self.moments.setToolTip("The frames the quality check found worst. Double-click one to add a fix there.")
-        self.moments.itemDoubleClicked.connect(self._add_fix_from_moment)
-        lay.addWidget(self.moments, 1)
+        self.moments.setToolTip("The flagged places of this episode. Select one to see its frames below.")
+        self.moments.setMaximumHeight(112)
+        self.moments.currentItemChanged.connect(lambda item, _old: self._moment_chosen(item))
+        self.moments.itemClicked.connect(self._moment_chosen)
+        self.moments.itemDoubleClicked.connect(lambda _i: self.play_place())
+        lay.addWidget(self.moments)
+        self.why = QLabel("")
+        self.why.setWordWrap(True)
+        lay.addWidget(self.why)
+        self.around = Row(170)
+        self.around.setToolTip("The flagged frame (red) between the frames around it. The small red box is the spot the check "
+                               "marked. Click a frame to see it large and flip through them.")
+        self.around.clicked.connect(self._flip)
+        lay.addWidget(self.around, 3)
+        self.near = Row(200)
+        self.near.setToolTip("The marked spot enlarged: the frame before, the flagged frame, the frame after and, once you "
+                             "choose a fix, the same frame with it.")
+        self.near.clicked.connect(self._flip_near)
+        lay.addWidget(self.near, 4)
+        self.fix_note = QLabel("")
+        self.fix_note.setWordWrap(True)
+        lay.addWidget(self.fix_note)
+        choose = QHBoxLayout()
+        self.choices = QButtonGroup(w)
+        self.choice_buttons: dict[str, QPushButton] = {}
+        for key, label, tip in (
+                ("leave", "Leave it as it is", "The frame looks fine, or no fix makes it better. This is the usual choice."),
+                ("interpolate", "Redraw the frame", "The whole frame is drawn anew from the frames on either side (RIFE). For a "
+                                                    "frame that is clearly broken: it softens the grain of a good one."),
+                ("before", "Copy the spot from the frame before", "Only the marked spot is replaced, with real picture from "
+                                                                  "the frame before. Best for a small spot in a still place."),
+                ("after", "Copy it from the frame after", "Only the marked spot is replaced, with real picture from the frame "
+                                                          "after."),
+                ("dvd", "Use the DVD", "The frame is taken from the DVD. Press Exact preview under “More” to see it.")):
+            b = QPushButton(label)
+            b.setCheckable(True)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _c=False, key=key: self.choose_fix(key))
+            self.choices.addButton(b)
+            self.choice_buttons[key] = b
+            choose.addWidget(b)
+        choose.addStretch(1)
+        lay.addLayout(choose)
+        go = QHBoxLayout()
+        self.prev_place, self.next_place = QPushButton("◀  Previous"), QPushButton("Next  ▶")
+        self.play_button = QPushButton("▶  Play this moment")
+        self.prev_place.setToolTip("The flagged place before this one.")
+        self.next_place.setToolTip("The next flagged place.")
+        self.play_button.setToolTip("Play the finished episode from two seconds before this place.")
+        self.prev_place.clicked.connect(lambda: self._step_place(-1))
+        self.next_place.clicked.connect(lambda: self._step_place(1))
+        self.play_button.clicked.connect(self.play_place)
+        self.fix_count = QLabel("")
+        self.apply_fixes_button = QPushButton("Make the episode again with these fixes…")
+        self.apply_fixes_button.clicked.connect(self.apply_fixes)
+        self.apply_fixes_button.setToolTip("Apply every chosen fix and make a new encode from the lossless master. That takes "
+                                           "as long as the first encode. Earlier files are kept.")
+        for b in (self.prev_place, self.next_place, self.play_button):
+            go.addWidget(b)
+        go.addStretch(1)
+        go.addWidget(self.fix_count)
+        go.addWidget(self.apply_fixes_button)
+        lay.addLayout(go)
+
+        self.fix_more = QWidget()
+        more = QVBoxLayout(self.fix_more)
+        more.setContentsMargins(0, 0, 0, 0)
+        help_ = QLabel("Every chosen fix. Add a range for a bad frame that is not in the list; frames are counted in the "
+                       "finished episode, and a rectangle is x,y,width,height in the full picture, even numbers.")
+        help_.setWordWrap(True)
+        more.addWidget(help_)
         self.fix_table = QTableWidget(0, 6)
         self.fix_table.setHorizontalHeaderLabels(["First", "Last", "Action", "Rectangle", "From (±1)", "What is wrong"])
         self.fix_table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
         self.fix_table.verticalHeader().setVisible(False)
+        self.fix_table.setMinimumHeight(110)
         self.fix_table.setToolTip("Frame ranges to fix. Pick how each is fixed: redraw it from the LD frames on either side, "
-                                  "patch a region from a clean LD frame, use the DVD, or leave as captured.")
-        lay.addWidget(self.fix_table, 2)
+                                  "patch a region from a clean LD frame, use the DVD, or leave as captured. Select a row to "
+                                  "see its frames above.")
+        self.fix_table.itemChanged.connect(lambda _i: self._table_changed())
+        self.fix_table.currentCellChanged.connect(lambda r, _c, old, _oc: self._row_chosen(r) if r != old else None)
+        more.addWidget(self.fix_table, 2)
         row = QHBoxLayout()
         add = QPushButton("Add range")
-        add.clicked.connect(lambda: self.add_fix(0, 0))
+        add.clicked.connect(self._add_range)
         rem = QPushButton("Remove selected")
-        rem.clicked.connect(lambda: self.fix_table.removeRow(self.fix_table.currentRow()))
-        self.preview_button = QPushButton("Preview selected")
+        rem.clicked.connect(self._remove_row)
+        self.preview_button = QPushButton("Exact preview")
         self.preview_button.clicked.connect(self.preview_fix)
         show = QPushButton("Show latest preview")
         show.clicked.connect(self.show_fix_preview)
-        self.apply_fixes_button = QPushButton("Apply fixes and re-encode…")
-        self.apply_fixes_button.clicked.connect(self.apply_fixes)
-        add.setToolTip("Add a row for a range of frames to fix.")
+        add.setToolTip("Add a row for a range of frames to fix, starting with the frame shown above.")
         rem.setToolTip("Remove the selected row.")
-        self.preview_button.setToolTip("Make a short before/after preview of the selected fix (nothing is "
-                                       "re-encoded).")
-        show.setToolTip("Show the most recent preview again.")
-        self.apply_fixes_button.setToolTip("Apply every fix in the table and make a new encode from the lossless "
-                                           "master. Earlier files are kept.")
-        for b in (add, rem, self.preview_button, show, self.apply_fixes_button):
+        self.preview_button.setToolTip("Make the selected fix from the lossless picture, as the episode would have it, with "
+                                       "short clips before and after. Needed for the DVD; the pictures above are enough for "
+                                       "the others. Nothing is re-encoded.")
+        show.setToolTip("Show the most recent exact preview again.")
+        for b in (add, rem, self.preview_button, show):
             row.addWidget(b)
-        lay.addLayout(row)
+        row.addStretch(1)
+        more.addLayout(row)
         self.fix_preview_text = QLabel("")
         self.fix_preview_text.setWordWrap(True)
-        lay.addWidget(self.fix_preview_text)
+        more.addWidget(self.fix_preview_text)
         self.fix_strips = QLabel("")
         strips = QScrollArea()
         strips.setWidget(self.fix_strips)
         strips.setWidgetResizable(True)
-        lay.addWidget(strips, 2)
+        strips.setMinimumHeight(120)
+        more.addWidget(strips, 2)
         clips = QHBoxLayout()
         self.play_captured = QPushButton("Play as captured")
         self.play_fixed = QPushButton("Play with the fix")
@@ -750,31 +821,333 @@ class DeliveryReview(QDialog):
         self.play_fixed.setToolTip("Play the preview clip with the fix applied.")
         self.play_captured.clicked.connect(lambda: self._play_fix_clip("captured"))
         self.play_fixed.clicked.connect(lambda: self._play_fix_clip("fixed"))
+        self.play_captured.setEnabled(False)
+        self.play_fixed.setEnabled(False)
         clips.addWidget(self.play_captured)
         clips.addWidget(self.play_fixed)
         clips.addStretch(1)
-        lay.addLayout(clips)
+        more.addLayout(clips)
+        self.more_toggle = DetailsToggle(self.fix_more, "more: all fixes, other frames, exact preview")
+        self.more_toggle.setToolTip("The list of every chosen fix, fixes for frames that were not flagged, and an exact preview.")
+        foot = QHBoxLayout()
+        foot.addWidget(self.more_toggle)
+        foot.addWidget(self.quality_toggle)
+        foot.addStretch(1)
+        lay.addLayout(foot)
+        lay.addWidget(self.fix_more, 5)
+        lay.addWidget(self.quality_text, 4)
+        self.more_toggle.toggled.connect(lambda _on: self._room())
+        self.quality_toggle.toggled.connect(lambda _on: self._room())
         self.fix_clip_paths: dict = {}
+        self._preview_before: str | None = None
+        self._preview_timer = QTimer(self)
+        self._preview_timer.setInterval(1500)
+        self._preview_timer.timeout.connect(self._look_for_preview)
         return w
+
+    def _room(self) -> None:
+        """The lists under the pictures need their place: the enlarged row steps aside while one is open."""
+        self.near.setVisible(not (self.more_toggle.isChecked() or self.quality_toggle.isChecked()))
 
     def _fill_fixes(self) -> None:
         self.fix_ctx = ctx = self.services.fix_context(self.episode)
+        draft = self.services.fix_draft(self.episode, ctx["report"]) if ctx["report"] else None
+        self._filling = True
         self.moments.clear()
         for mo in ctx["moments"]:
-            item = QListWidgetItem(f"{_fmt_time(mo['time_s'])}  frame {mo['frame']}  {mo['reason']}")
+            item = QListWidgetItem("")
             item.setData(Qt.ItemDataRole.UserRole, mo)
+            item.setToolTip(mo["reason"])
             self.moments.addItem(item)
         self.fix_table.setRowCount(0)
-        for f in ctx["fixes"]:
+        for f in (draft or ctx)["fixes"]:
             self.add_fix(f["first"], f["last"], f.get("action", "interpolate"), f.get("rect"), f.get("src"),
                          f.get("note", ""))
+        self._seen = {int(n) for n in (draft or {}).get("seen", [])}
+        n, out = len(ctx["moments"]), ctx.get("left_out") or 0
+        if n:
+            text = ("<b>Look at each flagged frame and choose.</b> Leave it if it looks fine: movement or sparkle can still look "
+                    "like a defect to the check.")
+        else:
+            text = "Nothing to look at: no frame of this episode was flagged. One you noticed yourself can be fixed under “More”."
+        if out:
+            text += (f" {out} place{'s' if out > 1 else ''} that an older version listed {'are' if out > 1 else 'is'} left out: the picture "
+                     "moves there, and that is all the check had seen.")
+        self.fix_intro.setText(text)
+        self._filling = False
+        self._mark_moments()
         self._update_fix_buttons()
+        for b in (self.prev_place, self.next_place, self.play_button, *self.choice_buttons.values()):
+            b.setEnabled(bool(n))
+        self.choice_buttons["dvd"].setVisible(bool(ctx.get("dvd")))
+        if n:
+            at = next((i for i, mo in enumerate(ctx["moments"]) if self._choice_for(mo["frame"]) == ""), 0)
+            self.moments.setCurrentRow(at)
+        else:
+            self.around.show_cells([], 1.0, "No flagged frames.")
+
+    # -- what is chosen for a frame
+    def _row_for(self, frame: int) -> int | None:
+        for r in range(self.fix_table.rowCount()):
+            try:
+                if int(self.fix_table.item(r, 0).text()) <= frame <= int(self.fix_table.item(r, 1).text()):
+                    return r
+            except (AttributeError, ValueError):
+                continue
+        return None
+
+    def _choice_for(self, frame: int) -> str:
+        """The choice button a frame stands at: "" while nothing is chosen."""
+        r = self._row_for(frame)
+        if r is None:
+            return "leave" if frame in self._seen else ""
+        action = self.fix_table.cellWidget(r, 2).currentData()
+        if action == "ld-patch":
+            it = self.fix_table.item(r, 4)
+            return "before" if it is not None and it.text().strip() == "-1" else "after"
+        return action
+
+    CHOSEN: ClassVar = {"": "", "leave": "leave as it is", "interpolate": "redraw", "before": "copy the spot from the frame before",
+              "after": "copy the spot from the frame after", "dvd": "use the DVD"}
+
+    def _mark_moments(self) -> None:
+        for i in range(self.moments.count()):
+            item = self.moments.item(i)
+            mo = item.data(Qt.ItemDataRole.UserRole)
+            choice = self._choice_for(mo["frame"])
+            text = f"{'✓' if choice else '•'}  {_fmt_time(mo['time_s'])}   frame {mo['frame']}"
+            item.setText(text + (f"   {self.CHOSEN.get(choice, choice)}" if choice else "   not looked at yet"))
+
+    def _spot(self) -> tuple[int, int, int, int] | None:
+        """The rectangle a copied spot would cover, in the full picture."""
+        from fstk.quality.look import spot
+
+        pics = self._answer.get("pictures") or {}
+        if not self.place or not self.place["rects"] or not pics:
+            return None
+        h, w = next(iter(pics.values())).shape[:2]
+        left, top = self.fix_ctx["crop"]
+        return spot(self.place["rects"], w + left, h + top)
+
+    def choose_fix(self, key: str) -> None:
+        """One press decides for the frame that is shown; choosing again changes it."""
+        if not self.place:
+            return
+        frame = self.place["first"]
+        r = self._row_for(frame)
+        note = str(self.place["reason"] or BY_EYE)[:160]
+        self._filling = True
+        try:
+            if r is not None:
+                f = (self.fix_table.item(r, 0), self.fix_table.item(r, 1))
+                self.place["first"], self.place["last"] = int(f[0].text()), int(f[1].text())
+                self.fix_table.removeRow(r)
+            first, last = self.place["first"], self.place["last"]
+            if key == "leave":
+                self._seen.add(frame)
+            elif key in ("before", "after"):
+                rect = self._spot()
+                if rect is not None:
+                    self.add_fix(first, last, "ld-patch", rect, -1 if key == "before" else 1, note)
+            else:
+                self.add_fix(first, last, key, None, None, note)
+        finally:
+            self._filling = False
+        self._update_fix_buttons()
+        self._show_place()
+
+    def _keep_choices(self) -> None:
+        if not self._drafting or not self.fix_ctx.get("report"):
+            return
+        try:
+            rows = self.fix_rows()
+        except FstkError:
+            return                                       # a half-typed number
+        self.services.keep_fix_draft(self.episode, self.fix_ctx["report"], rows, sorted(self._seen))
+
+    # -- what is shown
+    def _moment_chosen(self, item: QListWidgetItem | None) -> None:
+        if item is None or self._filling:
+            return
+        mo = item.data(Qt.ItemDataRole.UserRole)
+        r = self._row_for(mo["frame"])
+        first = last = mo["frame"]
+        if r is not None:
+            first, last = int(self.fix_table.item(r, 0).text()), int(self.fix_table.item(r, 1).text())
+        self.place = {"first": first, "last": last, "rects": mo.get("rects") or [], "reason": mo["reason"],
+                      "time_s": float(mo["time_s"])}
+        self.why.setText(plainly(mo["reason"]))
+        i = self.moments.row(item)
+        self.prev_place.setEnabled(i > 0)
+        self.next_place.setEnabled(i < self.moments.count() - 1)
+        self._show_place()
+
+    def _row_chosen(self, r: int) -> None:
+        if self._filling or r < 0:
+            return
+        try:
+            f = self.fix_rows()[r]
+        except (FstkError, IndexError):
+            return
+        if self.place and self.place["first"] == f["first"] and self.place["last"] == f["last"]:
+            return
+        rects = [tuple(f["rect"])] if f.get("rect") else []
+        self.place = {"first": f["first"], "last": f["last"], "rects": rects, "reason": f["note"],
+                      "time_s": f["first"] / self.fix_ctx["fps"]}
+        self.why.setText(f"Frames {f['first']} to {f['last']}, from the list below."
+                         if f["last"] > f["first"] else f"Frame {f['first']}, from the list below.")
+        self._show_place()
+
+    def _table_changed(self) -> None:
+        if not self._filling:
+            self._update_fix_buttons()
+            r = self.fix_table.currentRow()
+            if r >= 0:
+                self._row_chosen(r)
+
+    def _add_range(self) -> None:
+        at = self.place["first"] if self.place else 1
+        self.fix_table.setCurrentCell(self.add_fix(at, at), 0)
+
+    def _remove_row(self) -> None:
+        self.fix_table.removeRow(self.fix_table.currentRow())
+        self._update_fix_buttons()
+        self._show_place()
+
+    def _step_place(self, by: int) -> None:
+        self.moments.setCurrentRow(min(max(self.moments.currentRow() + by, 0), self.moments.count() - 1))
+
+    def play_place(self) -> None:
+        if self.place:
+            self.play_moment(max(0.0, self.place["time_s"] - 2.0))
+
+    def _place_fix(self) -> dict | None:
+        """The chosen fix for the frames that are shown, if its picture can be made here (the DVD's needs a job)."""
+        r = self._row_for(self.place["first"]) if self.place else None
+        if r is None:
+            return None
+        try:
+            f = self.fix_rows()[r]
+        except (FstkError, IndexError):
+            return None
+        return f if f["action"] == "interpolate" or (f["action"] == "ld-patch" and f.get("rect") and f.get("src")) else None
+
+    def _look_key(self, first: int, last: int, fix: dict | None) -> tuple:
+        return ("place", self.result.get("deliverable_path", ""), first, last,
+                (fix["action"], tuple(fix.get("rect") or ()), fix.get("src")) if fix else None)
+
+    def _ask(self, first: int, last: int, fix: dict | None, *, soon: bool = True) -> tuple:
+        key = self._look_key(first, last, fix)
+        have = (self.look.get(self._look_key(first, last, None)) or {}).get("pictures")
+        video, ctx = self.result.get("deliverable_path", ""), self.fix_ctx
+        self.look.ask(key, lambda: read(self.services.ffmpeg_exe(), video, first, last, int(ctx["frames"] or 0) or 10**9,
+                                        ctx["fps"], fix, ctx["crop"], have, cancel=self.look.cancel), soon=soon)
+        return key
+
+    def _show_place(self) -> None:
+        self._show_choice()
+        if not self.place or not self._looked_once:
+            return
+        first, last = self.place["first"], self.place["last"]
+        plain = self.look.get(self._look_key(first, last, None))
+        fix = self._place_fix()
+        self._draw(plain or {"pictures": {}, "fixed": {}}, waiting="Reading the frames from the finished file…")
+        known = self.look.get(self._look_key(first, last, fix))
+        if known:
+            self._draw(known)
+        else:
+            if plain is None and fix is not None:
+                self._ask(first, last, None)             # the frames first, the fix after them
+            elif fix is not None:
+                self.fix_note.setText("Making a picture of the fix…")
+                self._ask(first, last, fix)
+            else:
+                self._ask(first, last, None)
+        i = self.moments.currentRow() + 1                # the next one is read ahead
+        if 0 < i < self.moments.count():
+            n = self.moments.item(i).data(Qt.ItemDataRole.UserRole)["frame"]
+            self._ask(n, n, None, soon=False)
+
+    def _looked(self, key: tuple, answer: dict) -> None:
+        if key[0] == "stretch":
+            if key[2] == self.result.get("deliverable_path", "") and key[1] < len(self.stretch_strips):
+                self.stretch_strips[key[1]].show_cells(
+                    [{"image": image(a), "label": _fmt_time(n / self.fix_ctx["fps"])[:-4], "frame": n}
+                     for n, a in sorted(answer["pictures"].items())], self.fix_ctx["aspect"], answer["problem"])
+            return
+        if not self.place:
+            return
+        first, last, fix = self.place["first"], self.place["last"], self._place_fix()
+        if key == self._look_key(first, last, fix):
+            self._draw(answer)
+        elif key == self._look_key(first, last, None):
+            self._draw(answer)
+            if fix is not None and answer["pictures"]:
+                self.fix_note.setText("Making a picture of the fix…")
+                self._ask(first, last, fix)
+
+    def _draw(self, answer: dict, waiting: str = "") -> None:
+        self._answer = answer
+        problem, aspect = answer.get("problem", ""), self.fix_ctx["aspect"]
+        if not answer["pictures"]:
+            self.around.show_cells([], aspect, problem or waiting)
+            self.near.show_cells([], aspect)
+            self.fix_note.setText("")
+            self._show_choice()
+            return
+        left, top = self.fix_ctx["crop"]
+        rects = [(x - left, y - top, w, h) for x, y, w, h in self.place["rects"]]
+        above, below = cells_for(answer, self.place["first"], self.place["last"], rects)
+        self.around.show_cells(above, aspect)
+        self.near.show_cells(below, aspect)
+        if problem:
+            self.fix_note.setText(f"No picture of the fix: {problem}.")
+        elif answer.get("made"):
+            self.fix_note.setText(f"Right: {answer['made']}. Tried on the finished file; the real one is made from the lossless "
+                                  "picture.")
+        elif self._choice_for(self.place["first"]) == "dvd":
+            self.fix_note.setText("The DVD's frame has to be looked up first: press Exact preview under “More”.")
+        else:
+            self.fix_note.setText("")
+        self._show_choice()
+
+    def _show_choice(self) -> None:
+        choice = self._choice_for(self.place["first"]) if self.place else ""
+        self.choices.setExclusive(False)
+        for key, b in self.choice_buttons.items():
+            b.setChecked(key == choice)
+        self.choices.setExclusive(bool(choice))
+        spot = self._spot() is not None
+        self.choice_buttons["before"].setEnabled(spot)
+        self.choice_buttons["after"].setEnabled(spot)
+
+    def _flip(self, i: int) -> None:
+        shown = [n for n in sorted(self._answer.get("pictures") or {})]
+        if i < len(shown):
+            self.open_flip(shown[i])
+
+    def _flip_near(self, i: int) -> None:
+        cells = cells_for(self._answer, self.place["first"], self.place["last"], [])[1] if self.place else []
+        if i < len(cells):
+            self.open_flip(cells[i]["frame"], fixed=cells[i]["label"].endswith("with the fix"))
+
+    def open_flip(self, frame: int, *, fixed: bool = False) -> Flip | None:
+        cells = flip_cells(self._answer, self.place["first"], self.place["last"])
+        at = next((i for i, c in enumerate(cells) if c["frame"] == frame and ("with the fix" in c["label"]) == fixed), 0)
+        if not cells:
+            return None
+        dlg = Flip(cells, at, self.fix_ctx["aspect"], self)
+        dlg.open()
+        return dlg
 
     def _add_fix_from_moment(self, item: QListWidgetItem) -> None:
-        mo = item.data(Qt.ItemDataRole.UserRole)
-        self.add_fix(mo["frame"], mo["frame"], note="")
+        """Redraw this flagged frame."""
+        self.moments.setCurrentItem(item)
+        self._moment_chosen(item)
+        self.choose_fix("interpolate")
 
     def add_fix(self, first: int, last: int, action: str = "interpolate", rect=None, src=None, note: str = "") -> int:
+        filling, self._filling = self._filling, True
         r = self.fix_table.rowCount()
         self.fix_table.insertRow(r)
         self.fix_table.setItem(r, 0, QTableWidgetItem(str(first)))
@@ -788,11 +1161,12 @@ class DeliveryReview(QDialog):
             box.addItem(label, key)
         idx = box.findData(action)
         box.setCurrentIndex(max(idx, 0))
-        box.currentIndexChanged.connect(lambda _i: self._update_fix_buttons())
+        box.currentIndexChanged.connect(lambda _i: (self._update_fix_buttons(), self._show_place()))
         self.fix_table.setCellWidget(r, 2, box)
         self.fix_table.setItem(r, 3, QTableWidgetItem(",".join(map(str, rect)) if rect else ""))
         self.fix_table.setItem(r, 4, QTableWidgetItem("" if src is None else str(src)))
         self.fix_table.setItem(r, 5, QTableWidgetItem(note))
+        self._filling = filling
         self._update_fix_buttons()
         return r
 
@@ -804,7 +1178,7 @@ class DeliveryReview(QDialog):
                 return it.text().strip() if it else ""
             try:
                 f = {"first": int(txt(0)), "last": int(txt(1)), "action": self.fix_table.cellWidget(r, 2).currentData(),
-                     "note": txt(5)}
+                     "note": txt(5) or BY_EYE}
                 if txt(3):
                     f["rect"] = [int(v) for v in txt(3).split(",")]
                 if txt(4):
@@ -818,6 +1192,13 @@ class DeliveryReview(QDialog):
         n = self.fix_table.rowCount()
         self.preview_button.setEnabled(n > 0)
         self.apply_fixes_button.setEnabled(n > 0 or bool(self.fix_ctx.get("fixes")))
+        self.apply_fixes_button.setText("Make the episode again with these fixes…" if n or not self.fix_ctx.get("fixes")
+                                        else "Make the episode again without the earlier fixes…")
+        self.fix_count.setText("Nothing to fix so far." if not n else f"{n} fix{'es' if n > 1 else ''} chosen.")
+        if not self._filling:
+            self._mark_moments()
+            self._show_choice()
+            self._keep_choices()
 
     def preview_fix(self) -> str | None:
         row = max(self.fix_table.currentRow(), 0)
@@ -827,9 +1208,18 @@ class DeliveryReview(QDialog):
         except (FstkError, IndexError) as exc:
             QMessageBox.warning(self, "Preview not started", str(exc))
             return None
-        self.fix_preview_text.setText("Rendering the preview… press 'Show latest preview' when the job finishes.")
-        self.plan_ready.emit(str(path))
+        self._preview_before = (self.services.latest_fix_preview(self.episode) or {}).get("created_utc")
+        self.fix_preview_text.setText("Making the exact preview. It appears here by itself; this window stays open. "
+                                      "If the episode is busy, it waits its turn (Progress and Queue tabs).")
+        self._preview_timer.start()
+        self.preview_ready.emit(str(path))
         return str(path)
+
+    def _look_for_preview(self) -> None:
+        rep = self.services.latest_fix_preview(self.episode)
+        if rep and rep.get("created_utc") != self._preview_before:
+            self._preview_timer.stop()
+            self.show_fix_preview()
 
     def show_fix_preview(self) -> None:
         rep = self.services.latest_fix_preview(self.episode)
@@ -880,6 +1270,8 @@ class DeliveryReview(QDialog):
         except FstkError as exc:
             QMessageBox.warning(self, "Re-encode not started", str(exc))
             return None
+        self.services.forget_fix_draft(self.episode)
+        self._drafting = False
         self.plan_ready.emit(str(path))
         return str(path)
 
@@ -888,6 +1280,8 @@ class DeliveryReview(QDialog):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
+        self.stretch_page = w
+        self._stretches_asked = False
         intro = QLabel("These stretches were finished on video, not film: mostly visual effects (space shots, phasers, "
                        "transporter beams, composites) and some titles. Video has a new picture 60 times a second "
                        "and no hidden film pictures to recover, so delivering them at the film's 24 a second means "
@@ -912,7 +1306,24 @@ class DeliveryReview(QDialog):
         self.stretch_button.clicked.connect(self.apply_stretches)
         lay.addWidget(self.stretch_button)
         self.stretch_cards: list[QComboBox] = []
+        self.stretch_strips: list[Row] = []
         return w
+
+    def _tab_shown(self, _i: int) -> None:
+        """The pictures are read when their tab is opened: the finished file may be on a slow network drive."""
+        page = self.tabs.currentWidget()
+        if page is self.fix_page and not self._looked_once:
+            self._looked_once = True
+            self._show_place()
+        elif page is self.stretch_page and not self._stretches_asked:
+            self._stretches_asked = True
+            for i, r in enumerate(self.stretch_rows):
+                fps, video = self.fix_ctx["fps"], self.result.get("deliverable_path", "")
+                first, n = round(r["start_s"] * fps), max(1, round(r["seconds"] * fps))
+                at = sorted({first + round((n - 1) * k / 4) for k in range(5)})
+                self.look.ask(("stretch", i, video), lambda at=at, video=video, fps=fps: {
+                    "pictures": {f: grab(self.services.ffmpeg_exe(), Path(video), f, 1, fps, cancel=self.look.cancel)[0]
+                                 for f in at}, "fixed": {}, "made": "", "problem": ""}, soon=False)
 
     def _fill_stretches(self) -> None:
         from PySide6.QtWidgets import QFrame
@@ -922,11 +1333,13 @@ class DeliveryReview(QDialog):
             item = self.stretch_layout.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
-        self.stretch_cards = []
+        self.stretch_cards, self.stretch_strips = [], []
         for i, r in enumerate(self.stretch_rows):
             card = QFrame()
             card.setFrameShape(QFrame.Shape.StyledPanel)
-            row = QHBoxLayout(card)
+            outer = QVBoxLayout(card)
+            row = QHBoxLayout()
+            outer.addLayout(row)
             text = QLabel(f"<b>{_fmt_time(r['start_s'])[:-4]}</b> · {r['seconds']:.1f} s · {r['kind']}"
                           + (f" · current encode: {r['encoded']}" if r["encoded"] else ""))
             text.setToolTip("Where the stretch starts, how long it lasts, and what the current encode used.")
@@ -945,6 +1358,12 @@ class DeliveryReview(QDialog):
             row.addWidget(text, 1)
             row.addWidget(play)
             row.addWidget(box)
+            strip = Row(110)
+            strip.setToolTip("Pictures from the start to the end of this stretch, as in the finished file.")
+            strip.setMinimumHeight(100)
+            strip.show_cells([], 1.0, "Reading the pictures…")
+            outer.addWidget(strip)
+            self.stretch_strips.append(strip)
             self.stretch_layout.addWidget(card)
             self.stretch_cards.append(box)
         if not self.stretch_rows:

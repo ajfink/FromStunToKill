@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP330 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP331 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP329 (CP327–329 pushed 2026-12-28 at the owner's request; CP318–326 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP331 (Claude): flagged frames are shown among their neighbors with the fix beside them; movement is no longer listed as a defect.
 - CP330 (Claude): the final review lists every redrawn frame, before and after; the episode report no longer fails a file over a rounded picture shape.
 - CP329 (Claude): downloads to an SSD run side by side; hard disks still take one episode at a time.
 - CP328 (Claude): RIFE redraws frames; a picture that no capture has is redrawn without asking (ADR 0047).
@@ -5947,3 +5948,13 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - Episodes made before this have no pictures; the list says so. The app's Interpolated treatment of video-shot scenes is not in the list: it has its own previews.
 - **The episode report failed S01E05 on the Mac over a rounded number:** the shape 100337:76719 is written into the file as 17:13, 0.012% away; the limit was 0.01%. It is now 0.07%, about half a pixel of picture width: a file can only name shapes with terms up to 255. The file itself was right.
 - Full suite on Linux, the real picture chain with RIFE included: 1942 passed, 2 skipped; ruff passed. Not yet run on Windows or the Mac.
+
+## CP331 — flagged frames are shown, and only those worth a look (2026-12-28)
+
+- **Owner,** on S01E10's Frame fixes tab: "I'm not sure how to actually preview the problem frames here", "if the user is being asked to review or make a decision on a visual item, it needs to be visually displayed to them in a cogent way" (now a rule in `AGENTS.md`), and "All of the identified frames in "Worst moments" look absolutely fine; it would be good to know WHY".
+- **Why they were listed:** the check marks spots that differ from both neighboring frames while those agree. The app repairs what it can; a spot whose surroundings do not match, because the picture moves, is refused. Refused spots ranked first, so the list was mostly movement. All 24 of S01E10's, looked at in an earlier encode at full size: hands, poles, glitter, ship lights.
+- `measure.dropout_strength`: a left-over spot counts as a likely dropout only when it stands out from the lines above and below (a dropout hits one line of one field), clearly more than the picture around it varies, is at least 8 pixels long, and is not found a little to the side in the next or previous frame. On 72 frames of S01E10 none of 2,343 spots passes; of streaks drawn into the same frames, 95 % of those 15 pixels or longer that the check marks do. 27 spots in 40 random frames of S02E04 and S02E09: none passes. The limits were set on S01E10. No real left-over dropout has been seen by it yet.
+- The report lists likely dropouts (plainest first), QC's intervals and sound defects. Repaired spots are no longer listed. Movement listed by older reports is left out, and the tab says how many. **What the app repairs has not changed.**
+- **New tab "2. Flagged frames"** in place of "Worst moments" and "Frame fixes": the flagged frame between two frames on either side, read from the finished file, the spot enlarged, and one button per choice. A chosen redraw (RIFE) or copied spot is shown beside it at once. A click opens a large view to flip through with the arrow keys. No reason has to be typed. Choices are kept when the window closes. Ranges, the DVD and the exact preview (a job, as before) are under "More"; that preview no longer closes the window.
+- "Video-shot scenes" shows five pictures of each scene.
+- Full suite on Linux: 1954 passed, 2 skipped, and one test added after it, run by itself: passed; ruff passed. Not yet run on Windows or the Mac.

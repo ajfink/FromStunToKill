@@ -58,6 +58,15 @@ def _rates(manifest):
     return project_rates(manifest)
 
 
+def _pixel_aspect(m) -> float:
+    """A stored pixel's width over its height in the finished file (1 when it is not measured yet)."""
+    try:
+        a, b = (int(x) for x in str(m.get("quality.sar") or "1:1").split(":"))
+    except ValueError:
+        return 1.0
+    return a / b if a > 0 and b > 0 else 1.0
+
+
 def _output_fps(manifest) -> float:
     return _rates(manifest).output_fps
 
@@ -3009,19 +3018,70 @@ class Services:
 
     # ---------------------------------------------------------------- operator frame fixes
     def fix_context(self, episode: str | EpisodeId) -> dict[str, Any]:
-        """What the frame-fix tab needs: worst moments (as frames), current fixes, whether the DVD route exists."""
+        """What the frame-fix tab needs: flagged moments (as frames), current fixes, whether the DVD route exists."""
         ws = self.workspace(episode)
         m = ws.store.load()
+        from fstk.quality.report import LIKELY, MOVEMENT
+
         d = self.profile.root("reports", ws.episode)
-        moments = []
+        moments, left_out = [], 0
         found = sorted(d.glob("episode-quality-*.json")) if d.is_dir() else []
         if found:
             for mo in json.loads(found[-1].read_text(encoding="utf-8")).get("moments", []):
+                if MOVEMENT.search(str(mo.get("reason", ""))):
+                    left_out += 1                        # a report from before CP331: these are no reason to look
+                    continue
                 moments.append({**mo, "frame": round(float(mo["time_s"]) * _output_fps(m))})
+        spots = self._marked_spots(m, d)
+        crop = m.get("quality.crop") or {}
+        for mo in moments:
+            if str(mo.get("reason", "")).startswith((LIKELY, "one-frame defect")):
+                mo["rects"] = spots.get(mo["frame"], [])
         return {"moments": moments, "fixes": list(m.get("video.manual_fixes") or []),
-                "frames": m.get("video.frames"),
+                "frames": m.get("video.frames"), "fps": _output_fps(m), "aspect": _pixel_aspect(m), "left_out": left_out,
+                "crop": (int(crop.get("left") or 0), int(crop.get("top") or 0)),
+                "report": found[-1].name if found else "",
                 "dvd": bool(m.get("mode.dvd_reference_available") is True and m.get("video.dvd_alignment")
                             and m.artifact("dvd"))}
+
+    @staticmethod
+    def _marked_spots(m, reports: Path) -> dict[int, list[tuple[int, int, int, int]]]:
+        """Where the quality check saw something, per delivered frame (x, y, w, h in the full picture): only the likely
+        dropouts where the report says which those are."""
+        art = m.artifact("quality_video_report") or {}
+        try:
+            drop = json.loads((reports / art["name"]).read_text(encoding="utf-8")).get("dropouts") or {} \
+                if art.get("name") else {}
+            out: dict[int, list[tuple[int, int, int, int]]] = {}
+            for r in drop.get("residual") or []:
+                if "likely_count" in drop and not r.get("strength"):
+                    continue
+                out.setdefault(int(r["frame"]), []).append((int(r["x"]), int(r["y"]), int(r["w"]), int(r["h"])))
+            return out
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}
+
+    def ffmpeg_exe(self) -> str:
+        return str(self.profile.tool("ffmpeg"))
+
+    def fix_draft(self, episode: str | EpisodeId, report: str) -> dict[str, Any] | None:
+        """Frame fixes chosen in the final review and not yet applied, if they were chosen from this quality report."""
+        try:
+            doc = json.loads((self.workspace(episode).state_dir / "fix-draft.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return doc if isinstance(doc, dict) and doc.get("report") == report else None
+
+    def keep_fix_draft(self, episode: str | EpisodeId, report: str, fixes: list[dict[str, Any]], seen: list[int]) -> None:
+        from fstk.core.fsio import atomic_write_json
+
+        with contextlib.suppress(OSError):               # a convenience: never in the way of the review
+            atomic_write_json(self.workspace(episode).state_dir / "fix-draft.json",
+                              {"report": report, "fixes": fixes, "seen": seen})
+
+    def forget_fix_draft(self, episode: str | EpisodeId) -> None:
+        with contextlib.suppress(OSError):
+            (self.workspace(episode).state_dir / "fix-draft.json").unlink(missing_ok=True)
 
     def redrawn_frames(self, episode: str | EpisodeId) -> dict[str, Any]:
         """Every range of frames that a fix replaced in the current picture, whoever asked for it, for the Redrawn
@@ -3035,12 +3095,7 @@ class Services:
             doc = json.loads((root / art["name"]).read_text(encoding="utf-8")) if art.get("name") else {}
         except (OSError, ValueError):
             doc = {}
-        try:
-            a, b = (int(x) for x in str(m.get("quality.sar") or "1:1").split(":"))
-            aspect = a / b if a > 0 and b > 0 else 1.0
-        except ValueError:
-            aspect = 1.0
-        fps = _output_fps(m)
+        aspect, fps = _pixel_aspect(m), _output_fps(m)
 
         def there(name: str | None) -> str | None:
             return str(root / name) if name and (root / name).is_file() else None

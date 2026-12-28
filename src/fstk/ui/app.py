@@ -2902,6 +2902,7 @@ class MainWindow(QMainWindow):
             return None
         dlg = DeliveryReview(self.services, self.episode, actor=self.actor, parent=self)
         dlg.plan_ready.connect(lambda path: self.run_from_window(path, "Your choices are being applied", dlg))
+        dlg.preview_ready.connect(self.run_preview)
         dlg.decided.connect(self.on_delivery_decided)
         dlg.open()
         return dlg
@@ -2918,6 +2919,11 @@ class MainWindow(QMainWindow):
             self.set_banner(f"{what} — the work has started. Follow it on the Progress tab.", "good")
         else:
             self.set_banner(f"{what} — queued: it starts as soon as the current run ends.", "info")
+
+    def run_preview(self, path: str) -> None:
+        """Short work a review window asked for: that window stays open and shows the result itself."""
+        if not self._supersede(path, "The preview"):
+            self.start_plan(path)
 
     def _supersede(self, path: str, what: str) -> bool:
         """The episode already has work running or waiting with another plan: the queue would keep that and drop this

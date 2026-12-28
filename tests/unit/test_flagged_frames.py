@@ -1,0 +1,222 @@
+"""A person who is asked to judge a frame sees it among the frames around it (CP331)."""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+
+import numpy as np
+import pytest
+
+from fstk.core.errors import ToolError
+from fstk.quality import look, measure
+from fstk.stages.quality import _boxes
+
+W, H, FPS = 160, 120, 24000 / 1001
+needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs FFmpeg")
+
+
+def _film(path, count=60):
+    """Frame n is a flat gray of 40 + 2n, with a bright box so that neighbors look alike."""
+    data = bytearray()
+    for n in range(count):
+        f = np.full((H, W, 3), 40 + 2 * (n % 100), np.uint8)
+        f[40:80, 40:100] = 230
+        data += f.tobytes()
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", "24000/1001",
+                    "-i", "-", "-c:v", "ffv1", "-pix_fmt", "bgr0", str(path)], input=bytes(data), check=True)
+    return path
+
+
+@needs_ffmpeg
+def test_the_frames_asked_for_are_the_frames_shown(tmp_path):
+    film = _film(tmp_path / "x.mkv")
+    for first in (0, 1, 30, 57):
+        got = look.grab("ffmpeg", film, first, 3, FPS)
+        assert [int(f[0, 0, 0]) for f in got] == [40 + 2 * n for n in range(first, min(first + 3, 60))]
+    with pytest.raises(ToolError, match="cannot be reached"):
+        look.grab("ffmpeg", tmp_path / "gone.mkv", 1, 1, FPS)
+
+
+def test_which_frames_are_shown():
+    assert look.shown(10, 10, 100) == [8, 9, 10, 11, 12]
+    assert look.shown(0, 1, 100) == [0, 1, 2, 3] and look.shown(99, 99, 100) == [97, 98, 99]
+    assert look.shown(10, 50, 100) == [8, 9, 10, 30, 50, 51, 52]
+    assert look.runs([8, 9, 10, 30, 50, 51]) == [(8, 3), (30, 1), (50, 2)]
+
+
+def test_the_marked_spot_becomes_one_even_rectangle():
+    assert look.spot([(11, 21, 9, 3)], 720, 480) == (8, 18, 14, 8)
+    assert look.spot([(0, 0, 5, 3)], 720, 480) == (0, 0, 8, 6)
+    assert look.spot([(0, 0, 10, 4), (700, 470, 10, 4)], 720, 480) is None and look.spot([], 720, 480) is None
+
+
+def test_a_copied_spot_is_tried_on_the_picture_with_the_crop_taken_off():
+    pics = {n: np.full((40, 60, 3), n, np.uint8) for n in (9, 10, 11)}
+    got, made = look.with_fix(pics, {"first": 10, "last": 10, "action": "ld-patch", "rect": [20, 14, 8, 6], "src": 1}, (8, 4))
+    a = got[10]
+    assert "after" in made and (a[10:16, 12:20] == 11).all() and int((a != 10).any(2).sum()) == 48
+    assert (pics[10] == 10).all()                                  # the frame as captured is not touched
+
+
+def test_a_frame_beside_a_cut_is_not_redrawn():
+    y, x = np.mgrid[0:H, 0:W]
+    a, b = ((np.sin(v / 9) * 100 + 120).astype(np.uint8)[..., None].repeat(3, 2) for v in (x, y))
+    with pytest.raises(ToolError, match="different shots"):
+        look.with_fix({9: a, 10: a, 11: b}, {"first": 10, "last": 10, "action": "interpolate"}, (0, 0))
+
+
+# ---------------------------------------------------------------- what is a dropout, and what is the picture
+def _scene(shift=0.0):
+    """A dark still place on the left, a lit pole and a row of small lights that move by ``shift`` on the right."""
+    y, x = np.mgrid[0:200, 0:300].astype(np.float32)
+    img = 50 + 8 * np.sin(x / 31) + 6 * np.cos(y / 23)
+    img += 120 * np.exp(-(((x - 180 - shift - y * 0.4) / 4) ** 2))
+    for k in range(8):
+        img += 110 * np.exp(-(((x - 60 - shift - k * 9) / 2) ** 2) - (((y - 170) / 0.7) ** 2))
+    return img + np.random.default_rng(abs(int(shift * 7)) + (shift < 0)).normal(0, 1.2, img.shape).astype(np.float32)
+
+
+def _strengths(p, c, n):
+    m = measure.dropout_mask(p, c, n)
+    return [(b, measure.dropout_strength(p, c, n, m, b)) for b in _boxes(m)]
+
+
+def test_a_streak_on_a_line_is_a_dropout_and_movement_is_not():
+    p, c, n = _scene(-9), _scene(0), _scene(9)
+    moving = _strengths(p, c, n)
+    assert moving and not any(s for _b, s in moving)               # the check marks the movement; none of it is a dropout
+    c[60, 30:62] = 235
+    c[62, 34:58] = 235                                             # two lines of one field, as a dropout leaves them
+    real = [(b, s) for b, s in _strengths(p, c, n) if s]
+    assert len(real) == 1 and real[0][0].y <= 60 <= real[0][0].y + real[0][0].h and real[0][1] > 1000
+
+
+def test_a_thick_flash_is_part_of_the_picture():
+    p, c, n = _scene(0), _scene(0), _scene(0)
+    c[60:66, 30:62] = 235                                          # every line of both fields
+    assert not any(s for _b, s in _strengths(p, c, n))
+
+
+# ---------------------------------------------------------------- the window
+@pytest.fixture
+def window(tmp_path, qtbot, monkeypatch):
+    from fstk.ui import reviews
+    from fstk.ui.services import Services
+    from tests.unit.test_review_windows import _delivery_env, efm
+
+    prof, ws, _report = _delivery_env(tmp_path, {"pass": 2, "fail": 0, "failed_gates": [], "unverified_gates": []}, no_dvd=True)
+    _film(tmp_path / "x.mkv")
+    root = prof.root("reports", efm.EP)
+    (root / "episode-quality-20261228t000000.json").write_text(json.dumps(
+        {"episode": "DS9:S01E20", "verdict": "REVIEW", "counts": {"PASS": 0, "NOTE": 0, "FLAG": 1, "FAIL": 0}, "rows": [], "moments": [
+            {"time_s": 0.5, "reason": "one-frame defect left as captured (best surround match 9 exceeds 2 (motion or scene change))"},
+            {"time_s": 1.0, "reason": "likely disc dropout left as captured (no clean surround to compare)", "score": 100},
+            {"time_s": 2.0, "reason": "QC: black frames", "score": 90}]}))
+    (root / "vq.json").write_text(json.dumps({"dropouts": {"likely_count": 1, "residual_count": 2, "residual": [
+        {"frame": 24, "x": 58, "y": 54, "w": 20, "h": 3, "strength": 900.0, "reason": ""}, {"frame": 24, "x": 0, "y": 0, "w": 9, "h": 1}]}}))
+    with ws.store.transaction(by="t", reason="setup") as m:
+        m.set_artifact("quality_video_report", root="reports", name="vq.json")
+        m.set("video.frames", 60, by="t")
+        m.set("quality.crop", {"left": 8, "top": 4, "right": 0, "bottom": 0}, by="t")
+    monkeypatch.setattr(Services, "ffmpeg_exe", lambda self: "ffmpeg")
+
+    def make():
+        dlg = reviews.DeliveryReview(Services(prof), "DS9:S01E20", actor="op")
+        qtbot.addWidget(dlg)
+        return dlg
+    return make
+
+
+@needs_ffmpeg
+@pytest.mark.gui
+def test_a_flagged_frame_is_shown_among_its_neighbors_without_pressing_anything(window, qtbot):
+    from tests.unit.test_tooltips import _none_missing
+
+    dlg = window()
+    assert dlg.moments.count() == 2 and "1 place that an older version listed" in dlg.fix_intro.text()
+    dlg.tabs.setCurrentWidget(dlg.fix_page)
+    qtbot.waitUntil(lambda: bool(dlg.around._cells), timeout=20000)
+    assert [c["frame"] for c in dlg.around._cells] == [22, 23, 24, 25, 26]
+    assert [c["label"] for c in dlg.around._cells][2] == "24  flagged" and dlg.around._cells[2]["marks"] == [(50, 50, 20, 3)]
+    assert [c["label"] for c in dlg.near._cells] == ["23  before", "24  flagged", "25  after"]
+    assert "disc dropout" in dlg.why.text() and "not looked at yet" in dlg.moments.item(0).text()
+    _none_missing(dlg, "flagged frames")
+    big = dlg.open_flip(24)
+    assert big.at == 2 and "24" in big.cells[big.at]["label"]
+    big.step(1)
+    assert big.cells[big.at]["frame"] == 25
+    big.close()
+    dlg.close()
+
+
+@needs_ffmpeg
+@pytest.mark.gui
+def test_one_press_chooses_shows_the_fix_and_survives_closing_the_window(window, qtbot):
+    dlg = window()
+    dlg.tabs.setCurrentWidget(dlg.fix_page)
+    qtbot.waitUntil(lambda: bool(dlg.around._cells), timeout=20000)
+    dlg.choice_buttons["before"].click()
+    qtbot.waitUntil(lambda: len(dlg.near._cells) == 4, timeout=20000)
+    assert dlg.near._cells[3]["label"] == "24  with the fix" and "frame before" in dlg.fix_note.text()
+    (fix,) = dlg.fix_rows()
+    assert fix["action"] == "ld-patch" and fix["rect"] == [56, 52, 24, 8] and fix["src"] == -1 and len(fix["note"]) >= 8
+    dlg.next_place.click()
+    dlg.choice_buttons["leave"].click()
+    assert [dlg.moments.item(i).text()[0] for i in range(2)] == ["✓", "✓"] and dlg.fix_count.text() == "1 fix chosen."
+    dlg.close()
+    again = window()
+    assert again.fix_rows() == [fix] and "leave as it is" in again.moments.item(1).text()
+    again.moments.setCurrentRow(0)
+    again.choose_fix("leave")
+    assert not again.fix_rows() and not again.apply_fixes_button.isEnabled()
+    again.close()
+
+
+@pytest.mark.gui
+def test_a_finished_file_that_is_out_of_reach_is_said_not_raised(window, qtbot, tmp_path):
+    dlg = window()
+    dlg.result["deliverable_path"] = str(tmp_path / "gone.mkv")
+    dlg.tabs.setCurrentWidget(dlg.fix_page)
+    qtbot.waitUntil(lambda: "cannot be reached" in dlg.around._text, timeout=20000)
+    dlg.close()
+
+
+@pytest.mark.gui
+def test_the_exact_preview_leaves_the_window_open_and_appears_by_itself(window, qtbot, tmp_path):
+    from PIL import Image
+
+    dlg = window()
+    dlg.choose_fix("interpolate")
+    asked = []
+    dlg.preview_ready.connect(asked.append)
+    dlg._preview_timer.setInterval(20)
+    dlg.preview_fix()
+    assert asked and dlg._preview_timer.isActive()
+    Image.new("RGB", (40, 20)).save(tmp_path / "c.png")
+    root = dlg.services.profile.root("reports", dlg.services.workspace(dlg.episode).episode)
+    (root / "fix-preview-20261228t000001.json").write_text(json.dumps(
+        {"created_utc": "now", "fix": {"first": 24, "last": 24, "action": "interpolate"}, "strips": {"captured": str(tmp_path / "c.png")}}))
+    qtbot.waitUntil(lambda: not dlg._preview_timer.isActive(), timeout=5000)
+    assert "Top: as captured" in dlg.fix_preview_text.text()
+    dlg.close()
+
+
+@needs_ffmpeg
+@pytest.mark.gui
+def test_a_video_shot_scene_shows_pictures_from_its_start_to_its_end(tmp_path, qtbot, monkeypatch):
+    from fstk.ui import reviews
+    from fstk.ui.services import Services
+    from tests.unit.test_review_windows import _delivery_env, _with_stretches
+
+    prof, ws, _report = _delivery_env(tmp_path, {"pass": 2, "fail": 0, "failed_gates": [], "unverified_gates": []}, no_dvd=True)
+    _with_stretches(prof, ws, tmp_path)
+    monkeypatch.setattr(Services, "ffmpeg_exe", lambda self: "ffmpeg")
+    _film(tmp_path / "x.mkv", 520)
+    dlg = reviews.DeliveryReview(Services(prof), "DS9:S01E20", actor="op")
+    qtbot.addWidget(dlg)
+    assert dlg.stretch_strips and not dlg.stretch_strips[0]._cells             # read when the tab is opened, not before
+    dlg.tabs.setCurrentWidget(dlg.stretch_page)
+    qtbot.waitUntil(lambda: bool(dlg.stretch_strips[0]._cells), timeout=20000)
+    assert len(dlg.stretch_strips[0]._cells) == 5
+    dlg.close()

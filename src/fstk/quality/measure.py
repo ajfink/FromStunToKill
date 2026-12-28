@@ -181,6 +181,48 @@ def dropout_mask(prev: np.ndarray, cur: np.ndarray, nxt: np.ndarray, *, threshol
     return opened.astype(bool)
 
 
+#: What a left-over disc dropout looks like in a finished frame, against movement, sparkle and small lights, which the
+#: mask above also picks up. Measured 2026-12-28 (S01E10, 72 frames of which every marked spot was looked at or came from the
+#: same shots: 2,343 spots, none passes; dropouts drawn into the same frames: 95 % of those 15 or more pixels wide pass).
+ALONE = 0.7                  # it stands out from the lines above and below as much as from the frames around it: a dropout
+                             # hits one line of one field, and the lines next to it belong to the other field
+OVER_TEXTURE = 1.5           # ... and more than the picture around it varies from line to line
+OVER_CHANGE = 2.0            # ... and more than the picture around it changes from frame to frame
+NOT_MOVED = 0.5              # the same shape is not found a little to the side in the frame before or after
+MIN_LENGTH = 8               # pixels; shorter ones are too small to see for one frame
+
+
+def dropout_strength(prev: np.ndarray, cur: np.ndarray, nxt: np.ndarray, mask: np.ndarray, d: Dropout) -> float:
+    """How plainly a marked spot is a disc dropout (its difference in 8-bit codes times its length), or 0 when it is more
+    likely part of the picture. ``mask``: ``dropout_mask`` of these three frames; ``d``: one spot's box in it."""
+    h, w = cur.shape
+    y0, y1 = max(1, d.y - 6), min(h - 1, d.y + d.h + 6)
+    x0, x1 = max(0, d.x - 10), min(w, d.x + d.w + 10)
+    spot = mask[y0:y1, x0:x1]
+    length = int(spot.sum(1).max()) if spot.size else 0
+    if length < MIN_LENGTH:
+        return 0.0
+    c = cur[y0 - 1:y1 + 1, x0:x1].astype(np.float32)
+    around = (prev[y0:y1, x0:x1].astype(np.float32) + nxt[y0:y1, x0:x1].astype(np.float32)) / 2
+    lines = np.abs(c[1:-1] - (c[:-2] + c[2:]) / 2)
+    change = np.abs(c[1:-1] - around)
+    ring = cv2.dilate(spot.astype(np.uint8), np.ones((3, 5), np.uint8)) == 0
+    if not ring.any():
+        return 0.0
+    line, diff = float(lines[spot].mean()), float(change[spot].mean())
+    if (line < ALONE * diff or line < OVER_TEXTURE * max(float(np.percentile(lines[ring], 90)), 1.5)
+            or diff < OVER_CHANGE * max(float(np.percentile(change[ring], 90)), 1.5)):
+        return 0.0
+    ty0, ty1, tx0, tx1 = max(0, d.y - 1), min(h, d.y + d.h + 1), max(0, d.x - 2), min(w, d.x + d.w + 2)
+    shape = cur[ty0:ty1, tx0:tx1].astype(np.float32)
+    best = here = np.inf
+    for other in (prev, nxt):
+        area = other[max(0, ty0 - 5):ty1 + 5, max(0, tx0 - 28):tx1 + 28].astype(np.float32)
+        best = min(best, float(cv2.matchTemplate(area, shape, cv2.TM_SQDIFF).min()))
+        here = min(here, float(((other[ty0:ty1, tx0:tx1].astype(np.float32) - shape) ** 2).sum()))
+    return 0.0 if best < NOT_MOVED * max(here, 1.0) else round(diff * length, 1)
+
+
 def dropouts(prev: np.ndarray, cur: np.ndarray, nxt: np.ndarray, **kw) -> list[Dropout]:
     mask = dropout_mask(prev, cur, nxt, **kw)
     if not mask.any():

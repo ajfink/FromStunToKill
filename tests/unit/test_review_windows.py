@@ -306,7 +306,10 @@ def test_delivery_review_frame_fix_tab_previews_and_applies(tmp_path, qtbot, mon
     monkeypatch.setattr(reviews.QMessageBox, "warning", lambda *a: warnings.append(a[2]))
     plans = []
     dlg.plan_ready.connect(plans.append)
-    dlg.preview_fix()                                              # no note yet → refused
+    dlg.preview_ready.connect(plans.append)
+    assert dlg.fix_table.item(0, 5).text() == "dropout left as captured"       # nobody has to type a reason (CP331)
+    dlg.fix_table.item(0, 5).setText("short")
+    dlg.preview_fix()                                              # but one too short to mean anything is refused
     assert warnings and "8 characters" in warnings[0] and not plans
     dlg.fix_table.item(0, 5).setText("dropout streak across the console")
     dlg.preview_fix()
@@ -371,7 +374,7 @@ def test_delivery_marks_move_on_to_the_next_chunk_and_show_on_the_timeline(tmp_p
     # numbered steps, the counter and what each ending does (UI plan #15)
     assert dlg.windowTitle().startswith("Sync check and approval") and dlg.sync_count.text().startswith("3 of 3")
     assert [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())][:3] == [
-        "1. Playback", "2. Worst moments (optional)", "3. Video-shot scenes (optional)"]
+        "1. Playback", "2. Flagged frames (optional)", "3. Video-shot scenes (optional)"]
     assert "nothing runs by itself" in dlg.endings.text()
     dlg.show()
     assert dlg.decide("APPROVED") and not dlg.isVisible()          # approving closes the window

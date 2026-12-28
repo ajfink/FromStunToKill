@@ -70,6 +70,9 @@ docs/  DEVLOG.md, adr/, findings/, specs/, archive/
 - New architectural decisions get an ADR in `docs/adr/NNNN-title.md`.
 - Start tools only through `fstk.tools.process` (`run`, `run_pipeline`, `Stream`), and name them in the stage's `tools`
   (ADR 0039; tests check both).
+- **Who is asked to judge a picture sees it** (owner, 2026-12-28): a review shows the frames in question among the good frames
+  around them, the flagged ones marked, at once and without starting a job. Never only a frame number or a reason text. And list
+  only what is worth a person's look.
 - **US English** in everything a person reads (app text, messages, docs, comments): color, center, program, gray,
   behavior, canceled, analyze, -ize (owner, 2026-12-17). Data keys, stage ids, file and schema names that already
   use UK spelling (`programme-start`, `video.programme_start`, status `cancelled`) stay as they are: renaming them

@@ -1,6 +1,6 @@
 """``episode-report``: the per-episode quality report, saved next to the deliverable.
 
-Collects the video-quality, audio-quality and QC results, ranks the worst moments, and renders a contact sheet
+Collects the video-quality, audio-quality and QC results, ranks the moments worth a look, and renders a contact sheet
 of them from the delivered file. It measures nothing and changes nothing; it exists so the final review (and the
 owner, later) can see the whole quality picture in one place. Missing inputs are reported, never invented.
 """
@@ -75,8 +75,8 @@ class EpisodeReport(Stage):
     id = "episode-report"
     tools = ("ffmpeg",)
     title = "Per-episode quality report and contact sheet"
-    description = ("Gathers the quality and QC results into one report next to the deliverable, ranks the worst "
-                   "moments and renders a contact sheet of them. Read-only with respect to the media.")
+    description = ("Gathers the quality and QC results into one report next to the deliverable, ranks the "
+                   "moments worth a look and renders a contact sheet of them. Read-only with respect to the media.")
     requires = (ValueSet("video.frames"), ValueSet("video.duration_s"))
     writes = ("quality.verdict",)
     writes_artifacts = ("episode_quality_report", "episode_contact_sheet")
@@ -138,7 +138,7 @@ class EpisodeReport(Stage):
                            source_rows=source_rows, extra_rows=[efm] if efm else [],
                            selection=selection if digital else None)
         rep["delivered_tags"] = tags
-        ctx.report(0.3, "contact sheet of the worst moments")
+        ctx.report(0.3, "contact sheet of the flagged moments")
         n = contact.contact_sheet(ctx.tool("ffmpeg"), Path(d["deliverable"]), rep["moments"], Path(d["png"]))
         if n:
             rep["contact_sheet"] = d["png"]

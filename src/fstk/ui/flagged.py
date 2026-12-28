@@ -1,0 +1,270 @@
+"""The "Flagged frames" tab of the final review: each flagged frame between the frames around it, with the marked spot
+enlarged and, once a fix is chosen, how the frame would look with it. Owner's rule (2026-12-28): a person who is asked
+to judge a picture sees it, among good ones, without starting anything first.
+
+``Look`` reads the frames from the finished file on a thread of its own; ``Row`` shows pictures side by side;
+``Flip`` is the large view in which the arrow keys flip through them.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+from collections import OrderedDict
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtCore import QObject, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QImage, QKeyEvent, QPainter, QPen
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+
+from fstk.quality import look
+
+LOG = logging.getLogger("fstk.ui.flagged")
+FLAG = QColor("#e53935")
+FIXED = QColor("#43a047")
+KEEP = 40                    # looks kept in memory: seven frames are about 8 MB
+
+
+class Look(QObject):
+    """Reads what a person asks to see, newest wish first. ``ready`` brings (key, answer) back on the window's thread;
+    the answer has ``pictures`` {frame: array}, ``fixed`` {frame: array}, ``made`` and ``problem``."""
+
+    ready = Signal(object, object)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._known: OrderedDict = OrderedDict()
+        self._wish: list = []
+        self._go = threading.Condition()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def get(self, key):
+        return self._known.get(key)
+
+    def ask(self, key, work, *, soon: bool = True) -> None:
+        """``work()`` gives the answer. ``soon`` False: only when nothing else is wanted (the next frame in the list)."""
+        with self._go:
+            if self._stop.is_set() or key in self._known:
+                return
+            self._wish = [w for w in self._wish if w[0] != key and (not soon or not w[2])]
+            self._wish.insert(0 if soon else len(self._wish), (key, work, soon))
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._run, name="look-at-frames", daemon=True)
+                self._thread.start()
+            self._go.notify()
+
+    @property
+    def cancel(self) -> threading.Event:
+        return self._stop
+
+    def close(self) -> None:
+        with self._go:
+            self._stop.set()
+            self._go.notify()
+
+    def _run(self) -> None:
+        while True:
+            with self._go:
+                while not self._wish and not self._stop.is_set():
+                    self._go.wait()
+                if self._stop.is_set():
+                    return
+                key, work, _soon = self._wish.pop(0)
+            try:
+                answer = work()
+            except Exception as exc:                     # shown in the window, never raised in a thread
+                LOG.info("not shown: %s: %s", key, exc)
+                answer = {"pictures": {}, "fixed": {}, "made": "", "problem": str(exc)}
+            if self._stop.is_set():
+                return
+            with self._go:
+                if not answer.get("problem"):
+                    self._known[key] = answer
+                    while len(self._known) > KEEP:
+                        self._known.popitem(last=False)
+            try:
+                self.ready.emit(key, answer)
+            except RuntimeError:                         # the window has closed
+                return
+
+
+def read(ffmpeg: str, video: str, first: int, last: int, frames: int, fps: float, fix: dict | None, crop: tuple[int, int],
+         have: dict | None = None, cancel=None) -> dict:
+    """What ``Look`` runs: the frames around a range, and the range with ``fix``. ``have``: pictures already read."""
+    pictures = dict(have or {})
+    if not pictures:
+        for a, n in look.runs(look.shown(first, last, frames)):
+            pictures.update({a + i: img for i, img in enumerate(look.grab(ffmpeg, Path(video), a, n, fps, cancel=cancel))})
+    out = {"pictures": pictures, "fixed": {}, "made": "", "problem": ""}
+    if fix:
+        try:
+            out["fixed"], out["made"] = look.with_fix(pictures, fix, crop)
+        except Exception as exc:                         # the frames themselves are still worth seeing
+            out["problem"] = str(exc)
+    return out
+
+
+def image(a: np.ndarray) -> QImage:
+    a = np.ascontiguousarray(a)
+    h, w = a.shape[:2]
+    return QImage(a.data, w, h, w * 3, QImage.Format.Format_RGB888).copy()
+
+
+class Row(QWidget):
+    """Pictures side by side, as large as fits, each with a line under it. ``cells``: dicts with ``image``, ``label``,
+    ``color`` (a frame around it), ``marks`` (rectangles in the picture's pixels) and ``frame``."""
+
+    clicked = Signal(int)
+
+    def __init__(self, height: int, parent=None):
+        super().__init__(parent)
+        self._cells: list[dict] = []
+        self._aspect, self._text = 1.0, ""
+        self._hint = height
+        self.setMinimumHeight(height // 2)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    def sizeHint(self) -> QSize:
+        return QSize(700, self._hint)
+
+    def show_cells(self, cells: list[dict], aspect: float, text: str = "") -> None:
+        self._cells, self._aspect, self._text = cells, aspect or 1.0, text
+        self.setCursor(Qt.CursorShape.PointingHandCursor if cells else Qt.CursorShape.ArrowCursor)
+        self.update()
+
+    def _places(self) -> list[QRectF]:
+        n = len(self._cells)
+        if not n:
+            return []
+        line, gap = self.fontMetrics().height() + 6, 6
+        room_w, room_h = (self.width() - gap * (n - 1)) / n, self.height() - line
+        out = []
+        img = self._cells[0]["image"]
+        w, h = max(1.0, img.width() * self._aspect), max(1, img.height())
+        k = max(0.01, min(room_w / w, room_h / h))
+        left = (self.width() - (w * k * n + gap * (n - 1))) / 2
+        for i in range(n):
+            out.append(QRectF(left + i * (w * k + gap), 0, w * k, h * k))
+        return out
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        if not self._cells:
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, self._text)
+            return
+        for cell, at in zip(self._cells, self._places(), strict=True):
+            img: QImage = cell["image"]
+            p.drawImage(at, img)
+            sx, sy = at.width() / img.width(), at.height() / img.height()
+            for x, y, w, h in cell.get("marks", []):
+                p.setPen(QPen(FLAG, 1.5))
+                p.drawRect(QRectF(at.x() + x * sx - 4, at.y() + y * sy - 4, w * sx + 8, h * sy + 8).intersected(at))
+            if cell.get("color"):
+                p.setPen(QPen(cell["color"], 3))
+                p.drawRect(at.adjusted(1.5, 1.5, -1.5, -1.5))
+            p.setPen(self.palette().windowText().color())
+            font = p.font()
+            font.setBold(bool(cell.get("color")))
+            p.setFont(font)
+            p.drawText(QRectF(at.x() - 3, at.bottom() + 2, at.width() + 6, self.fontMetrics().height() + 4),
+                       Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
+                       self.fontMetrics().elidedText(cell["label"], Qt.TextElideMode.ElideRight, int(at.width())))
+
+    def mousePressEvent(self, event) -> None:
+        for i, at in enumerate(self._places()):
+            if at.contains(event.position()):
+                self.clicked.emit(i)
+                return
+
+
+class Flip(QDialog):
+    """One picture at a time, large. The arrow keys flip through them in place, which shows a bad frame at once."""
+
+    def __init__(self, cells: list[dict], at: int, aspect: float, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Flip through the frames")
+        self.cells, self.at = cells, at
+        self.picture = Row(560)
+        self.picture.setToolTip("The frame at the largest size that fits. Use the arrow keys to flip through the frames.")
+        self._aspect = aspect
+        self.back, self.forward = QPushButton("◀  Frame before"), QPushButton("Frame after  ▶")
+        self.back.setToolTip("Show the frame before this one (left arrow key).")
+        self.forward.setToolTip("Show the frame after this one (right arrow key).")
+        self.back.clicked.connect(lambda: self.step(-1))
+        self.forward.clicked.connect(lambda: self.step(1))
+        close = QPushButton("Close")
+        close.setToolTip("Close this view.")
+        close.clicked.connect(self.accept)
+        for b in (self.back, self.forward, close):
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)          # the arrow keys belong to the pictures
+        bar = QHBoxLayout()
+        bar.addWidget(self.back)
+        bar.addWidget(self.forward)
+        bar.addWidget(QLabel("Arrow keys: flip through the frames"))
+        bar.addStretch(1)
+        bar.addWidget(close)
+        lay = QVBoxLayout(self)
+        lay.addWidget(self.picture, 1)
+        lay.addLayout(bar)
+        self.resize(900, 720)
+        self.step(0)
+
+    def step(self, by: int) -> None:
+        self.at = min(max(self.at + by, 0), len(self.cells) - 1)
+        self.picture.show_cells([{**self.cells[self.at], "marks": []}], self._aspect)
+        self.back.setEnabled(self.at > 0)
+        self.forward.setEnabled(self.at < len(self.cells) - 1)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
+            self.step(-1 if event.key() == Qt.Key.Key_Left else 1)
+        else:
+            super().keyPressEvent(event)
+
+
+def close_up(rects: list[tuple[int, int, int, int]], width: int, height: int) -> tuple[int, int, int, int]:
+    """The part of the picture to enlarge: the marked spots with room around them, in the picture's own shape; all of it
+    when nothing is marked."""
+    if not rects:
+        return 0, 0, width, height
+    x0, y0 = min(r[0] for r in rects), min(r[1] for r in rects)
+    x1, y1 = max(r[0] + r[2] for r in rects), max(r[1] + r[3] for r in rects)
+    k = min(1.0, max((x1 - x0 + 40) / width, (y1 - y0 + 40) / height, 0.2))
+    w, h = round(width * k), round(height * k)
+    x = min(max(0, (x0 + x1 - w) // 2), width - w)
+    y = min(max(0, (y0 + y1 - h) // 2), height - h)
+    return x, y, w, h
+
+
+def cells_for(answer: dict, first: int, last: int, rects: list[tuple[int, int, int, int]]) -> tuple[list[dict], list[dict]]:
+    """The two rows for one range: the frames around it, and the marked spot enlarged (before, flagged, after, fixed)."""
+    pics, fixed = answer["pictures"], answer["fixed"]
+    top = []
+    for n in sorted(pics):
+        bad = first <= n <= last
+        top.append({"image": image(pics[n]), "frame": n, "color": FLAG if bad else None, "marks": rects if bad else [],
+                    "label": f"{n}  flagged" if bad else str(n)})
+    near = [(n, pics[n], label, None) for n, label in ((first - 1, "before"), (first, "flagged"), (last + 1, "after"))
+            if n in pics]
+    if first in fixed:
+        near.append((first, fixed[first], "with the fix", FIXED))
+    below = []
+    for n, a, label, color in near:
+        x, y, w, h = close_up(rects, a.shape[1], a.shape[0])
+        below.append({"image": image(a[y:y + h, x:x + w]), "frame": n, "color": FLAG if label == "flagged" else color,
+                      "label": f"{n}  {label}"})
+    return top, below
+
+
+def flip_cells(answer: dict, first: int, last: int) -> list[dict]:
+    """Whole frames for the large view, in order; a fixed frame follows the frame it replaces."""
+    out = []
+    for n in sorted(answer["pictures"]):
+        bad = first <= n <= last
+        out.append({"image": image(answer["pictures"][n]), "frame": n, "color": FLAG if bad else None,
+                    "label": f"Frame {n}, flagged" if bad else f"Frame {n}"})
+        if n in answer["fixed"]:
+            out.append({"image": image(answer["fixed"][n]), "frame": n, "color": FIXED, "label": f"Frame {n}, with the fix"})
+    return out

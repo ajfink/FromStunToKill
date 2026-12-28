@@ -1,6 +1,6 @@
 """The "Redrawn frames" tab of the final review: every frame a fix replaced, as captured beside as redrawn.
 
-Shows only. Choosing a fix, and undoing one, stays in the Frame fixes tab.
+Shows only. Choosing a fix, and undoing one, stays in the Flagged frames tab.
 """
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ class RedrawnFrames(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         self.intro = QLabel("Every frame that was replaced in this episode, by you or by the app. The pictures are from "
                             "before the picture is finished (crop, color, cleanup). To change one, add its frame in the "
-                            "Frame fixes tab: your choice there wins." if self.rows else "No frame of this episode was redrawn or replaced.")
+                            "Flagged frames tab: your choice there wins." if self.rows else "No frame of this episode was redrawn or replaced.")
         self.intro.setWordWrap(True)
         lay.addWidget(self.intro)
         self.table = QTableWidget(len(self.rows), 5)

@@ -20,16 +20,31 @@ def test_missing_stage_or_leftover_dropout_asks_for_review_and_failed_proof_fail
     rep = report.build("e", "", video=_video(resid=1), audio=None, qc={"summary": {"fail": 0}}, fixes=[{"frame": 480}],
                        duration_s=100.0, frames=2400)
     assert rep["verdict"] == "REVIEW"
-    assert [m["time_s"] for m in rep["moments"]] == [10.0, 20.0]          # 240/24 s residual, 480 fix
+    assert [m["time_s"] for m in rep["moments"]] == [10.0]                # 240/24 s residual; the repair at 480 is not listed
     bad = _video()
     bad["proof"]["issues"] = ["luma changed"]
     assert report.build("e", "", video=bad, audio=None, qc=None, fixes=[], duration_s=1, frames=24)["verdict"] == "FAIL"
 
 
 def test_moments_are_spread_out_and_ranked():
-    fixes = [{"frame": f} for f in (24, 30, 36, 240)]                    # 1.0 s, 1.25 s, 1.5 s, 10 s
-    ms = report.pick_moments(None, None, None, fixes, duration_s=100.0, frames=2400)
-    assert [m["time_s"] for m in ms] == [1.0, 10.0]
+    spots = [{"frame": f, "reason": "", "strength": 100 + f} for f in (24, 30, 36, 240)]        # 1.0 s, 1.25 s, 1.5 s, 10 s
+    ms = report.pick_moments({"dropouts": {"likely_count": 4, "residual": spots}}, None, None, duration_s=100.0, frames=2400)
+    assert [m["time_s"] for m in ms] == [1.5, 10.0]                      # the plainest of a cluster
+
+
+def test_movement_is_no_reason_to_look():
+    """S01E10 on Minty (2026-12-28): all 24 "worst moments" were moving hands, poles and glitter. The repair had refused
+    them because the picture moved there, and refused spots ranked first."""
+    why = "best surround match 9.23 exceeds 2.82 (motion or scene change)"
+    old = {"dropouts": {"residual": [{"frame": 20, "reason": why}, {"frame": 240, "reason": "no clean surround to compare"}]}}
+    assert [m["time_s"] for m in report.pick_moments(old, None, None, duration_s=100.0, frames=2400)] == [10.0]
+    new = {"dropouts": {"likely_count": 1, "residual_count": 900, "residual": [
+        {"frame": 480, "reason": why, "strength": 4000.0}, {"frame": 20, "reason": why, "strength": 0.0},
+        {"frame": 960, "reason": "no clean surround to compare", "strength": 0.0}]}}
+    (one,) = report.pick_moments(new, None, None, duration_s=100.0, frames=2400)
+    assert one["time_s"] == 20.0 and one["reason"].startswith(report.LIKELY) and not report.MOVEMENT.search(one["reason"])
+    row = next(r for r in report._video_rows(new) if r["area"] == "Dropouts")
+    assert "1 of those look like real disc dropouts" in row["detail"]
 
 
 def test_operator_fixes_are_listed_and_smoothed_ones_flagged():
@@ -43,8 +58,8 @@ def test_operator_fixes_are_listed_and_smoothed_ones_flagged():
 
 
 def test_equally_ranked_moments_are_spread_over_the_episode_not_the_opening():
-    fixes = [{"frame": f, "field": 0} for f in range(10, 400, 10)] + [{"frame": 2200, "field": 0}]
-    ms = report.pick_moments(None, None, None, fixes, duration_s=100.0, frames=2400, limit=4)
+    spots = [{"frame": f, "reason": "no clean surround to compare"} for f in [*range(10, 400, 10), 2200]]
+    ms = report.pick_moments({"dropouts": {"residual": spots}}, None, None, duration_s=100.0, frames=2400, limit=4)
     assert len(ms) == 4
     assert max(m["time_s"] for m in ms) > 50
 

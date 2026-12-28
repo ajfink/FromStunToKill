@@ -5,10 +5,14 @@ collects, ranks and words. A finding is ``PASS``, ``NOTE`` (informational), ``FL
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 SCHEMA = "fstk-episode-quality-v1"
 MAX_MOMENTS = 24
+LIKELY, UNREPAIRED = "likely disc dropout left as captured", "one-frame defect left as captured"
+#: moments an older report listed that are no reason to look (see ``pick_moments``)
+MOVEMENT = re.compile(r"^one-frame defect .*(motion or scene change|concealed from LD neighbor)")
 
 
 def _subtitle_status(sub: dict) -> str:
@@ -88,10 +92,11 @@ def _video_rows(v: dict) -> list[dict]:
         # fstk's own detector, in the finished frames: not ld-decode's RF dropouts (those have their own row). Most
         # of what it finds is film dirt, sparkle and small motion, so what it leaves is a note, not a fault (CP217).
         resid = dr.get("residual_count", 0)
+        likely = (f"; {dr['likely_count']:,} of those look like real disc dropouts" if "likely_count" in dr else "")
         rows.append(_row("Dropouts", "one-frame defects (fstk's detector, finished frames)", "NOTE",
                          f"{dr.get('found', 0):,} found where a pixel differs from both neighboring frames while they "
                          f"agree (dropouts, film dirt, sparkle, some motion); {dr.get('concealed', 0):,} concealed from "
-                         f"a neighboring frame, {resid:,} left as they are"))
+                         f"a neighboring frame, {resid:,} left as they are{likely}"))
     gr = v.get("grain", {})
     if gr:
         rows.append(_row("Grain", "grain texture (residual std, flat areas)", "NOTE",
@@ -224,22 +229,26 @@ def _tag_rows(tags: list[dict]) -> list[dict]:
                  f"{t['value']} (expected {t['expected']})") for t in tags]
 
 
-def pick_moments(video: dict | None, audio: dict | None, qc: dict | None, fixes: list[dict], *,
+def pick_moments(video: dict | None, audio: dict | None, qc: dict | None, *,
                  duration_s: float, frames: int, limit: int = MAX_MOMENTS,
                  selection: dict | None = None) -> list[dict]:
-    """The worst (and the most-worth-checking) moments, ranked, spread out so no two are within 2 s.
+    """The moments worth a person's look, ranked, spread out so no two are within 2 s: left-over spots that look like real
+    disc dropouts (plainest first), QC-flagged intervals, then audio defects left as captured (shown at their picture).
 
-    Left-over dropouts and QC-flagged intervals rank first, then concealed dropouts (so the repair can be judged),
-    then audio defects left as captured (shown at their picture).
+    Not listed (owner 2026-12-28, S01E10: "all of the identified frames look absolutely fine"): spots the repair refused
+    because the picture moves there, which used to rank first although movement is what they were; and repaired spots, of
+    which there are thousands and none is known to be wrong. The report's Dropouts row counts both.
     """
     spf = duration_s / frames if frames else 1001 / 24000
     cand: list[tuple[float, float, str]] = []
-    for r in (video or {}).get("dropouts", {}).get("residual", []):
-        cand.append((100.0, r["frame"] * spf, f"one-frame defect left as captured ({r.get('reason', '')})".strip()))
+    drop = (video or {}).get("dropouts", {})
+    left = [r for r in drop.get("residual", []) if ("likely_count" not in drop and "motion or" not in r.get("reason", ""))
+            or r.get("strength")]
+    for r in sorted(left, key=lambda r: -(r.get("strength") or 0)):
+        cand.append((100.0 + min(r.get("strength") or 0, 1e6) / 1e6, r["frame"] * spf,
+                     f"{LIKELY if r.get('strength') else UNREPAIRED} ({r.get('reason', '')})"))
     for iv in (qc or {}).get("review_intervals", []):
         cand.append((90.0, (iv["start_s"] + iv["end_s"]) / 2, f"QC: {iv.get('reason', iv.get('gate', ''))}"))
-    for fx in fixes:
-        cand.append((50.0, fx["frame"] * spf, "one-frame defect concealed from LD neighbor frame"))
     for e in (audio or {}).get("ld", {}).get("left_as_captured", []):
         cand.append((40.0, float(e["time_s"]), f"audio {e['kind']} left as captured"))
     for g in ((selection or {}).get("gaps") or {}).get("left") or []:
@@ -284,7 +293,7 @@ def build(episode: str, title: str, *, video: dict | None, audio: dict | None, q
     counts = {s: sum(1 for r in rows if r["status"] == s) for s in ("PASS", "NOTE", "FLAG", "FAIL")}
     verdict = "FAIL" if counts["FAIL"] else ("REVIEW" if counts["FLAG"] else "CLEAN")
     return {"schema": SCHEMA, "episode": episode, "title": title, "verdict": verdict, "counts": counts,
-            "rows": rows, "moments": pick_moments(video, audio, qc, fixes, duration_s=duration_s, frames=frames,
+            "rows": rows, "moments": pick_moments(video, audio, qc, duration_s=duration_s, frames=frames,
                                                     selection=selection)}
 
 

@@ -52,11 +52,16 @@ def pix_name(fmt: str | None) -> str:
     return {"YUV422P10": "yuv422p10le", "YUV420P10": "yuv420p10le"}.get(fmt or "", "")
 
 
+LIKELY_KEPT = 200               # left-over spots that look like real dropouts, plainest first, that the report keeps
+
+
 def spread(items: list, limit: int) -> list:
     """At most ``limit`` items spread evenly over the list (order kept). The first ``limit`` of 192,603 left-over
     dropouts all lay in the opening 12 s, so the report's "worst moments" never left the first minute (S02E06)."""
     if len(items) <= limit:
         return list(items)
+    if limit < 2:
+        return items[:max(limit, 0)]
     return [items[i * (len(items) - 1) // max(limit - 1, 1)] for i in range(limit)]
 
 
@@ -340,7 +345,8 @@ class VideoQuality(Stage):
                         if fix is not None and 1 <= jc < frames - 1:
                             fixes.append(fix)
                         else:
-                            residual.append({"frame": jc, "x": b.x, "y": b.y, "w": b.w, "h": b.h, "reason": why})
+                            residual.append({"frame": jc, "x": b.x, "y": b.y, "w": b.w, "h": b.h, "reason": why,
+                                             "strength": measure.dropout_strength(ym, yc, yn, mc, b)})
         ctx.check_cancel()
         if last != frames - 1:
             # the chain ended early: the scan is not of the whole episode, so nothing is decided from it
@@ -448,7 +454,10 @@ class VideoQuality(Stage):
         report["chroma_decision"]["effect"] = proof.get("chroma_effect")
         if lossless_report is not None:
             report["lossless_intermediate"] = lossless_report
-        report["dropouts"] = {"found": found, "concealed": len(fixes), "residual": spread(residual, 500),
+        likely = [r for r in residual if r.get("strength")]
+        plain = sorted(likely, key=lambda r: -r["strength"])[:LIKELY_KEPT]
+        report["dropouts"] = {"found": found, "concealed": len(fixes), "likely_count": len(likely),
+                              "residual": plain + spread([r for r in residual if not r.get("strength")], 500 - len(plain)),
                               "residual_count": len(residual), "flash_frames_skipped": flagged[:200]}
         tsv = "frame\tsrc\tdx\tdy\tx\ty\tw\th\tcost\n" + "".join(f.tsv() + "\n" for f in fixes)
         atomic_write_bytes(Path(d["fixes"]), tsv.encode("utf-8"))

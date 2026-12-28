@@ -300,7 +300,7 @@ STEP_HELP: dict[str, tuple[str, str, str]] = {
         ""),
     "episode-report": (
         "Gathers every quality and QC result into one report next to the deliverable and makes a contact sheet "
-        "of the worst moments.",
+        "of the places worth a look.",
         "The episode report and contact sheet.",
         ""),
     "pair-join": (

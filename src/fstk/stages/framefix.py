@@ -23,6 +23,7 @@ from fstk.media import rife
 from fstk.quality.measure import grain_retention
 from fstk.tools import process
 
+from . import redrawnpictures
 from .base import ArtifactExists, Stage, StepOutput, StepPlan, ValueSet, register
 from .dvdborrow import dvd_borrow
 from .missingpictures import automatic_fixes, recorded
@@ -174,7 +175,8 @@ class FrameFixes(Stage):
         slug = ctx.episode.slug
         files = {"script": ctx.root("scripts") / f"ivtc-manualfix-{slug}-{run}.vpy",
                  "report": ctx.root("reports") / f"frame-fixes-{run}.json",
-                 "work": ctx.root("probe") / f"frame-fixes-{slug}-{run}"}
+                 "work": ctx.root("probe") / f"frame-fixes-{slug}-{run}",
+                 "pictures": ctx.root("reports") / f"redrawn-{run}"}
         return StepPlan(self.id, params, inputs=[base], outputs=[files["script"], files["report"]],
                         summary=f"{len(fixes)} operator fix(es)"
                                 + (f"; {lost} picture(s) missing from every capture" if lost else ""),
@@ -191,6 +193,7 @@ class FrameFixes(Stage):
         base = Path(d["base"])
         details: list[dict] = []
         payload, slots = None, {}
+        unkept: str | None = None
         vs = ctx.tool("vapoursynth")
         if d.get("missing"):
             size = vs.info(base)
@@ -216,6 +219,8 @@ class FrameFixes(Stage):
                 raise ArtifactError(f"fixed chain reports {info2['frames']} frames; expected {d['frames']}")
             ctx.report(0.9, "grain of rebuilt frames")
             measure_grain(ctx, base, Path(d["script"]), fixes, details, w=w, h=h)
+            ctx.report(0.95, "keeping pictures of the redrawn frames")
+            unkept = redrawnpictures.keep(ctx, base, Path(d["script"]), fixes, details, Path(d["pictures"]), w=w, h=h)
             for det in details:
                 if det["status"] == "planned":
                     det["status"] = "applied"
@@ -239,6 +244,8 @@ class FrameFixes(Stage):
                       if str(x.get("method", "")).startswith("MVTools")]
         out.notes += [f"fix {x['first']}..{x['last']}: grain {x['grain_ratio_vs_neighbour']} of the neighbor's"
                       for x in details if x.get("grain_flag")]
+        if unkept:
+            out.notes.append(f"some pictures for the Redrawn frames tab could not be kept: {unkept}")
         out.artifacts["manualfix_script"] = {"root": "scripts", "name": Path(d["script"]).name}
         out.artifacts["manualfix_report"] = {"root": "reports", "name": Path(d["report"]).name}
         return out

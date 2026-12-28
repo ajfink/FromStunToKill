@@ -427,13 +427,16 @@ def check_colour_tags(stream: dict, *, expect_dar: str | None = None, expect_sar
         if want:
             got = stream.get(key)
             # both within tolerance: the muxer re-reduces the SAR, and ffmpeg's ``-aspect`` signals the DAR with
-            # terms of at most 255 (Mac 2026-12-10, S03E03: 189857:145760 went out as 155:119, 8 ppm apart)
+            # terms of at most 255 (Mac 2026-12-10, S03E03: 189857:145760 went out as 155:119, 8 ppm apart; S01E05
+            # 2026-12-28: 100337:76719 as 17:13, 121 ppm apart, and the pixel shape follows it)
             same = got == want or _same_ratio(got, want, SAR_TOLERANCE)
             rows.append({"check": key, "value": got, "expected": want, "status": "PASS" if same else "FAIL"})
     return rows
 
 
-SAR_TOLERANCE = 1e-4          # the muxer re-reduces a signaled SAR to bounded integers (1563:1847 → 8591:10152)
+#: how far a signaled shape may be from the locked one: the muxer re-reduces a SAR (1563:1847 → 8591:10152), and a DAR of
+#: terms up to 255 can miss a ratio beside a simple one by up to about 6.5e-4. That is about half a pixel of picture width.
+SAR_TOLERANCE = 7e-4
 
 
 def _same_ratio(got, want, tolerance: float) -> bool:

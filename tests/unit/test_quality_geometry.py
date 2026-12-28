@@ -205,3 +205,14 @@ def test_rows_beyond_the_dvd_s_picture_are_pointed_out_and_an_old_miss_is_found(
     assert not band_was_missed({**old, "geometry_dvd": {"checks": [{"side": "top", "difference": -1.0}]}})
     assert not band_was_missed({**old, "geometry": {"crop": {"top": 4}}})
     assert not band_was_missed({**old, "geometry_detail": {"top_rows": [], "band_rule": BAND_RULE}})
+
+
+def test_a_shape_signaled_as_close_as_a_file_can_is_not_a_fault():
+    """S01E05 on the Mac, 2026-12-28: 121 ppm apart, and the episode report said FAIL."""
+    from fstk.quality.geometry import check_colour_tags
+
+    tags = {"sample_aspect_ratio": "4063:4849", "display_aspect_ratio": "17:13"}
+    rows = {r["check"]: r["status"] for r in check_colour_tags(tags, expect_dar="100337:76719", expect_sar="269:321")}
+    assert rows["sample_aspect_ratio"] == rows["display_aspect_ratio"] == "PASS"
+    wrong = {**tags, "display_aspect_ratio": "118:90"}                      # a quarter of a percent off: a different shape
+    assert {r["check"]: r["status"] for r in check_colour_tags(wrong, expect_dar="100337:76719")}["display_aspect_ratio"] == "FAIL"

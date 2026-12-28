@@ -254,12 +254,13 @@ STEP_HELP: dict[str, tuple[str, str, str]] = {
         "slightly uneven. Right, <i>interpolated</i>: perfectly even motion, but half the pictures are made by the "
         "computer, which can warp beams, explosions and starfields and softens grain.",
         "Preview clips only; nothing here is delivered.",
-        "None in this step. In the final review (tab “Video-origin stretches”) you watch each clip and choose "
+        "None in this step. In the final review (tab “Video-shot scenes”) you watch each clip and choose "
         "for each stretch; the default needs no action."),
     "frame-fixes": (
         "Applies the frame fixes you chose in the final review (redraw, patch a region, or borrow from the "
         "DVD). A single picture that none of the captures has is redrawn from the frames on either side without "
-        "asking, and the episode report lists it. With neither, the picture is passed on unchanged.",
+        "asking, and the episode report lists it. With neither, the picture is passed on unchanged. Every replaced frame "
+        "can be seen before and after in the final review, tab “Redrawn frames”.",
         "The picture chain the final encode reads.",
         ""),
     "fix-preview": (

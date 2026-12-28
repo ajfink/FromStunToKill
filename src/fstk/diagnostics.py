@@ -252,6 +252,8 @@ def build_bundle(profile, out: str | Path, *, episodes: list[str] | None = None,
                         continue
                     rel = f.relative_to(d).as_posix()
                     top = rel.split("/")[0]
+                    if rel.startswith("reports/redrawn-"):
+                        continue                          # pictures, up to hundreds of them: not worth a line each
                     if top in ("logs", "plans", "manifest", "reports", "approvals", "review"):
                         add_file(f"{base}/{rel}", f, MAX_LOG_BYTES if top == "logs" else MAX_SMALL_BYTES)
                     elif rel in EPISODE_RECORDS:          # a hand-off's adoption and media records, secrets hidden

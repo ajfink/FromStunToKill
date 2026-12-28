@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
 from fstk.core.errors import FstkError
 from fstk.tools.orc_efm import PARETO_METRICS
 from fstk.ui.colours import quiet_css, readable
+from fstk.ui.redrawn import RedrawnFrames
 from fstk.ui.visual import DetailsToggle, TimelineBar, headline_html
 
 STATUS_COLOURS = {"PASS": "#2e7d32", "WARN": "#ef6c00", "FAIL": "#c62828", "ERROR": "#6a1b9a", "SKIP": "#616161"}
@@ -633,6 +634,9 @@ class DeliveryReview(QDialog):
         self.tabs.addTab(quality, "2. Worst moments (optional)")
         self.tabs.addTab(self._stretch_tab(), "3. Video-shot scenes (optional)")
         self.tabs.addTab(self._fix_tab(), "Frame fixes (optional)")
+        self.redrawn = RedrawnFrames(self.services.redrawn_frames(episode))
+        self.redrawn.play.connect(self.play_moment)
+        self.tabs.addTab(self.redrawn, self.redrawn.title())
         self._fill_quality()
         self._fill_fixes()
         self._fill_stretches()
@@ -1070,6 +1074,12 @@ class DeliveryReview(QDialog):
         if any(isinstance(t.get("key"), tuple) and abs(float(t["time_s"]) - seconds) < 1e-6
                for t in self.timeline.ticks):
             return                                  # a chunk marker: the chunk's own clip is playing
+        if not self.result.get("deliverable_path"):
+            return
+        self.play_moment(seconds)
+
+    def play_moment(self, seconds: float) -> None:
+        """Play the finished file from here."""
         if not self.result.get("deliverable_path"):
             return
         self.tabs.setCurrentIndex(0)                     # Playback

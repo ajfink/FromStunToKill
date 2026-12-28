@@ -3023,6 +3023,42 @@ class Services:
                 "dvd": bool(m.get("mode.dvd_reference_available") is True and m.get("video.dvd_alignment")
                             and m.artifact("dvd"))}
 
+    def redrawn_frames(self, episode: str | EpisodeId) -> dict[str, Any]:
+        """Every range of frames that a fix replaced in the current picture, whoever asked for it, for the Redrawn
+        frames tab. ``pictures``: the kept frames in order, with the files that exist (none for work done before
+        CP330). ``aspect``: a stored pixel's width over its height."""
+        ws = self.workspace(episode)
+        m = ws.store.load()
+        root = self.profile.root("reports", ws.episode)
+        art = m.artifact("manualfix_report") or {}
+        try:
+            doc = json.loads((root / art["name"]).read_text(encoding="utf-8")) if art.get("name") else {}
+        except (OSError, ValueError):
+            doc = {}
+        try:
+            a, b = (int(x) for x in str(m.get("quality.sar") or "1:1").split(":"))
+            aspect = a / b if a > 0 and b > 0 else 1.0
+        except ValueError:
+            aspect = 1.0
+        fps = _output_fps(m)
+
+        def there(name: str | None) -> str | None:
+            return str(root / name) if name and (root / name).is_file() else None
+
+        rows = []
+        for f in doc.get("fixes", []):
+            if f.get("status") != "applied":
+                continue
+            first, last = int(f["first"]), int(f["last"])
+            pics = [{"frame": int(p["frame"]), "captured": there(p.get("captured")), "redrawn": there(p.get("redrawn"))}
+                    for p in f.get("pictures", [])]
+            rows.append({"first": first, "last": last, "start_s": first / fps, "action": f.get("action", ""),
+                         "method": f.get("method", ""), "automatic": bool(f.get("automatic")),
+                         "note": f.get("note", ""), "grain": f.get("grain_ratio_vs_neighbour"),
+                         "smoother": bool(f.get("grain_flag")),
+                         "pictures": [p for p in pics if p["captured"] or p["redrawn"]]})
+        return {"rows": sorted(rows, key=lambda r: r["first"]), "aspect": aspect}
+
     def write_fix_preview_plan(self, episode: str | EpisodeId, fix: dict[str, Any]) -> Path:
         from fstk.core.fsio import atomic_write_json
         from fstk.core.timeutil import utc_stamp

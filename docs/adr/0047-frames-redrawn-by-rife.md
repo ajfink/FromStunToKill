@@ -40,3 +40,7 @@ comes out scrambled, a passer-by twice).
   every capture. The frames DS9: Redefined redraws by hand show no damage in our files at the six places looked at.
 - Every computer's environment is updated once (`ncnn`, about 10 MB).
 - The same picture on every computer up to rounding: half precision is off.
+
+## Later
+- CP330: the pictures of every replaced frame, before and after, are kept beside the reports and shown in the final review, tab
+  "Redrawn frames" (`stages/redrawnpictures.py`, `ui/redrawn.py`).

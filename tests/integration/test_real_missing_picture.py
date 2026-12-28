@@ -96,6 +96,12 @@ def test_the_hole_is_redrawn_and_nothing_else_changes(tmp_path, lost):
     assert dark, "the lost picture leaves a hole"
     assert set(dark) <= set(fixed) and len(fixed) <= mf.MAX_INTERPOLATE, (dark, rep)
     assert all(f["automatic"] and f["method"] == NAME for f in rep["fixes"])
+    from PIL import Image
+
+    kept = {p["frame"]: p for f in rep["fixes"] for p in f["pictures"]}          # what the Redrawn frames tab shows
+    for n in dark:
+        before, after = (np.asarray(Image.open(reports / kept[n][k]).convert("L"), np.float32) for k in ("captured", "redrawn"))
+        assert after.mean() > before.mean() + 10, n
     for n in range(total):
         if n in fixed:
             assert np.abs(got[n] - want[n]).mean() < 4 < np.abs(holed[n] - want[n]).mean(), n

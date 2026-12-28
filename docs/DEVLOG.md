@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP328 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP329 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP326 (CP318–326 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP329 (Claude): downloads to an SSD run side by side; hard disks still take one episode at a time.
 - CP328 (Claude): RIFE redraws frames; a picture that no capture has is redrawn without asking (ADR 0047).
 - CP327 (Claude): S03E04 "Equilibrium" can be added: it comes from the uploader's ready-made stack.
 - CP326 (Claude): tests only: the test of early work beside a combine waits for the work to begin, not one second.
@@ -5929,3 +5930,10 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **It will rarely act:** in the records of 14 episodes no picture was missing from every capture.
 - Real picture chain with VapourSynth and RIFE on Linux: one lost picture at each of the five pulldown positions, with and without a QTGMC repair around it. The hole is redrawn to within 4 of 255 of the real picture and every other frame is the same bit for bit. The picture-chain job on GitHub now runs this too.
 - Full suite on Linux: 1922 passed, 11 skipped (5 of them the new real-chain tests, run apart: passed); ruff passed. Not yet run on Windows or the Mac: RIFE on Apple Silicon is owed.
+
+## CP329 — an SSD takes several downloads at once (2026-12-28)
+
+- **Owner:** "Let's undo the one-download-per-drive if the drive is an SSD."
+- `workspace/drivekind.py` asks the system what a drive is: Windows whether seeking costs it time, macOS `diskutil`, Linux `rotational` (through partitions, encryption, LVM and RAID). A drive that says it is an SSD makes no episode wait. Everything else, network drives and USB cases that do not say among them, still takes one at a time. The log names each drive's answer once.
+- Settings › Processing: "One episode at a time on each hard disk (recommended)" is still the default; the other two choices are unchanged. "Start anyway" on the Queue tab still starts one beside another.
+- Full suite on Linux: 1927 passed, 11 skipped; ruff passed. **Not yet run on Windows or the Mac**: their answers are read by code that has only been tested with made-up answers.

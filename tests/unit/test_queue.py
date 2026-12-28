@@ -836,6 +836,7 @@ def test_what_a_download_takes_turns_on(tmp_path, monkeypatch):
     from fstk.ui.services import Services
     from fstk.workflow import engine
     from fstk.workflow.queue import ONE_AT_A_TIME
+    from fstk.workspace import drivekind
 
     doc, state, prefs, asked = {"archive_item": "x"}, {}, {"download_turns": "drive"}, []
     svc = SimpleNamespace(app_prefs=lambda: prefs, jobs=lambda ep: ["delivery-1", "intake-1", "intake-2"], _drives={},
@@ -844,13 +845,18 @@ def test_what_a_download_takes_turns_on(tmp_path, monkeypatch):
                               doc={"sources": doc}))),
                           job_state=lambda ep, job: state[job])
     monkeypatch.setattr(engine, "capture_drive", lambda prof, ep, src: asked.append(str(ep)) or "E")
+    kinds = {}
+    monkeypatch.setattr(drivekind, "kind", lambda folder: kinds.get(folder.replace("\\", "/").rsplit("/", 1)[-1], "hdd"))
     state.update({"intake-1": {"steps": {"download": {"status": "passed"}}},
                   "intake-2": {"steps": {"download": {"status": "interrupted"}}}})
     assert Services.download_queues(svc, "DS9:S02E04") == Services.download_queues(svc, "DS9:S02E05") == ("drive", "E")
     Services.download_queues(svc, "DS9:S02E04")
     assert asked == ["DS9:S02E04", "DS9:S02E05"]                    # each folder's drive once: a busy one is slow
+    kinds.update(S02E06="ssd", S02E07="")
+    assert Services.download_queues(svc, "DS9:S02E06") is None                       # an SSD: beside any other
+    assert Services.download_queues(svc, "DS9:S02E07") == ("drive", "E")             # it does not say: as a hard disk
     prefs["download_turns"] = "one"
-    assert Services.download_queues(svc, "DS9:S02E04") == ONE_AT_A_TIME
+    assert Services.download_queues(svc, "DS9:S02E04") == Services.download_queues(svc, "DS9:S02E06") == ONE_AT_A_TIME
     state["intake-2"]["steps"]["download"]["status"] = "passed"      # nothing left to fetch: waits for nobody
     assert Services.download_queues(svc, "DS9:S02E04") is None
     state["intake-2"]["steps"]["download"]["status"] = "interrupted"

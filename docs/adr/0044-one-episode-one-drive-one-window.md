@@ -20,7 +20,7 @@ together:
    step is over: two heavy steps never run at once.
 3. A paused item in the queue does not start, does not count as active, holds up no download, and is not sent to another computer
    by itself. The pause is saved, so it outlasts a restart.
-4. **Downloads take turns per drive.** Setting "Downloads": one episode at a time on each drive (default), one at a time, or all at
+4. **Downloads take turns per drive.** Setting "Downloads": one episode at a time on each hard disk (default), one at a time, or all at
    once. Folders on the same drive count as one. The old check mark "Download one episode at a time" is retired; everybody starts
    at the default.
 5. **The window's own thread asks neither a drive nor the shared folder for anything a click has to wait for.** `ui/background.py`:
@@ -32,6 +32,11 @@ together:
 7. The thread of a question holds nothing of Qt. An object of the window that another thread lets go of last crashes the app.
 8. The app's parts are loaded in the background after the start, so that the first click on Settings does not read them from a busy
    shared folder.
+
+## Later
+CP329 (2026-12-28, owner: "Let's undo the one-download-per-drive if the drive is an SSD"): downloads to a drive that says it is
+an SSD wait for nobody (`workspace/drivekind.py`). A drive that does not say, a network drive among them, is treated as a hard
+disk.
 
 ## Not covered
 - Leaving room on the network when an episode is sent (proposed, not chosen).

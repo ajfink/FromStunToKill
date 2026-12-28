@@ -738,13 +738,14 @@ class SettingsDialog(QDialog):
         form.addRow("Heavy jobs at once:", QLabel("1 (one stack/encode at a time; downloads run alongside)"))
         self.download_turns = QComboBox()
         self.download_turns.setObjectName("download_turns")
-        for key, text in (("drive", "One episode at a time on each drive (recommended)"),
+        for key, text in (("drive", "One episode at a time on each hard disk (recommended)"),
                           ("one", "One episode at a time"), ("all", "All episodes at once")):
             self.download_turns.addItem(text, key)
         self.download_turns.setCurrentIndex(self.download_turns.findData(self.services.app_prefs()["download_turns"]))
         self.download_turns.setToolTip("A hard disk that several episodes are written to at once slows all of them, and "
-                                       "everything else that uses it. Episodes that go to different drives download side "
-                                       "by side.\n\nThe others wait in the queue; Start anyway on the Queue tab starts "
+                                       "everything else that uses it. Episodes that go to an SSD, or to different drives, "
+                                       "download side by side.\n\nA network drive, and a USB drive that does not say what "
+                                       "it is, counts as a hard disk.\n\nThe others wait in the queue; Start anyway on the Queue tab starts "
                                        "one beside the one that is downloading.\n\nWithin an episode the app tries three "
                                        "and four files at once and keeps that only while it is faster.")
         form.addRow("Downloads:", self.download_turns)

@@ -142,7 +142,7 @@ class Services:
         #: queue items put back when space came back: item → (when, drive, GiB) (``space_is_back``)
         self._space_back: dict[str, tuple[float, str, float]] = {}
         self._shared_name = ""                                 # this computer's name in the shared folder, once known
-        self._drives: dict[str, object] = {}                   # download folder → its drive (``download_queues``)
+        self._drives: dict[str, tuple[object, str]] = {}       # download folder → its drive and kind (``download_queues``)
         from fstk.ui.seen import Seen
 
         self.seen = Seen()                              # what the window shows of files on drives that may be slow
@@ -3165,9 +3165,11 @@ class Services:
 
     def download_queues(self, episode: str) -> object:
         """What this episode's download takes turns on (Settings › Processing): its drive, or everything. None: it waits
-        for nobody, or has nothing left to fetch (a local capture folder, or a run whose download is done)."""
+        for nobody (its drive is an SSD), or has nothing left to fetch (a local capture folder, or a run whose download
+        is done)."""
         from fstk.workflow.engine import capture_drive
         from fstk.workflow.queue import ONE_AT_A_TIME
+        from fstk.workspace import drivekind
 
         turns = self.app_prefs()["download_turns"]
         if turns == "all":
@@ -3185,9 +3187,13 @@ class Services:
         if turns == "one":
             return ONE_AT_A_TIME
         folder = str(self.profile.episode_downloads(ep, sources))
-        if self._drives.get(folder) is None:            # asked once: a busy drive can take seconds to answer
-            self._drives[folder] = capture_drive(self.profile, ep, sources)
-        return ("drive", self._drives[folder])
+        drive, sort = self._drives.get(folder) or (None, "")
+        if drive is None:                               # asked once: a busy drive can take seconds to answer
+            drive, sort = capture_drive(self.profile, ep, sources), drivekind.kind(folder)
+            self._drives[folder] = (drive, sort)
+            LOG_SETTINGS.info("the drive of %s is %s", folder, {drivekind.SSD: "an SSD: its downloads run side by side",
+                              drivekind.HDD: "a hard disk"}.get(sort, "of a kind it does not say"))
+        return None if sort == drivekind.SSD else ("drive", drive)
 
     @staticmethod
     def sleep_command(os_name: str | None = None) -> list[str]:
@@ -3218,7 +3224,7 @@ class Services:
                  "direct_link": True,         # tell the other computers' apps directly what changed (ADR 0045)
                  "auto_share": False,         # send episodes to faster computers, take them from slower ones (ADR 0036)
                  "auto_share_captures": False,        # … also before they are combined, with their captures
-                 "download_turns": "drive",   # one episode at a time to each drive; "one" in all, or "all" at once (ADR 0044)
+                 "download_turns": "drive",   # one episode at a time to each hard disk; "one" in all, or "all" at once (ADR 0044)
                  "carry_on": True,            # the run works on while a review waits, and redoes it if rejected (ADR 0034)
                  "delete_captures": False,    # delete an episode's captures by itself once nothing needs them (CP301)
                  "dvd_copy": False,           # copy a chosen DVD into the episode's working folder (CP301)

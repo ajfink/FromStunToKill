@@ -176,6 +176,6 @@ def test_downloads_take_turns_on_a_drive_and_a_paused_one_holds_nobody_up(desk):
     runner.start()
     assert until(lambda: third.status == DONE)                   # its own drive: beside the first
     assert first.status == RUNNING and second.status == QUEUED
-    assert second.detail == "waits until DS9:S01E03 is downloaded: one episode at a time on each drive"
+    assert second.detail == "waits until DS9:S01E03 is downloaded: one episode at a time on each hard disk"
     runner.set_paused(first.id, True)
     assert until(lambda: second.status == RUNNING)

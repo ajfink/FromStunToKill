@@ -689,7 +689,7 @@ class QueueRunner:
                 episode = self.store.get(other).episode
                 if self._download_turn(episode) == mine:
                     return (f"{DOWNLOAD_WAIT}{episode} is downloaded: one episode at a time"
-                            + ("" if mine == ONE_AT_A_TIME else " on each drive"))
+                            + ("" if mine == ONE_AT_A_TIME else " on each hard disk"))
         return ""
 
     def start_beside(self, item_id: str) -> None:

@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP331 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP332 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP329 (CP327–329 pushed 2026-12-28 at the owner's request; CP318–326 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP332 (Claude): video-shot scenes that the trims cut off are no longer offered; the button that applies the choice is plain to see.
 - CP331 (Claude): flagged frames are shown among their neighbors with the fix beside them; movement is no longer listed as a defect.
 - CP330 (Claude): the final review lists every redrawn frame, before and after; the episode report no longer fails a file over a rounded picture shape.
 - CP329 (Claude): downloads to an SSD run side by side; hard disks still take one episode at a time.
@@ -5958,3 +5959,11 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **New tab "2. Flagged frames"** in place of "Worst moments" and "Frame fixes": the flagged frame between two frames on either side, read from the finished file, the spot enlarged, and one button per choice. A chosen redraw (RIFE) or copied spot is shown beside it at once. A click opens a large view to flip through with the arrow keys. No reason has to be typed. Choices are kept when the window closes. Ranges, the DVD and the exact preview (a job, as before) are under "More"; that preview no longer closes the window.
 - "Video-shot scenes" shows five pictures of each scene.
 - Full suite on Linux: 1954 passed, 2 skipped, and one test added after it, run by itself: passed; ruff passed. Not yet run on Windows or the Mac.
+
+## CP332 — only video-shot scenes that are in the episode are offered (2026-12-28)
+
+- **Owner,** on S01E10: "I've selected to rerun with interpolation but there doesn't seem to be a button/action to do so." The button was there ("Re-encode with these choices…"), but nothing said it was the one, and the choice would have done nothing.
+- **The scene was not in the episode.** It lies in the disc's lead-in (output frames 140 to 227; the episode starts at 1202). `video_stretches` moved everything before the start to 0:00, so CP331 showed the episode's own opening beside it. No preview exists because the preview step had already seen that it is cut off. `hybrid.in_episode` now decides for the list and the preview alike.
+- The episode's real opening shot is film: on the uploader's stack one field in five repeats all through it once it has faded in.
+- The tab's name says how many scenes there are. Under them: whether the choices differ from the finished file, and "Make the episode again with these choices…", which asks once and wants no typed reason. The sound button is now "Rerun with sound corrections".
+- Full suite on Linux: 1957 passed, 2 skipped; ruff passed. Not yet run on Windows or the Mac.

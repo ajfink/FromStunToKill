@@ -276,7 +276,13 @@ def test_delivery_review_stretch_choice_writes_a_fresh_encode_plan(tmp_path, qtb
     assert dlg.stretch_button.isEnabled()
     plans = []
     dlg.plan_ready.connect(plans.append)
-    dlg.apply_stretches(note="the phaser sweep judders on nearest; interpolation is clean")
+    assert "until you press the button" in dlg.stretch_state.text() and dlg.tabs.tabText(2) == "3. Video-shot scenes (1)"
+    asked = []
+    monkeypatch.setattr(reviews.QMessageBox, "question", lambda *a, **k: (
+        asked.append(a[2]), reviews.QMessageBox.StandardButton.No if len(asked) == 1 else reviews.QMessageBox.StandardButton.Yes)[1])
+    assert dlg.apply_stretches() is None and not plans              # asked first, and "No" starts nothing
+    dlg.stretch_button.click()                                      # nobody has to type a reason
+    assert "1 of 1 video-shot scenes will be interpolated" in asked[1]
     plan = json.loads(Path(plans[0]).read_text())
     assert [s["stage"] for s in plan["steps"]][:2] == ["video-trim", "frame-fixes"]
     assert "encode-final" in [s["stage"] for s in plan["steps"]]
@@ -374,7 +380,7 @@ def test_delivery_marks_move_on_to_the_next_chunk_and_show_on_the_timeline(tmp_p
     # numbered steps, the counter and what each ending does (UI plan #15)
     assert dlg.windowTitle().startswith("Sync check and approval") and dlg.sync_count.text().startswith("3 of 3")
     assert [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())][:3] == [
-        "1. Playback", "2. Flagged frames (optional)", "3. Video-shot scenes (optional)"]
+        "1. Playback", "2. Flagged frames (optional)", "3. Video-shot scenes (none)"]
     assert "nothing runs by itself" in dlg.endings.text()
     dlg.show()
     assert dlg.decide("APPROVED") and not dlg.isVisible()          # approving closes the window
@@ -419,3 +425,17 @@ def test_release_all_media_frees_every_player_in_the_app(tmp_path, qtbot):
     a.player, a.source = _Player("c.wav"), "c.wav"
     assert release_all_media() == 1 and a.source is None and a.player.calls == ["stop", "setSource"]
     assert b.source is None
+
+
+def test_a_video_shot_scene_before_the_episode_is_not_offered(tmp_path, qtbot):
+    """S01E10: a scene in the disc's lead-in was offered at 0:00, beside the episode's own first pictures."""
+    from fstk.ui import reviews
+
+    prof, ws, _report = _delivery_env(tmp_path, {"pass": 2, "fail": 0, "failed_gates": [], "unverified_gates": []}, no_dvd=True)
+    _with_stretches(prof, ws, tmp_path)
+    with ws.store.transaction(by="t", reason="setup") as m:
+        m.set("video.head_trim", 1202, by="t")
+    dlg = reviews.DeliveryReview(Services(prof), "DS9:S01E20", actor="op")
+    qtbot.addWidget(dlg)
+    assert dlg.stretch_rows == [] and not dlg.stretch_button.isEnabled()
+    assert dlg.tabs.tabText(2) == "3. Video-shot scenes (none)"

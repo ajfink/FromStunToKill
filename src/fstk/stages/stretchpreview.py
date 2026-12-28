@@ -75,6 +75,8 @@ def preview_wrapper(nearest: Path, interp: Path, first: int, last: int) -> str:
 
 def output_window(seg: hybrid.Segment, head_trim: int, frames: int) -> tuple[int, int] | None:
     """Trimmed-output frame window [first, last] (inclusive) to preview for a stretch, or None if trimmed away."""
+    if hybrid.in_episode(seg.output_frames, head_trim, frames) is None:
+        return None
     a, b = seg.output_frames
     first = max(0, a - head_trim - HANDLE_FRAMES)
     last = min(frames - 1, b - 1 - head_trim + HANDLE_FRAMES, first + MAX_PREVIEW_FRAMES - 1)

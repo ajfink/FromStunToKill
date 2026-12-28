@@ -2943,7 +2943,9 @@ class Services:
 
     # ---------------------------------------------------------------- video-origin stretches
     def video_stretches(self, episode: str | EpisodeId) -> list[dict[str, Any]]:
-        """Converted video-origin stretches: timing, current choice, what the latest encode script used, preview."""
+        """Converted video-origin stretches in the finished episode: timing, current choice, what the latest encode script
+        used, preview. What the trims cut off is not listed: S01E10's only stretch lay in the disc's lead-in, was shown at
+        0:00 with the episode's first pictures, and choosing for it would have changed nothing (Minty, 2026-12-28)."""
         from fstk.media import hybrid
 
         ws = self.workspace(episode)
@@ -2968,12 +2970,13 @@ class Services:
         head = int(m.get("video.head_trim") or 0)
         out = []
         for sg in segs:
-            if not sg.active:
+            at = hybrid.in_episode(sg.output_frames, head, int(m.get("video.frames") or 0)) if sg.active else None
+            if at is None:
                 continue
             key = str(sg.first_cycle)
             pv = previews.get(key, {})
-            out.append({"first_cycle": sg.first_cycle, "kind": sg.kind, "seconds": round(sg.seconds, 2),
-                        "start_s": round(max(0, sg.output_frames[0] - head) * 1001 / 24000, 2),
+            out.append({"first_cycle": sg.first_cycle, "kind": sg.kind,
+                        "seconds": round((at[1] - at[0] + 1) * 1001 / 24000, 2), "start_s": round(at[0] * 1001 / 24000, 2),
                         "treatment": sg.treatment, "encoded": used.get(key), "preview": pv.get("clip")})
         return out
 

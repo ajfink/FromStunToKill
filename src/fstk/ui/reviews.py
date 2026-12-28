@@ -505,7 +505,7 @@ class DeliveryReview(QDialog):
 
     The QC report offers several 15 s chunks spread over the episode. The reviewer plays each and
     marks it *in sync*, *audio too early* or *audio too late*. **Approve** needs every chunk in
-    sync and no failed gate. **Rerun with corrections** records the marks, and the app solves the
+    sync and no failed gate. **Rerun with sound corrections** records the marks, and the app solves the
     timing correction, rebuilds the audio and remux, reruns QC, and offers new chunks.
     """
 
@@ -557,7 +557,7 @@ class DeliveryReview(QDialog):
         self.warnings.setReadOnly(True)
         self.warnings.setMaximumHeight(90)
         self.approve_button = QPushButton("Approve delivery")
-        self.rerun_button = QPushButton("Rerun with corrections")
+        self.rerun_button = QPushButton("Rerun with sound corrections")
         self.reject_button = QPushButton("Reject…")
         from fstk.ui.tips import apply_tips
 
@@ -653,7 +653,7 @@ class DeliveryReview(QDialog):
         bottom.addStretch(1)
         bottom.addWidget(close)
         self.endings = QLabel("<b>Approve delivery</b>: every chunk in sync; the episode is finished. · "
-                              "<b>Rerun with corrections</b>: the sound is shifted by what you marked early or late "
+                              "<b>Rerun with sound corrections</b>: the sound is shifted by what you marked early or late "
                               "and the file is made again (the picture is not encoded again). · <b>Reject</b>: "
                               "record that it is not usable and why; nothing runs by itself.")
         self.endings.setWordWrap(True)
@@ -1289,7 +1289,7 @@ class DeliveryReview(QDialog):
                        "captured pictures, with very slightly uneven motion. <b>Interpolated</b> gives perfectly even "
                        "motion, but half its pictures are made by the computer and can warp effects or soften grain. "
                        "Press Preview to compare them side by side (left: nearest, right: interpolated), choose for "
-                       "each stretch, then re-encode.")
+                       "each scene, then press the button below.")
         intro.setWordWrap(True)
         lay.addWidget(intro)
         self.stretch_box = QWidget()
@@ -1300,11 +1300,16 @@ class DeliveryReview(QDialog):
         scroll.setWidgetResizable(True)
         scroll.setToolTip("One card per video-shot stretch: where it is, a preview to watch, and how to deliver it.")
         lay.addWidget(scroll, 1)
-        self.stretch_button = QPushButton("Re-encode with these choices…")
-        self.stretch_button.setToolTip("Make a new encode with the choice made for each stretch. Earlier files are "
-                                       "kept.")
-        self.stretch_button.clicked.connect(self.apply_stretches)
-        lay.addWidget(self.stretch_button)
+        foot = QHBoxLayout()
+        self.stretch_state = QLabel("")
+        self.stretch_state.setWordWrap(True)
+        self.stretch_button = QPushButton("Make the episode again with these choices…")
+        self.stretch_button.setToolTip("Make a new encode with the choice made for each scene. That takes as long as the first "
+                                       "encode. Earlier files are kept.")
+        self.stretch_button.clicked.connect(lambda: self.apply_stretches())
+        foot.addWidget(self.stretch_state, 1)
+        foot.addWidget(self.stretch_button)
+        lay.addLayout(foot)
         self.stretch_cards: list[QComboBox] = []
         self.stretch_strips: list[Row] = []
         return w
@@ -1346,6 +1351,8 @@ class DeliveryReview(QDialog):
             play = QPushButton("▶  Preview")
             play.setToolTip("Watch this stretch: nearest real frames on the left, interpolated on the right.")
             play.setEnabled(bool(r.get("preview")))
+            if not r.get("preview"):
+                play.setToolTip("No preview clip was made for this scene.")
             play.clicked.connect(lambda _c=False, i=i: self.play_stretch(i))
             box = QComboBox()
             box.setToolTip("Nearest real frames (default): every picture is a real captured one; motion is very slightly "
@@ -1366,9 +1373,10 @@ class DeliveryReview(QDialog):
             self.stretch_strips.append(strip)
             self.stretch_layout.addWidget(card)
             self.stretch_cards.append(box)
+        self.tabs.setTabText(self.tabs.indexOf(self.stretch_page), f"3. Video-shot scenes ({len(self.stretch_rows) or 'none'})")
         if not self.stretch_rows:
-            none = QLabel("No video-shot stretches in this episode.")
-            none.setToolTip("Every stretch of this episode is film.")
+            none = QLabel("No video-shot scenes were found in this episode. There is nothing to choose here.")
+            none.setToolTip("The app treats every scene of this episode as film.")
             self.stretch_layout.addWidget(none)
         self.stretch_layout.addStretch(1)
         self._update_stretch_button()
@@ -1380,6 +1388,9 @@ class DeliveryReview(QDialog):
         changed = any(self.stretch_choices()[str(r["first_cycle"])] != (r["encoded"] or "nearest")
                       for r in self.stretch_rows)
         self.stretch_button.setEnabled(bool(self.stretch_rows) and changed)
+        self.stretch_state.setText("" if not self.stretch_rows else
+                                   "Your choices differ from the finished file. Nothing changes until you press the button."
+                                   if changed else "The finished file was made with these choices.")
 
     def play_stretch(self, row: int) -> None:
         clip = self.stretch_rows[row].get("preview")
@@ -1392,11 +1403,13 @@ class DeliveryReview(QDialog):
 
     def apply_stretches(self, note: str | None = None) -> str | None:
         if note is None:
-            from PySide6.QtWidgets import QInputDialog
-
-            note, ok = QInputDialog.getMultiLineText(self, "Re-encode with these choices",
-                                                     "What did you see in the previews?")
-            if not ok:
+            n = sum(v == "interpolate" for v in self.stretch_choices().values())
+            note = f"chosen in the final review: {n} of {len(self.stretch_rows)} interpolated"
+            if QMessageBox.question(
+                    self, "Make the episode again?",
+                    f"{n} of {len(self.stretch_rows)} video-shot scenes will be interpolated, the others show real frames only."
+                    "\n\nThe picture is encoded again, which takes as long as the first time. Earlier files are kept."
+                    ) != QMessageBox.StandardButton.Yes:
                 return None
         try:
             path = self.services.write_stretch_plan(self.episode, choices=self.stretch_choices(),

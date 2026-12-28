@@ -11,6 +11,16 @@ def test_window_has_handles_is_capped_and_respects_the_head_trim():
     a, b = output_window(long, 0, 100_000)
     assert b - a + 1 == MAX_PREVIEW_FRAMES
     assert output_window(hybrid.Segment(hybrid.VIDEO_I, 0, 6), 1000, 10_000) is None    # trimmed away
+    assert output_window(s, 525, 10_000) is None                    # ends just before the episode: its handles alone are no preview
+
+
+def test_a_scene_the_trims_cut_off_is_not_in_the_episode():
+    """S01E10 on Minty (2026-12-28): the one stretch, output frames 140 to 227, lay before the head trim of 1202 and was
+    listed at 0:00."""
+    assert hybrid.in_episode((140, 228), 1202, 65121) is None
+    assert hybrid.in_episode((1200, 1300), 1202, 65121) == (0, 97)
+    assert hybrid.in_episode((66300, 66400), 1202, 65121) == (65098, 65120)
+    assert hybrid.in_episode((66323, 66400), 1202, 65121) is None and hybrid.in_episode((66323, 66400), 1202, None) == (65121, 65197)
 
 
 def test_wrapper_compiles_and_labels_both_sides():

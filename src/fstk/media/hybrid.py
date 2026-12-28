@@ -46,6 +46,15 @@ NEAREST = "nearest"
 INTERPOLATE = "interpolate"
 TREATMENTS = (NEAREST, INTERPOLATE)
 
+
+def in_episode(output_frames: tuple[int, int], head_trim: int, frames: int | None) -> tuple[int, int] | None:
+    """The part of a stretch that is in the finished episode, as its first and last frame there; None when the trims cut
+    all of it off (logos before the program, the disc's lead-out)."""
+    first, last = max(0, output_frames[0] - head_trim), output_frames[1] - 1 - head_trim
+    if frames:
+        last = min(last, frames - 1)
+    return (first, last) if last >= first else None
+
 #: bob (59.94p) frames taken per 10 for output slots 0..3 (times 0, 2.5, 5, 7.5 → nearest real field)
 BOB_NEAREST = (0, 2, 5, 7)
 #: source (29.97p) frames taken per 5 for output slots 0..3 (times 0, 1.25, 2.5, 3.75)

@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP324 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP322 (CP318–322 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
+**HEAD:** CP325 (tests only; main on `W:\FromStunToKill` and `Z:\FromStunToKill` is at CP324). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP324 (CP318–324 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
 **Updated:** 2026-12-22 by Claude (CP284: optional BT.470M → BT.709 conversion; earlier: 2026-12-21 by Claude (CP265: borderline LaserDisc sound timing is now a review, not a dead end; earlier: 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).))
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP325 (Claude): tests only: the test of several downloads at once no longer depends on the computer's clock.
 - CP324 (Claude): a DVD 5.1 that fails its own check waits for a person also with "Skip human reviews" on; when the final check fails on it, the banner offers the step that makes it.
 - CP323 (Claude): a fill in the quiet between two acts starts there, not after the next scene has begun (S01E08 on the Legion).
 - CP322 (Claude): the apps' direct line sends a hand-off only with the files it names; a download that has just begun counts as one (found by the tests on GitHub).
@@ -5893,3 +5894,9 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Why S01E08 failed twice on the Legion:** the 5.1 was made again at 14:04 by CP322; CP323 was in the folder but the window restarted into it at 14:07. An update of W: cut off by a time limit had left half a DEVLOG there, and the window took it for a version ("CP120") and restarted at 14:01. Updates of W: now run to their end, detached from the time limit.
 - S01E08 passed its final check with CP323 at 15:02.
 - Full suite on Linux: 1898 passed, 6 skipped; ruff passed. Not yet run on Windows or the Mac.
+
+## CP325 — the test of several downloads at once keeps its own time (2026-12-27)
+
+- **GitHub, CP324:** Linux passed (Python 3.12 and 3.15), the picture chain passed on all three. Windows and the Mac each failed one test, the same one: `test_lanes::test_a_whole_item` (Windows: 1891 others passed; Mac: 1896). The app is not at fault.
+- The test measures the speed of a made-up Archive for 0.2 s. The computers on GitHub stand still now and then, so a third file looked 14% faster on a shared line (Windows) and a fourth slower on lines of its own (Mac). CP322's correction only made up for sleeps up to 50 ms late.
+- `Lanes` now gets a clock that the delivered data moves. With coarse sleeps and random stalls of 50 to 250 ms the old test failed 3 of 20 runs, the new one none of 12, in all three variants.

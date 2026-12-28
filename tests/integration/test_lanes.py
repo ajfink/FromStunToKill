@@ -87,7 +87,7 @@ class Shared:
     def __init__(self, payloads, *, shared=False, refuse=False):
         self.payloads, self.shared, self.refuse = payloads, shared, refuse
         self.open_now, self.peak, self.ranges, self.lock = 0, 0, [], threading.Lock()
-        self.due = 0.0
+        self.now = 0.0
 
     def __call__(self, req, timeout):
         name = req.full_url.rsplit("/", 1)[-1]
@@ -112,27 +112,32 @@ class Shared:
                     outer.open_now -= 1
 
             def read(self, _n):
-                pause = 0.004
-                if outer.shared:              # one line for all: 1000 bytes every 4 ms, also where a sleep takes longer
-                    with outer.lock:          # than asked (the Mac's CI: more files at once looked faster)
-                        now = time.monotonic()
-                        outer.due = max(outer.due, now - 0.05) + 0.004
-                        pause = max(0.0, outer.due - now)
-                time.sleep(pause)
+                time.sleep(0.004 * (outer.open_now if outer.shared else 1))
                 block = outer.payloads[name][self.at:self.at + 1000]
                 self.at += len(block)
+                with outer.lock:
+                    outer.now += len(block) / 1000 * 0.004 / (1 if outer.shared else outer.open_now)
                 return block
 
         return Body()
+
+    def clock(self) -> float:
+        """Time as the data tells it: 1000 bytes take 4 ms, on one shared line or on each connection of its own. The real
+        clock will not do: the computers on GitHub stand still now and then, and one file more then looked faster on a
+        shared line (Windows) or slower on lines of its own (Mac)."""
+        with self.lock:
+            return self.now
 
 
 @pytest.mark.parametrize("how", ["own", "shared", "refuse"])
 def test_a_whole_item(tmp_path, monkeypatch, how):
     monkeypatch.setattr(lanes, "SETTLE_S", 0.03)
-    monkeypatch.setattr(lanes, "MEASURE_S", 0.2)
+    monkeypatch.setattr(lanes, "MEASURE_S", 0.4 if how == "shared" else 0.2)    # a few blocks on their way count for little
     payloads = {f"L{i}.efm": bytes([i]) * 200_000 for i in range(1, 6)}
     files = tuple(RemoteFile(n, len(b), hashlib.md5(b).hexdigest()) for n, b in payloads.items())
     net = Shared(payloads, shared=how == "shared", refuse=how == "refuse")
+    real = lanes.Lanes.__init__
+    monkeypatch.setattr(lanes.Lanes, "__init__", lambda self, *a, **kw: real(self, *a, **{**kw, "clock": net.clock}))
     said, states = [], []
     ArchiveClient(opener=net, retry_delay=0.01).download_item(
         Selection("item", "title", files), tmp_path, source_url="x", at_once=said.append,

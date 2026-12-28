@@ -273,10 +273,12 @@ def build(episode: str, title: str, *, video: dict | None, audio: dict | None, q
     rows += (_qc_rows(qc) if qc else [_row("Delivery", "QC gates", "FLAG", "qc-report has not run")])
     rows += _tag_rows(tags or [])
     for f in operator_fixes or []:
-        src = {"dvd": "DVD frames (operator choice)", "interpolate": "interpolated from LD neighbors",
+        src = {"dvd": "DVD frames (operator choice)", "interpolate": "redrawn from the LD frames either side",
                "ld-patch": "region copied from the neighboring LD frame", "leave": "left as captured"}.get(f["action"], f["action"])
         grain = (f"; grain {f['grain_ratio_vs_neighbour']} of the neighbor's" if "grain_ratio_vs_neighbour" in f else "")
-        rows.append(_row("Operator fixes", f"frames {f['first']}..{f['last']}", "FLAG" if f.get("grain_flag") else "NOTE",
+        if f.get("method"):
+            src += f" by {f['method']}"
+        rows.append(_row("Automatic fixes" if f.get("automatic") else "Operator fixes", f"frames {f['first']}..{f['last']}", "FLAG" if f.get("grain_flag") else "NOTE",
                          f"{src}{' in ' + 'x'.join(map(str, f['rect'][2:])) + ' area' if f.get('rect') else ''}{grain}: "
                          f"{f.get('note', '')}"))
     counts = {s: sum(1 for r in rows if r["status"] == s) for s in ("PASS", "NOTE", "FLAG", "FAIL")}

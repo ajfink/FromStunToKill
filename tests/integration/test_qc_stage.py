@@ -118,6 +118,32 @@ def test_single_black_frame_warns_with_a_review_interval(env):
     assert rep["review_intervals"][0]["start_s"] < BLACK / (24000 / 1001)
 
 
+@pytest.mark.parametrize(("captures", "status"), [(2, "PASS"), (1, "WARN")])
+def test_a_black_frame_that_no_capture_lost_is_the_programme(env, captures, status):
+    """S03E17 frame 53179 is black for one frame after a white flash and was called a picture missing from every capture;
+    five captures had it (CP328). One capture proves nothing: its player may have shown black."""
+    from tests.unit.test_missing_pictures import project
+
+    prof, out = env
+    d = out / "S01E20-23.976-padfixed.mkv"
+    build(d, black_frame=BLACK)
+    setup(prof, out, d)
+    folder = prof.root("stack", EP)
+    folder.mkdir(parents=True, exist_ok=True)
+    labels = ["L1", "P1"][:captures]
+    (folder / "s.orcprj").write_text(project({x: "0-499" for x in labels}, {i + 1: 0 for i in range(captures)}),
+                                     encoding="utf-8")
+    with EpisodeWorkspace(prof, EP).store.transaction(by="t", reason="stacked") as m:
+        m.set("stack.frames", 500, by="t")
+        m.set_artifact("stack_project", root="stack", name="s.orcprj")
+    run(prof, "q5")
+    rep = _report(prof)
+    gate = next(r for r in rep["results"] if r["gate"] == "full decode + single black frames")
+    assert gate["status"] == status, gate
+    assert (f"every picture of the disc): [{BLACK}]" in gate["detail"]) == (status == "PASS")
+    assert len(rep["review_intervals"]) == (status == "WARN")
+
+
 def test_a_black_frame_in_a_dark_scene_is_not_a_missing_picture(env):
     """Mac 2026-12-10: S03E03 frame 48826 was a dark scene, flagged as a picture missing from every capture. Black
     among dark pictures is program material; only black between ordinary pictures is flagged."""

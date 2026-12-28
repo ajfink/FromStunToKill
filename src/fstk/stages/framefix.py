@@ -8,26 +8,28 @@ encoded once; no encoded file is ever patched.
 """
 from __future__ import annotations
 
+import logging
 import shutil
 from pathlib import Path
 
 import numpy as np
 
-from fstk.core.errors import ArtifactError, GateError
+from fstk.core.errors import ArtifactError, FstkError, GateError
 from fstk.core.fsio import atomic_write_bytes, atomic_write_json
 from fstk.core.timeutil import utc_now_iso, utc_stamp
 from fstk.media import frame_replace as pr
 from fstk.media import manual_fix as mf
+from fstk.media import rife
 from fstk.quality.measure import grain_retention
 from fstk.tools import process
 
 from .base import ArtifactExists, Stage, StepOutput, StepPlan, ValueSet, register
 from .dvdborrow import dvd_borrow
+from .missingpictures import automatic_fixes, recorded
 
+LOG = logging.getLogger("fstk.framefix")
 #: interpolated frames whose grain falls below this share of their neighbors' are flagged in the report
 GRAIN_FLAG = 0.7
-#: neighbors either side of a fix less alike than this are a shot change: interpolation is refused
-MIN_NEIGHBOUR_NCC = 0.6
 
 
 def resolve_chain(ctx, m) -> Path:
@@ -61,6 +63,21 @@ def _dvd_ok(m) -> bool:
     return bool(m.get("mode.dvd_reference_available") is True and m.get("video.dvd_alignment") and m.artifact("dvd"))
 
 
+def redraw(ctx, prev: np.ndarray, nxt: np.ndarray, fix: mf.Fix, work: Path) -> tuple[list[np.ndarray], str]:
+    """The frames RIFE draws for a fix, and what made them. None drawn: MVTools makes them in the script, which every
+    computer can (a fix is never refused because RIFE does not run here)."""
+    why = rife.problem()
+    if not why:
+        try:
+            return rife.between(prev, nxt, fix.length, work=work, log_path=ctx.log_dir / "rife.log" if ctx.log_dir else None,
+                                cancel=ctx.cancel), rife.NAME
+        except (FstkError, OSError, ValueError) as exc:
+            ctx.check_cancel()
+            why = str(exc)
+    LOG.warning("frames %d..%d are redrawn by MVTools: %s", fix.first, fix.last, why)
+    return [], f"MVTools, because RIFE did not run: {why}"
+
+
 def prepare(ctx, base: Path, fixes: list[mf.Fix], work: Path, *, w: int, h: int, head: int, pad: int,
             dvd: bool) -> tuple[str | None, dict[int, int], list[dict]]:
     """DVD payload (registered, color-matched frames) and per-fix details. Raises GateError on a fix that
@@ -78,9 +95,14 @@ def prepare(ctx, base: Path, fixes: list[mf.Fix], work: Path, *, w: int, h: int,
         prev, nxt = tri[0], tri[-1]
         ncc = float(pr.desc48(prev) @ pr.desc48(nxt))
         det["neighbour_ncc"] = round(ncc, 4)
-        if f.action == mf.INTERPOLATE and ncc < MIN_NEIGHBOUR_NCC:
+        if f.action == mf.INTERPOLATE and ncc < mf.MIN_NEIGHBOUR_NCC:
             raise GateError(f"fix {f.first}..{f.last}: the frames either side are a shot change (similarity {ncc:.2f}); "
                             "interpolation across a cut is refused, use the DVD or a region patch")
+        if f.action == mf.INTERPOLATE:
+            drawn, det["method"] = redraw(ctx, prev, nxt, f, work)
+            for k, img in enumerate(drawn):
+                slots[f.first + k] = len(images)
+                images.append(img)
         if f.action == mf.DVD:
             if not dvd:
                 raise GateError(f"fix {f.first}..{f.last}: no accepted DVD alignment for this episode")
@@ -130,7 +152,8 @@ class FrameFixes(Stage):
     tools = ("ffmpeg", "vapoursynth")
     title = "Operator frame fixes (interpolate / region patch / DVD)"
     description = ("Applies the frame fixes chosen in the final review to the chain the final encode reads "
-                   "(before finishing). With none chosen it records an unchanged chain.")
+                   "(before finishing), and redraws single pictures that no capture has. With neither it records an "
+                   "unchanged chain.")
     requires = (ArtifactExists("encode_script"), ValueSet("video.frames"), ValueSet("video.head_trim"),
                 ValueSet("audio.pad_frames"))
     writes = ()
@@ -146,25 +169,34 @@ class FrameFixes(Stage):
             raise GateError("video.manual_fixes: " + "; ".join(problems))
         if any(f.action == mf.DVD for f in fixes) and not _dvd_ok(m):
             raise GateError("DVD fixes need the DVD route (an accepted video.dvd_alignment and the dvd artifact)")
+        lost = len((recorded(ctx, m) or ([],))[0])
         run = utc_stamp()[:15].lower()
         slug = ctx.episode.slug
         files = {"script": ctx.root("scripts") / f"ivtc-manualfix-{slug}-{run}.vpy",
                  "report": ctx.root("reports") / f"frame-fixes-{run}.json",
                  "work": ctx.root("probe") / f"frame-fixes-{slug}-{run}"}
         return StepPlan(self.id, params, inputs=[base], outputs=[files["script"], files["report"]],
-                        summary=f"{len(fixes)} operator fix(es)",
+                        summary=f"{len(fixes)} operator fix(es)"
+                                + (f"; {lost} picture(s) missing from every capture" if lost else ""),
                         data={**{k: str(v) for k, v in files.items()}, "base": str(base),
                               "fixes": [f.as_dict() for f in fixes], "frames": int(m.require("video.frames")),
                               "head": int(m.require("video.head_trim")), "pad": int(m.require("audio.pad_frames")),
-                              "dvd": _dvd_ok(m)})
+                              "dvd": _dvd_ok(m), "missing": lost})
 
     def run(self, ctx, plan):
         d = plan.data
         fixes = [mf.Fix.from_dict(x) for x in d["fixes"]]
+        automatic: list[mf.Fix] = []
+        left: list[str] = []
         base = Path(d["base"])
         details: list[dict] = []
         payload, slots = None, {}
         vs = ctx.tool("vapoursynth")
+        if d.get("missing"):
+            size = vs.info(base)
+            automatic, left = automatic_fixes(ctx, ctx.manifest, base, fixes, frames=d["frames"],
+                                              width=int(size["width"]), height=int(size["height"]))
+            fixes = fixes + automatic
         if any(f.action != mf.LEAVE for f in fixes):
             info = vs.info(base)
             w, h = int(info["width"]), int(info["height"])
@@ -187,13 +219,24 @@ class FrameFixes(Stage):
             for det in details:
                 if det["status"] == "planned":
                     det["status"] = "applied"
-        atomic_write_json(d["report"], {"schema": "fstk-frame-fixes-v1", "created_utc": utc_now_iso(),
+        for f, det in zip(fixes, details, strict=True):
+            if f in automatic:
+                det["automatic"] = True
+        atomic_write_json(d["report"], {"schema": "fstk-frame-fixes-v1", "not_filled": left, "created_utc": utc_now_iso(),
                                         "episode": str(ctx.episode), "base": d["base"], "script": d["script"],
                                         "payload": payload, "fixes": details})
         out = StepOutput(report=Path(d["report"]))
         done = sum(1 for x in details if x["status"] == "applied")
-        out.notes.append(f"{done} frame fix(es) applied" if done else
-                         "no frame fixes chosen in the final review: the picture is passed on unchanged")
+        chosen = done - len(automatic)
+        if automatic:
+            out.notes.append(f"{sum(f.length for f in automatic)} frame(s) missing from every capture redrawn from the "
+                             f"frames either side: {', '.join(str(f.first) for f in automatic)}")
+        out.notes += left
+        if chosen or not automatic:
+            out.notes.append(f"{chosen} frame fix(es) applied" if chosen else
+                             "no frame fixes chosen in the final review: the picture is passed on unchanged")
+        out.notes += [f"fix {x['first']}..{x['last']}: {x['method']}" for x in details
+                      if str(x.get("method", "")).startswith("MVTools")]
         out.notes += [f"fix {x['first']}..{x['last']}: grain {x['grain_ratio_vs_neighbour']} of the neighbor's"
                       for x in details if x.get("grain_flag")]
         out.artifacts["manualfix_script"] = {"root": "scripts", "name": Path(d["script"]).name}

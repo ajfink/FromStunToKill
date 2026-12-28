@@ -217,7 +217,7 @@ Shows one proposed fix before it is chosen: the frames around it as captured and
 
 ## `frame-fixes` — Operator frame fixes (interpolate / region patch / DVD)
 
-Applies the frame fixes chosen in the final review to the chain the final encode reads (before finishing). With none chosen it records an unchanged chain.
+Applies the frame fixes chosen in the final review to the chain the final encode reads (before finishing), and redraws single pictures that no capture has. With neither it records an unchanged chain.
 
 - tools: ffmpeg, vapoursynth
 - resource: compute

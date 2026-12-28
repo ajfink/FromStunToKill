@@ -688,7 +688,7 @@ class DeliveryReview(QDialog):
             self.contact_image.setText("No contact sheet.")
 
     # ---------------------------------------------------------------- operator frame fixes
-    FIX_ACTIONS = (("interpolate", "Interpolate from LD neighbors (1–3 frames)"),
+    FIX_ACTIONS = (("interpolate", "Redraw from the LD frames on either side (1–3 frames)"),
                    ("ld-patch", "Region patch from the clean LD frame next to it"),
                    ("dvd", "Use the DVD (whole frame, or region if a rectangle is given)"),
                    ("leave", "Leave as captured"))
@@ -707,7 +707,7 @@ class DeliveryReview(QDialog):
         self.fix_table.setHorizontalHeaderLabels(["First", "Last", "Action", "Rectangle", "From (±1)", "What is wrong"])
         self.fix_table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
         self.fix_table.verticalHeader().setVisible(False)
-        self.fix_table.setToolTip("Frame ranges to fix. Pick how each is fixed: interpolate from the LD neighbors, "
+        self.fix_table.setToolTip("Frame ranges to fix. Pick how each is fixed: redraw it from the LD frames on either side, "
                                   "patch a region from a clean LD frame, use the DVD, or leave as captured.")
         lay.addWidget(self.fix_table, 2)
         row = QHBoxLayout()
@@ -776,7 +776,7 @@ class DeliveryReview(QDialog):
         self.fix_table.setItem(r, 0, QTableWidgetItem(str(first)))
         self.fix_table.setItem(r, 1, QTableWidgetItem(str(last)))
         box = QComboBox()
-        box.setToolTip("How to fix these frames: interpolate between good neighbors, patch a region from a clean "
+        box.setToolTip("How to fix these frames: redraw them from the good frames on either side, patch a region from a clean "
                        "LD frame, use the DVD (only if one is recorded), or leave them as captured.")
         for key, label in self.FIX_ACTIONS:
             if key == "dvd" and not self.fix_ctx.get("dvd"):

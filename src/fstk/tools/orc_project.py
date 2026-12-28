@@ -433,6 +433,18 @@ class TimecodePads:
         return len(self.master_positions)
 
 
+def project_labels(text: str) -> list[str]:
+    """The captures of a project, in Orc's input order."""
+    _head, blocks, _tail = split_nodes(text)
+    out = []
+    for block in blocks.values():
+        joined = "\n".join(block)
+        label = re.search(r"(?m)^      user_label: TBC Source (.+?)\s*$", joined)
+        if label and re.search(r"(?m)^      stage: tbc_source\s*$", joined):
+            out.append(label.group(1))
+    return out
+
+
 def _range_tokens(value: str) -> list[str]:
     return [t.strip() for t in value.split(",") if t.strip()]
 
@@ -602,3 +614,32 @@ def strip_timecode_pads(text: str) -> TimecodePads:
     return TimecodePads("\n".join(out) + "\n", tuple(union),
                         {v["label"]: len(v["grid"]) for v in per.values()},
                         {v["label"]: v["other"] for v in per.values()})
+
+
+def missing_everywhere(text: str) -> tuple[list[int], int]:
+    """(the stack's frames that no capture has, how many frames the stack has), from a project's measured frame maps and
+    alignment. A PAD in one capture's map is a picture its player lost; the stacker takes it from the others. Where all
+    have one there is nothing to show, and the stack has a black frame. Frame numbers are the stack master's, from 0.
+
+    Raises PipelineError when the project does not say (no measured maps, or no alignment for every capture)."""
+    _head, blocks, _tail = split_nodes(text)
+    maps, labels = frame_map_ranges(text), project_labels(text)
+    if not labels or set(maps) != set(labels):
+        raise PipelineError("the project has no measured frame map for every capture")
+    offsets = _alignment_offsets(blocks) or ({1: 0} if len(labels) == 1 else {})
+    have: set[int] = set()
+    end = 0
+    for order, label in enumerate(labels, start=1):
+        if order not in offsets:
+            raise PipelineError(f"the project has no measured alignment for {label}")
+        at = offsets[order]
+        for tok in _range_tokens(maps[label]):
+            pad = _PAD_TOKEN.match(tok)
+            width = int(pad.group(1)) if pad else _token_width(tok)
+            if not pad:
+                have.update(range(at, at + width))
+            at += width
+        end = max(end, at)
+    last = max(have, default=-1)
+    first = min(have, default=0)
+    return [f for f in range(first, last) if f not in have], end

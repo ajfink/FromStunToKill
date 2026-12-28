@@ -74,6 +74,7 @@ from fstk.qc.sync import (
 from fstk.qc.sync import FPS as AV_FPS
 
 from .base import Custom, Stage, StepOutput, StepPlan, ValueSet, register
+from .missingpictures import recorded
 
 QC_SCHEMA = "fstk-delivery-qc-v1"
 
@@ -188,21 +189,31 @@ class QcReport(Stage):
             dark: list[dict] = []
             if blips and not scan.errors:
                 blips, dark = self._dark_programme(ctx, ff, deliverable, blips)
+            # several captures, and together they have every picture of the disc: black there is the program (S03E17:
+            # one black frame after a white flash). One capture proves nothing: its player may have shown black.
+            record = recorded(ctx, m) if blips else None
+            own: list[dict] = []
+            if record and not record[0] and record[1] > 1:
+                blips, own = [], blips
             measured["single_black_frames"] = len(blips)
             measured["dark_programme_frames"] = [h["frame"] for h in dark]
+            measured["programme_black_frames"] = [h["frame"] for h in own]
             review += black_review_intervals(blips)
             detail = (f"blackdetect events={len(scan.events)}; single black frames={len(blips)}"
                       + (f"; {len(ending)} more in the last {END_GRACE_S:.0f} s (end of the program, not counted: "
                          f"frame{'s' if len(ending) > 1 else ''} {[h['frame'] for h in ending]})" if ending else "")
                       + (f"; {len(dark)} dark program frame(s) not counted (in a dark scene, the neighbors nearly as "
                          f"dark): "
-                         f"{[h['frame'] for h in dark[:20]]}" if dark else ""))
+                         f"{[h['frame'] for h in dark[:20]]}" if dark else "")
+                      + (f"; {len(own)} black frame(s) of the program not counted (the captures together have every "
+                         f"picture of the disc): {[h['frame'] for h in own[:20]]}" if own else ""))
             if scan.errors:
                 gates.append(Gate(name, "FAIL", f"{len(scan.errors)} decoder error line(s): {scan.errors[:3]}; {detail}"))
             elif blips:
                 gates.append(Gate(name, "WARN", f"single black frame(s) at {[h['frame'] for h in blips[:20]]}: a "
-                                                f"picture missing from every capture; look at them in the A/V check "
-                                                f"and fix with Frame fixes; {detail}", {"frames": blips}))
+                                                f"picture missing from every capture, or a flash of the program; look "
+                                                f"at them in the A/V check and fix with Frame fixes; {detail}",
+                                  {"frames": blips}))
             else:
                 gates.append(Gate(name, "PASS", f"no decoder errors and no single black frames; {detail}"))
         want = m.require("video.frames")

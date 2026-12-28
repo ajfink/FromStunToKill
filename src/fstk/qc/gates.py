@@ -417,7 +417,8 @@ def summarize(gates: list[Gate], allowed: set[str]) -> dict[str, Any]:
 def black_review_intervals(blips: list[dict]) -> list[dict]:
     return [{"id": f"black-f{h['frame']}", "gate": "full decode + single black frames",
              "start_s": max(0.0, h["start_s"] - 2.0), "end_s": h["end_s"] + 2.0,
-             "reason": "a single black frame (a picture missing from every capture): fix it with Frame fixes",
+             "reason": "a single black frame: a picture missing from every capture (fix it with Frame fixes) or a flash "
+                       "of the program",
              "metrics": h} for h in blips]
 
 

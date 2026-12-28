@@ -257,8 +257,9 @@ STEP_HELP: dict[str, tuple[str, str, str]] = {
         "None in this step. In the final review (tab “Video-origin stretches”) you watch each clip and choose "
         "for each stretch; the default needs no action."),
     "frame-fixes": (
-        "Applies the frame fixes you chose in the final review (interpolate, patch a region, or borrow from the "
-        "DVD). With none chosen it records the chain unchanged.",
+        "Applies the frame fixes you chose in the final review (redraw, patch a region, or borrow from the "
+        "DVD). A single picture that none of the captures has is redrawn from the frames on either side without "
+        "asking, and the episode report lists it. With neither, the picture is passed on unchanged.",
         "The picture chain the final encode reads.",
         ""),
     "fix-preview": (

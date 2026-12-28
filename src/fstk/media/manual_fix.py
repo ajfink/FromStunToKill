@@ -3,8 +3,9 @@
 Every fix becomes part of the VapourSynth chain that the single final encode reads from the lossless master;
 nothing ever patches an encoded file. Actions, by how wide the defect is:
 
-``interpolate``   1–3 whole frames rebuilt from the real LD frames either side (MVTools FlowInter). Refused
-                  across a shot change. Interpolation smooths grain; the stage measures how much and reports it.
+``interpolate``   1–3 whole frames redrawn from the real LD frames either side: by RIFE (ADR 0047), whose pictures come in
+                  the payload clip, or where it cannot run by MVTools FlowInter in the script. Refused across a shot
+                  change. It smooths grain; the stage measures how much and reports it.
 ``ld-patch``      a rectangle of 1+ frames copied from the clean LD frame just outside the range (``src`` −1 =
                   the frame before, +1 = after). Real LD pixels; over several frames the patched area's grain
                   is frozen, which the review preview shows.
@@ -27,6 +28,8 @@ from fstk.media.frame_replace import base_sha
 INTERPOLATE, LD_PATCH, DVD, LEAVE = "interpolate", "ld-patch", "dvd", "leave"
 ACTIONS = (INTERPOLATE, LD_PATCH, DVD, LEAVE)
 MAX_INTERPOLATE = 3
+#: frames either side of a fix less alike than this are a shot change: interpolation is refused
+MIN_NEIGHBOUR_NCC = 0.6
 PREVIEW_MAX_FRAMES = 48          # in-context preview clips are rendered for fixes up to 2 s long
 TAIL = "out.set_output()"
 
@@ -102,7 +105,7 @@ def manualfix_script(base_text: str, *, fixes: list[Fix], expected_frames: int, 
     """The encode-script chain plus the operator's fixes, as one script for the single final encode.
 
     ``slots``: delivered frame → index in the lossless ``payload`` clip (DVD frames, already registered and
-    color-matched). With no fixes the script is the base plus the guard header (so the chain is always
+    color-matched, and frames RIFE redrew; an interpolated frame without a slot is made by MVTools). With no fixes the script is the base plus the guard header (so the chain is always
     resolved the same way).
     """
     stripped = base_text.rstrip()
@@ -128,6 +131,9 @@ def manualfix_script(base_text: str, *, fixes: list[Fix], expected_frames: int, 
             f"DVD_SLOTS = {dict(sorted(slots.items()))!r}",
             "_base = out",
             "_W, _H = _base.width, _base.height"]
+    if any(f.action == INTERPOLATE and 0 < sum(n in slots for n in range(f.first, f.last + 1)) < f.length
+           for f in active):
+        raise ArtifactError("a redrawn stretch is only partly in the payload clip")
     if payload:
         out += [f"_payload = core.bs.VideoSource({payload!r})",
                 "_payload = core.resize.Spline36(_payload, format=_base.format.id, matrix_s='170m', range_s='limited',",
@@ -151,7 +157,7 @@ def manualfix_script(base_text: str, *, fixes: list[Fix], expected_frames: int, 
             " for k in range(1, n + 1)]",
             "_replace = {}",
             "for _a, _b, _act, _rect, _src in MANUAL_FIXES:",
-            "    if _act == 'interpolate':",
+            "    if _act == 'interpolate' and _a not in DVD_SLOTS:",
             "        for _k, _c in enumerate(_interp(_a, _b)):",
             "            _replace[_a + _k] = _c",
             "        continue",
@@ -159,9 +165,9 @@ def manualfix_script(base_text: str, *, fixes: list[Fix], expected_frames: int, 
             "        if _act == 'ld-patch':",
             "            _from = _base[(_a - 1) if _src < 0 else (_b + 1)]",
             "            _replace[_n] = _region(_base[_n], _from, _rect)",
-            "        elif _act == 'dvd':",
+            "        elif _act in ('dvd', 'interpolate'):",
             "            _d = _payload[DVD_SLOTS[_n]:DVD_SLOTS[_n] + 1]",
-            "            _replace[_n] = _region(_base[_n], _d, _rect) if _rect else _d",
+            "            _replace[_n] = _region(_base[_n], _d, _rect) if _rect and _act == 'dvd' else _d",
             "_pieces, _at = [], 0",
             "for _n in sorted(_replace):",
             "    if _n > _at:",

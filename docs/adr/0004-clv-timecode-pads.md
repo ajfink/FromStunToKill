@@ -55,3 +55,7 @@ with an audit, a repair stage, an identity QC gate and a PAD-aligned black-frame
 - One fewer optional tool on every machine (RIFE), one fewer pinned output-affecting component (the RIFE model).
 - This reverses the v38 PAD rule; the v38 reference tree stays frozen and the characterization tests that
   encoded the PAD model were rewritten, each marked as a deliberate change.
+
+## Later
+ADR 0047 (CP328) brings RIFE back for another purpose: pictures that no capture has, and frames a person marks as damaged. The
+time-code PADs stay out of the stack and are never filled.

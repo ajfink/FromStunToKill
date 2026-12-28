@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP327 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP328 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP326 (CP318–326 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP328 (Claude): RIFE redraws frames; a picture that no capture has is redrawn without asking (ADR 0047).
 - CP327 (Claude): S03E04 "Equilibrium" can be added: it comes from the uploader's ready-made stack.
 - CP326 (Claude): tests only: the test of early work beside a combine waits for the work to begin, not one second.
 - CP325 (Claude): tests only: the test of several downloads at once no longer depends on the computer's clock.
@@ -5918,3 +5919,13 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - A project kept from before CP173 and removed from the list is pointed at the stack when the episode is added again; the refusal of the wrong item says so.
 - **Checked on the Archive's own files:** the list and names; the whole sidecar (166,260 fields, none missing or out of order; 305 dropouts in 129 fields; median 42.9 dB, S04E03's one capture 38.8); six frames, which show "Equilibrium". Not yet run: the download, Orc on the stack, the sound against the DVD.
 - Full suite on Linux: 1905 passed, 6 skipped; ruff passed. Not yet run on Windows or the Mac.
+
+## CP328 — frames that cannot be recovered are redrawn by RIFE (2026-12-28)
+
+- **Owner:** "a single interpolated frame makes the most sense instead of holding an existing frame longer", "Earlier versions of the app had this - it's time to re-introduce", and "Yes" to adding RIFE and filling single missing frames. Decisions and measurements: ADR 0047.
+- `media/rife.py`: RIFE 4.25 on the processor through `ncnn` (a pip package for Windows, Linux and the Mac; every computer's environment is updated once). The model ships in the app. Same pictures as `rife-ncnn-vulkan` to its 8-bit rounding, about half a second a frame here on two cores. It draws the frames for "Redraw" in Frame fixes and its preview; where it cannot run MVTools does, as before, and the report says which.
+- `stages/missingpictures.py`: a picture that every capture lost, by Orc's own frame maps, is redrawn in the finished frames that show the hole, and the report lists it as an automatic fix. A cut, more than two frames in a row or no good frame beside it: left to a person, and said.
+- **The check called the program's own black frames missing.** S03E17 frame 53179 is black for one frame after a white flash; five captures have it. When several captures together have every picture of the disc, such a frame is no longer flagged. With one capture it still is.
+- **It will rarely act:** in the records of 14 episodes no picture was missing from every capture.
+- Real picture chain with VapourSynth and RIFE on Linux: one lost picture at each of the five pulldown positions, with and without a QTGMC repair around it. The hole is redrawn to within 4 of 255 of the real picture and every other frame is the same bit for bit. The picture-chain job on GitHub now runs this too.
+- Full suite on Linux: 1922 passed, 11 skipped (5 of them the new real-chain tests, run apart: passed); ruff passed. Not yet run on Windows or the Mac: RIFE on Apple Silicon is owed.

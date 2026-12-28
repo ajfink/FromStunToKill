@@ -11,6 +11,8 @@ be available for a user to see even with this setting enabled")
    the setting is turned off again and when a new run takes the step over. A result the person has rejected still waits.
 3. Failed steps, failed gates (a step that calls its own result unusable) and failed checks of the finished file stop the
    run as before.
+   So does a DVD 5.1 that failed its own check against the LD's sound (CP324): the check of the finished file accepts it
+   only with a person's approval, so going on ends in a certain failure, after the encode.
 4. Where the person would choose, the app takes what loses nothing: the whole program when no start is found (at a side
    change only black is cut), the suggested episode starts, the recommended picture, both sounds as separate tracks. The
    record names the app as who chose; a later choice by the person wins. NTSC or PAL of raw captures is still asked.

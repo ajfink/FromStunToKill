@@ -1204,8 +1204,12 @@ class MainWindow(QMainWindow):
         elif failed:
             issue = plain("; ".join(steps[failed[0]].get("issues") or [])).split("; see ")[0][:160]
             space = self._space_message(episode, self._name_of(failed[0]), "; ".join(steps[failed[0]].get("issues") or []))
-            self.set_banner(space or f"Stopped: {self._name_of(failed[0])} {STATUS_WORDS[steps[failed[0]]['status']]}"
-                            + (f": {issue}" if issue else "."), "warn" if space else "bad", kind="needs")
+            redo = self._step_to_redo(failed[0], "; ".join(steps[failed[0]].get("issues") or []))
+            self.set_banner(space or (redo and self._redo_words(self._name_of(failed[0]), redo)) or
+                            f"Stopped: {self._name_of(failed[0])} {STATUS_WORDS[steps[failed[0]]['status']]}"
+                            + (f": {issue}" if issue else "."), "warn" if space else "bad",
+                            [(f"Restart from “{self._name_of(redo)}”", lambda: self.restart_step(redo))] if redo else [],
+                            kind="needs")
         elif steps and all(st.get("status") == "passed" for st in steps.values()):
             final = self.services.final_file(episode) if any(
                 st.get("stage") == "remux" for st in steps.values()) else None
@@ -2349,6 +2353,9 @@ class MainWindow(QMainWindow):
             elif (worst.id == "picture" and worst.status == "blocked"
                   and "choose how the picture is delivered" in (worst.detail or "")):
                 msg, tn, actions = self._picture_banner(episode)
+            elif fix := self._step_to_redo(worst.id, worst.detail or ""):
+                msg = self._redo_words(label, fix)
+                actions.append((f"Restart from “{self._name_of(fix)}”", lambda sid=fix: self.restart_step(sid)))
             elif self.progress_panel.can_restart(worst.id, worst.status):
                 actions.append(("Restart from here", lambda sid=worst.id: self.restart_step(sid)))
             else:                                       # the steps before it need doing again first
@@ -2404,6 +2411,24 @@ class MainWindow(QMainWindow):
         return [s for s in snap.failed
                 if not (s.status == "blocked" and any(status.get(d) != "passed" for d in after.get(s.id, [])))
                 and not (s.status == "interrupted" and carries_on)]
+
+    def _step_to_redo(self, step_id: str, issue: str) -> str | None:
+        """The earlier step to do again when the check of the finished file failed on what that step made. Running the
+        check again reads the same sound and fails again (S02E13 on the Mac, S01E08 on the Legion: the banner's "Restart
+        from here" did only that). None: the failed step itself is the one to run again."""
+        if self.tracker is None or "retime output gaps" not in issue:      # the gate's name in stages/qc.py
+            return None
+        steps = self.tracker.plan.get("steps") or []
+        if not any(s["id"] == step_id and s.get("stage") == "qc-report" for s in steps):
+            return None
+        redo = next((s["id"] for s in steps if s.get("stage") == "dvd-retime"), None)
+        if redo is None or redo not in self.tracker.steps:
+            return None                                    # made by an earlier run: this one cannot do it again
+        return redo if self.progress_panel.can_restart(redo, self.tracker.steps[redo].status) else None
+
+    def _redo_words(self, label: str, redo: str) -> str:
+        return (f"{label} failed: the DVD 5.1 does not line up with the LaserDisc sound everywhere. Checking again does not "
+                f"help; “{self._name_of(redo)}” has to run again. The picture is kept.")
 
     def _queue_carries_on(self, episode: str) -> bool:
         """The episode's queue item is running or waiting its turn (it will carry on without the person)."""
@@ -5507,14 +5532,18 @@ class MainWindow(QMainWindow):
         elif failed:
             first = self._name_of(failed[0])
             issue = plain("; ".join(steps[failed[0]].get("issues") or [])).split("; see ")[0][:160]
-            actions = []
+            actions, redo = [], None
             if here and self.tracker is not None and failed[0] in self.tracker.steps:
                 row = list(self.tracker.steps).index(failed[0])
                 actions.append(("Show details", lambda r=row: self.progress_panel.show_message(r)))
-                if self.progress_panel.can_restart(failed[0], steps[failed[0]].get("status", "")):
+                redo = self._step_to_redo(failed[0], "; ".join(steps[failed[0]].get("issues") or []))
+                if redo:
+                    actions.append((f"Restart from “{self._name_of(redo)}”", lambda sid=redo: self.restart_step(sid)))
+                elif self.progress_panel.can_restart(failed[0], steps[failed[0]].get("status", "")):
                     actions.append(("Restart from here", lambda sid=failed[0]: self.restart_step(sid)))
             space = self._space_message(run_ep, first, "; ".join(steps[failed[0]].get("issues") or []))
-            self.set_banner(("" if here else f"{run_ep}: ") + (space or f"Stopped: {first} "
+            self.set_banner(("" if here else f"{run_ep}: ") + (space or (redo and self._redo_words(first, redo)) or
+                            f"Stopped: {first} "
                             f"{STATUS_WORDS[steps[failed[0]]['status']]}" + (f": {issue}" if issue else ".")),
                             "warn" if space else "bad", actions, kind="needs")
         elif all(st.get("status") == "passed" for st in steps.values()):

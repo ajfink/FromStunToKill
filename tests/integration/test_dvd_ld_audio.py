@@ -157,8 +157,11 @@ def test_a_hole_in_the_51_alone_stops_the_step(env, tmp_path):
     assert "silent where the LaserDisc and the DVD have sound" in json.dumps(st)
 
 
-def test_silence_the_dvd_itself_has_is_shown_for_review(env, tmp_path):
+@pytest.mark.parametrize("skip", [False, True])
+def test_silence_the_dvd_itself_has_is_shown_for_review(env, tmp_path, skip):
+    """Also with "Skip human reviews" on: the final check refuses such a 5.1 unless a person approved it."""
     prof, _ws = env
+    prof.ui = {**(prof.ui or {}), "skip_reviews": skip}
     st = _mute(env, tmp_path, both=True)
     assert st["status"] == "awaiting-review", st
     ver = json.loads((prof.root("reports", EP) / "retime-audio-verification.json").read_text())

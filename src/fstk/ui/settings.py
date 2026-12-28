@@ -89,11 +89,12 @@ DELETE_CAPTURES_TIP = ("Without asking, once an episode's captures are combined 
                        "deleted.\n\nYou are still asked when a capture's sound could not be decoded. Episodes combined "
                        "before you ticked this are not touched. \"Restart from here\" on a step that reads the captures "
                        "downloads them again.")
-SKIP_REVIEWS_TIP = ("For runs that finish overnight. A step that would ask you (the DVD match, film cadence, sound timing, the "
-                    "5.1) goes on with what it measured. Where you would choose, the app takes what loses nothing: the "
+SKIP_REVIEWS_TIP = ("For runs that finish overnight. A step that would ask you (the DVD match, film cadence, sound timing) goes on "
+                    "with what it measured. Where you would choose, the app takes what loses nothing: the "
                     "whole program when its start is not found, both sounds as separate tracks, the suggested picture "
-                    "and episode starts.\n\nThe run still stops for errors, failed checks of the finished file, blocked "
-                    "steps and anything only you can know (NTSC or PAL for raw captures).\n\nThe sync check of the "
+                    "and episode starts.\n\nThe run still stops for errors, failed checks of the finished file, a DVD "
+                    "5.1 that does not line up with the LaserDisc, blocked steps and anything only you can know (NTSC or PAL "
+                    "for raw captures).\n\nThe sync check of the "
                     "finished file waits under Reviews; from there you can correct the timing or restart a step. A run "
                     "already waiting for a review goes on when you start it again.")
 DEVELOPER_TIP = ("For people contributing to FromStunToKill, not for making videos. Shows: the Save icon beside "

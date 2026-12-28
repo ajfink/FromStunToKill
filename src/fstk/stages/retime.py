@@ -119,6 +119,20 @@ class DvdRetime(Stage):
     review = "retime-audio"
     #: the check of the finished file reads this approval; the picture is encoded meanwhile anyway (ADR 0033)
     goes_on = False
+
+    def must_be_reviewed(self, outputs):
+        """A 5.1 that failed its own check waits also with "Skip human reviews" on: the check of the finished file takes
+        it only when a person has approved it, so going on ends in a certain failure (S01E08 2026-12-27: twice, the first
+        time after a whole encode). The picture is encoded meanwhile."""
+        report = next((p for p in outputs if p.name.startswith("retime-audio-verification") and p.suffix == ".json"), None)
+        try:
+            found = read_json(report)
+            if found["status"] == "PASS":
+                return None
+            return found.get("review_summary") or "the retimed 5.1 does not match the LD audio"
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return "the check of the retimed 5.1 could not be read"
+
     def reads_artifacts(self, manifest):
         return ("ld_native",)
 

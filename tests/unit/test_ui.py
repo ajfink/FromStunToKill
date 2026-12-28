@@ -1389,6 +1389,52 @@ def test_the_banner_does_not_announce_a_step_blocked_only_because_an_earlier_one
     assert not w.banner.isHidden() and w.banner.text().startswith("Decode digital sound is blocked")
 
 
+def test_a_final_check_that_failed_on_the_51_offers_the_step_that_makes_it(services, qtbot, monkeypatch):
+    """S02E13 and S01E08, 2026-12-27: the banner's button only ran the check again, on the same 5.1."""
+    from fstk.ui.app import MainWindow
+    from fstk.workflow.progress import ProgressTracker
+
+    def window(plan, issue):
+        w = MainWindow(services, actor="op")
+        qtbot.addWidget(w)
+        t = ProgressTracker(plan)
+        w.tracker = t
+        w.progress_panel.set_tracker(t)
+        for s in plan["steps"][:-1]:
+            t.on_event({"kind": "step-passed", "step": s["id"]})
+        t.on_event({"kind": "step-failed", "step": "qc", "issues": [issue]})
+        monkeypatch.setattr(w, "restart_step", got.append)
+        w.banner.setVisible(False)
+        w._needs_you("DS9:S01E20")
+        return w, [w.banner.buttons.itemAt(i).widget() for i in range(w.banner.buttons.count())]
+
+    got: list[str] = []
+    qc = {"id": "qc", "stage": "qc-report", "after": ["remux"]}
+    whole = {"job": "jx", "episode": "DS9:S01E20", "steps": [
+        {"id": "retime", "stage": "dvd-retime", "after": []}, {"id": "remux", "stage": "remux", "after": ["retime"]}, qc]}
+    w, buttons = window(whole, "QC gate failed: retime output gaps")
+    assert "Checking again does not help" in w.banner.text() and "“Move DVD 5.1 and subtitles” has to run again" in w.banner.text()
+    assert [b.text() for b in buttons] == ["Show details", "Restart from “Move DVD 5.1 and subtitles”"]
+    buttons[1].click()
+    assert got == ["retime"]
+    # the same when the queue's run has just ended
+    monkeypatch.setattr(services, "current_job", lambda e: "jx")
+    monkeypatch.setattr(services, "job_state", lambda e, j: {"steps": {
+        "retime": {"status": "passed"}, "remux": {"status": "passed"},
+        "qc": {"status": "failed", "issues": ["QC gate failed: retime output gaps"]}}})
+    monkeypatch.setattr(MainWindow, "episode", property(lambda self: "DS9:S01E20"))
+    w._announce_queue_end("DS9:S01E20")
+    assert "has to run again" in w.banner.text() and w.banner.buttons.count() == 1
+    w.banner.buttons.itemAt(0).widget().click()
+    assert got == ["retime", "retime"]
+    # another failure, or a run that did not make the 5.1: the check itself, as before
+    for plan, issue in ((whole, "QC gate failed: frame count"),
+                        ({**whole, "steps": [{"id": "remux", "stage": "remux", "after": []}, qc]},
+                         "QC gate failed: retime output gaps")):
+        w, buttons = window(plan, issue)
+        assert [b.text() for b in buttons] == ["Show details", "Restart from here"] and issue in w.banner.text()
+
+
 def test_the_app_has_an_icon_so_its_tray_and_notifications_can_show(services, qtbot):
     """Windows shows neither a tray icon without an image nor its messages (2026-12-01: "No Icon set")."""
     from fstk.ui.app import MainWindow, app_icon

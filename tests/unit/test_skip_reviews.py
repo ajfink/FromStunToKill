@@ -104,6 +104,19 @@ def test_a_failed_check_of_the_finished_file_is_never_skipped(tmp_path):
     assert "could not be read" in qc.must_be_reviewed([])
 
 
+def test_a_51_that_does_not_line_up_waits_for_a_person(tmp_path):
+    """S01E08 2026-12-27: waved through at 12:03, encoded, and refused by the final check at 13:20."""
+    from fstk.stages.base import get_stage
+
+    retime, rep = get_stage("dvd-retime"), tmp_path / "retime-audio-verification-20261227t220444.json"
+    others = [tmp_path / "S01E08-dvd51.flac", tmp_path / "retime-map-20261227t220444.json", rep.with_suffix(".png")]
+    rep.write_text(json.dumps({"status": "FAIL", "review_summary": "1 edit(s) do not line up (at 3:03)"}))
+    assert "at 3:03" in retime.must_be_reviewed([*others, rep])
+    rep.write_text(json.dumps({"status": "PASS"}))
+    assert retime.must_be_reviewed([*others, rep]) is None
+    assert "could not be read" in retime.must_be_reviewed(others)
+
+
 def test_the_final_check_stays_open_after_the_episode_is_finished(env):  # noqa: F811
     prof, ws, _, _ = env
     svc = Services(prof)

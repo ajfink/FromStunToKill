@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP323 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP324 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP322 (CP318–322 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP324 (Claude): a DVD 5.1 that fails its own check waits for a person also with "Skip human reviews" on; when the final check fails on it, the banner offers the step that makes it.
 - CP323 (Claude): a fill in the quiet between two acts starts there, not after the next scene has begun (S01E08 on the Legion).
 - CP322 (Claude): the apps' direct line sends a hand-off only with the files it names; a download that has just begun counts as one (found by the tests on GitHub).
 - CP321 (Claude): the final check no longer fails on its own reading of a lossless (FFV1) file; a slipped match no longer puts 9 s of 5.1 one picture off (S02E13 on the Mac).
@@ -5883,3 +5884,12 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - S01E08: restart at "Move DVD 5.1 and subtitles" (stage Audio). Restarting only the check cannot help: it reads the same 5.1 again.
 - **GitHub, CP322:** Windows, Mac and Linux passed (the Mac job once found no free machine and was started again). The hang on Python 3.15 did not come back; still not explained.
 - Full suite on Linux: 1895 passed, 6 skipped; ruff passed. Not yet run on Windows or the Mac.
+
+## CP324 — a DVD 5.1 that does not line up is stopped where it is made (2026-12-27)
+
+- **Owner:** "Yes" to both changes proposed after S01E08 failed its final check a second time. The first was also found independently in the project's `FINDING-LOGS-2026-12-27` (item 1).
+- **The 5.1 step's failed check waits** (`DvdRetime.must_be_reviewed`), also with "Skip human reviews" on. It was waved through, and the final check, which takes such a 5.1 only with a person's approval, refused the finished file (S01E08: 77 minutes later). The picture is still encoded meanwhile, as without the setting. A 5.1 already waved through by an older version stands. ADR 0031 and the setting's tip say so.
+- **The banner's button.** When the final check failed on "retime output gaps", it says that checking again does not help and offers "Restart from “Move DVD 5.1 and subtitles”". Before, "Restart from here" ran the check again on the same 5.1. A run that did not make the 5.1 itself keeps the old button. Also right after a queue run, which gave no button at all.
+- **Why S01E08 failed twice on the Legion:** the 5.1 was made again at 14:04 by CP322; CP323 was in the folder but the window restarted into it at 14:07. An update of W: cut off by a time limit had left half a DEVLOG there, and the window took it for a version ("CP120") and restarted at 14:01. Updates of W: now run to their end, detached from the time limit.
+- S01E08 passed its final check with CP323 at 15:02.
+- Full suite on Linux: 1898 passed, 6 skipped; ruff passed. Not yet run on Windows or the Mac.

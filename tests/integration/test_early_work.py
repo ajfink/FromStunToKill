@@ -161,16 +161,18 @@ def test_nothing_is_lined_up_from_a_drive_being_combined_from(profile, store):
     other, drive = object(), capture_drive(profile, EP, store.load().doc["sources"])
     COMBINING.begin(other, drive, "DS9:S01E01")
     try:
-        start, orc, before = time.monotonic(), Orc(), []
+        orc, before, begun = Orc(), [], []
 
-        def a_second_later() -> bool:
-            if time.monotonic() - start < 1.0:
+        def a_while_after_the_first_sound() -> bool:             # however long a slow computer takes to get there
+            if orc.calls and not begun:
+                begun.append(time.monotonic())
+            if not begun or time.monotonic() - begun[0] < 0.8:
                 return False
             before.append((len(orc.calls), len(orc.refreshed)))
             COMBINING.end(other)
             return True
 
-        state, _, _ = run(profile, orc, a_second_later)
+        state, _, _ = run(profile, orc, a_while_after_the_first_sound)
         assert before[0] == (1, 0)                                  # the sound of L1 only
         assert {v["status"] for v in state["steps"].values()} == {"passed"}, state["steps"]
     finally:

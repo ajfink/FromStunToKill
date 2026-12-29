@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -119,7 +120,7 @@ def test_the_two_views_are_compared_by_what_they_cover():
     assert rhythm.compare(video, [(110, 190), (900, 950)]) == ([True, False], [True, False])
 
 
-def test_the_review_shows_what_the_test_finds_with_pictures(tmp_path, qtbot, monkeypatch):
+def test_the_review_offers_what_the_measurement_finds(tmp_path, qtbot, monkeypatch):
     from fstk.ui import reviews
     from fstk.ui.services import Services
     from tests.integration import test_efm_stages as efm
@@ -127,19 +128,31 @@ def test_the_review_shows_what_the_test_finds_with_pictures(tmp_path, qtbot, mon
 
     prof, ws, _report = _delivery_env(tmp_path, {"pass": 2, "fail": 0, "failed_gates": [], "unverified_gates": []}, no_dvd=True)
     _with_stretches(prof, ws, tmp_path)
-    dlg = reviews.DeliveryReview(Services(prof), "DS9:S01E20", actor="op")
-    qtbot.addWidget(dlg)
-    assert dlg.measured_rows == [] and not hasattr(dlg, "measured_head")       # an episode made before the test: nothing new
     path = prof.root("reports", efm.EP) / "film-video.json"
-    path.write_text(json.dumps({"video": [{"kind": "30p", "first": 5000, "last": 5099}, {"kind": "60i", "first": 0, "last": 20}]}))
+    path.write_text(json.dumps({"video": [{"kind": "60i", "first": 0, "last": 20}, {"kind": "30p", "first": 5000, "last": 5099},
+                                          {"kind": "video over film", "first": 6000, "last": 6099}]}))
     dlg = reviews.DeliveryReview(Services(prof), "DS9:S01E20", actor="op")
     qtbot.addWidget(dlg)
-    # the logo before the program is not listed; the app's own stretch (cycles 100-130) is film to the test
-    assert [(r["kind"], r["today"]) for r in dlg.measured_rows] == [("30p", False), ("film", True)]
-    assert dlg.measured_rows[0]["start_s"] == pytest.approx((4000 - 40) * 1001 / 24000, abs=.01)
-    assert "changes nothing" in dlg.measured_head.text() and "1 of them are treated as film" in dlg.measured_head.text()
-    assert "test finds 1 more" in dlg.tabs.tabText(2)
-    assert len(dlg.stretch_strips) == len(dlg.stretch_rows) + 2 and len(dlg.stretch_cards) == len(dlg.stretch_rows)
+    # the logo before the program is not listed; the app's own stretch (cycles 100-130) is film to the measurement
+    assert [(r["kind"], r["treated"], r["doubted"], r["can"]) for r in dlg.stretch_rows] == [
+        ("60i", True, True, True), ("30p", False, False, True), ("video over film", False, False, False)]
+    assert dlg.stretch_rows[1]["start_s"] == pytest.approx((4000 - 40) * 1001 / 24000, abs=.01)
+    assert dlg.stretch_cards[2] is None and dlg.tabs.tabText(2) == "3. Video-shot scenes (3)" and len(dlg.stretch_strips) == 3
+    dlg.stretch_cards[1].setCurrentIndex(1)
+    assert dlg.stretch_choices() == [(5000, 5099)] and dlg.stretch_button.isEnabled()
+    # finished before the previews were made this way: they are made from here, and the choice so far stays
+    plans = []
+    dlg.preview_ready.connect(plans.append)
+    assert dlg.scene_preview_button.isVisibleTo(dlg.stretch_page)
+    dlg.scene_preview_button.click()
+    assert [s["stage"] for s in json.loads(Path(plans[0]).read_text())["steps"]] == ["stretch-preview"]
+    dlg._look_for_scene_previews()
+    assert dlg._scene_timer.isActive()
+    (prof.root("reports", efm.EP) / "stretch-preview-20261229t000000.json").write_text(json.dumps({"created_utc": "now", "previews": [
+        {"first": a, "last": b, "clip": "c.mkv", "whole": True} for a, b in ((500, 649), (5000, 5099))]}))
+    dlg._look_for_scene_previews()
+    assert not dlg._scene_timer.isActive() and not dlg.scene_preview_button.isVisibleTo(dlg.stretch_page)
+    assert dlg.stretch_choices() == [(5000, 5099)] and dlg.stretch_rows[1]["preview"] == "c.mkv"
     calls = []
     monkeypatch.setattr(dlg.media, "load", lambda p, keep_position=True: calls.append(p))
     monkeypatch.setattr(dlg.media, "seek_s", lambda s: calls.append(round(s)))
@@ -148,4 +161,14 @@ def test_the_review_shows_what_the_test_finds_with_pictures(tmp_path, qtbot, mon
     dlg._watch(100.4)
     assert calls == ["x.mkv", 99, "play"]
     path.write_text(json.dumps({"problem": "no numpy", "video": []}))
-    assert Services(prof).measured_video("DS9:S01E20")["problem"] == "no numpy"
+    got = Services(prof).video_scenes("DS9:S01E20")
+    assert got["problem"] == "no numpy" and [r["doubted"] for r in got["scenes"]] == [False]
+
+
+def test_a_measured_scene_stands_for_the_coarse_stretch_it_overlaps():
+    from fstk.media import hybrid, scenes
+
+    segs = [hybrid.Segment(hybrid.VIDEO_P, 100, 130), hybrid.Segment(hybrid.VIDEO_P, 300, 320)]
+    got = scenes.offered({"video": [{"kind": "30p", "first": 507, "last": 700}]}, segs)
+    assert [(r["first"], r["last"], r["treated"], r["doubted"]) for r in got] == [(507, 700, True, False), (1500, 1599, True, True)]
+    assert [r["doubted"] for r in scenes.offered(None, segs)] == [False, False]

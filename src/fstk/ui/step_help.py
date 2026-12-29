@@ -157,8 +157,8 @@ STEP_HELP: dict[str, tuple[str, str, str]] = {
     "cadence-evidence": (
         "Measures the film cadence (which fields belong to which film frame) across the whole episode, finds the "
         "stretches that need repair, and finds the visual-effects stretches that were finished on video rather "
-        "than film (see “Preview video-origin stretches”). In the same pass it tries a new way to tell video from film, "
-        "whose list the final review shows beside the one in use; it changes nothing yet.",
+        "than film (see “Preview video-shot scenes”). In the same pass every shot is measured field by field, which finds "
+        "video-shot scenes exactly to the picture; the final review offers those to interpolate.",
         "The cadence map, the repair ranges and the list of video-origin stretches for video-trim.",
         "Stops for your review only when the measurements fall outside what earlier episodes showed."),
     "dvd-probe": (
@@ -245,21 +245,22 @@ STEP_HELP: dict[str, tuple[str, str, str]] = {
         "The retimed 5.1 track and subtitles.",
         ""),
     "stretch-preview": (
-        "<b>Why:</b> DS9's scenes were shot on film (24 pictures a second), but most of its visual effects (space "
-        "shots, phasers, transporter beams, composites) and some titles were finished on video, which has a new "
-        "picture 60 times a second. For film the app recovers the original 24 pictures exactly. A video stretch has "
-        "no hidden film pictures to recover, so delivering it at the same 24 a second as the rest means choosing "
-        "which moments to show. Simply dropping every fifth picture would make motion visibly hitch."
-        "<br><br><b>What:</b> for each such stretch this makes a short side-by-side clip of the two ways to do it. "
-        "Left, <i>nearest real frames</i> (the default): every picture is a real captured one, and motion is very "
-        "slightly uneven. Right, <i>interpolated</i>: perfectly even motion, but half the pictures are made by the "
-        "computer, which can warp beams, explosions and starfields and softens grain.",
-        "Preview clips only; nothing here is delivered.",
+        "<b>Why:</b> DS9's scenes were shot on film (24 pictures a second), but many of its visual effects (space "
+        "shots, phasers, transporter beams, computer screens) and some titles were finished on video, which has 30 or 60 "
+        "pictures a second. For film the app recovers the original 24 pictures exactly. A video scene has no hidden film "
+        "pictures to recover, so at the same 24 a second as the rest some of its pictures are left out, and movement can "
+        "hitch."
+        "<br><br><b>What:</b> for each such scene this makes a short side-by-side clip. Left, the scene as it is: real "
+        "pictures only. Right, <i>interpolated</i>: even movement; one picture in four is the captured one and RIFE, a "
+        "program that draws the picture between two others, makes the three between. Where a drawn picture would be a "
+        "smear, the real one is used. The drawn pictures are kept and used if you choose the scene.",
+        "Preview clips and the drawn pictures; nothing here is delivered unless you choose it.",
         "None in this step. In the final review (tab “Video-shot scenes”) you watch each clip and choose "
-        "for each stretch; the default needs no action."),
+        "for each scene; the default needs no action."),
     "frame-fixes": (
         "Applies the frame fixes you chose in the final review (redraw, patch a region, or borrow from the "
-        "DVD). A single picture that none of the captures has is redrawn from the frames on either side without "
+        "DVD) and interpolates the video-shot scenes you chose there. A single picture that none of the captures has "
+        "is redrawn from the frames on either side without "
         "asking, and the episode report lists it. With neither, the picture is passed on unchanged. Every replaced frame "
         "can be seen before and after in the final review, tab “Redrawn frames”.",
         "The picture chain the final encode reads.",

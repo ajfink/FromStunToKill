@@ -23,7 +23,8 @@ def test_every_stage_has_plain_language_help():
 
 def test_retired_pad_steps_are_not_described():
     assert not {"pad-audit", "pad-repair"} & set(STEP_HELP)
-    assert "RIFE" not in json.dumps(STEP_HELP)
+    # the retired steps drew frames with it; the video-shot scenes do now (ADR 0050)
+    assert [k for k, v in STEP_HELP.items() if "RIFE" in json.dumps(v)] == ["stretch-preview"]
 
 
 PLAN = {"steps": [{"id": "stack-render", "stage": "stack-render"}, {"id": "cadence", "stage": "cadence-evidence"},

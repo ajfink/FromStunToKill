@@ -101,12 +101,12 @@ def manualfix_matches_base(text: str, base_text: str) -> bool:
 
 
 def manualfix_script(base_text: str, *, fixes: list[Fix], expected_frames: int, payload: str | None = None,
-                     slots: dict[int, int] | None = None) -> str:
+                     slots: dict[int, int] | None = None, guard: str | None = None) -> str:
     """The encode-script chain plus the operator's fixes, as one script for the single final encode.
 
     ``slots``: delivered frame → index in the lossless ``payload`` clip (DVD frames, already registered and
     color-matched, and frames RIFE redrew; an interpolated frame without a slot is made by MVTools). With no fixes the script is the base plus the guard header (so the chain is always
-    resolved the same way).
+    resolved the same way). ``guard``: the sha of the encode script, when ``base_text`` already carries redrawn scenes.
     """
     stripped = base_text.rstrip()
     if not stripped.endswith(TAIL) or stripped.count(TAIL) != 1:
@@ -115,7 +115,7 @@ def manualfix_script(base_text: str, *, fixes: list[Fix], expected_frames: int, 
     if problems:
         raise ArtifactError("; ".join(problems))
     active = [f for f in sorted(fixes, key=lambda f: f.first) if f.action != LEAVE]
-    out = [f"# fstk-manualfix-base-sha256: {base_sha(base_text)}", stripped[: -len(TAIL)].rstrip() + "\n"]
+    out = [f"# fstk-manualfix-base-sha256: {guard or base_sha(base_text)}", stripped[: -len(TAIL)].rstrip() + "\n"]
     if not active:
         out += ["# --- operator frame fixes: none ---", TAIL]
         return "\n".join(out) + "\n"

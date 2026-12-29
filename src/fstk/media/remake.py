@@ -10,12 +10,13 @@ from __future__ import annotations
 import ast
 
 from fstk.media.frame_replace import base_sha
+from fstk.media.scenes import frames_of
 
 PATCH_BEGIN, PATCH_END = "# --- frames made again (fstk.media.remake) ---", "# --- end of the frames made again ---"
 #: a decision about a frame's spots looks at the two frames on either side; the chroma cleanup averages as far
 REACH = 2
 #: more frames than this are not "a few": the episode is done again as a whole
-ALWAYS_FEW, MOST_FRAMES, MOST_SHARE = 60, 1500, 0.04
+ALWAYS_FEW, MOST_FRAMES, MOST_SHARE = 60, 3000, 0.05
 
 
 def _value(text: str, name: str):
@@ -30,18 +31,20 @@ def _value(text: str, name: str):
 
 
 def fixed_frames(chain_text: str) -> tuple[str, frozenset[int]] | None:
-    """(sha of the encode script the chain is built on, frames its operator fixes replace). A chain without fixes is that
+    """(sha of the encode script the chain is built on, frames its operator fixes and redrawn scenes replace). A chain without fixes is that
     script itself, or that script behind the fixes' guard line."""
     first = chain_text.split("\n", 1)[0]
     if not first.startswith("# fstk-manualfix-base-sha256:"):
         return base_sha(chain_text), frozenset()
-    sha = first.split(":", 1)[1].strip()
+    sha, redrawn = first.split(":", 1)[1].strip(), frames_of(chain_text)
+    if redrawn is None:
+        return None
     if "\nMANUAL_FIXES = " not in chain_text:
-        return (sha, frozenset()) if "# --- operator frame fixes: none ---" in chain_text else None
+        return (sha, redrawn) if "# --- operator frame fixes: none ---" in chain_text else None
     fixes = _value(chain_text, "MANUAL_FIXES")
     if fixes is None:
         return None
-    return sha, frozenset(n for a, b, *_ in fixes for n in range(int(a), int(b) + 1))
+    return sha, redrawn | frozenset(n for a, b, *_ in fixes for n in range(int(a), int(b) + 1))
 
 
 def few(frames, total: int) -> bool:

@@ -1,26 +1,25 @@
-"""``stretch-preview``: side-by-side previews of each video-origin stretch, nearest vs interpolated.
+"""``stretch-preview``: side-by-side previews of each video-shot scene, as it is and redrawn.
 
-For every converted stretch in the hybrid plan this renders one short review clip: on the left the default
-treatment (nearest real 59.94p/29.97p frame on the 23.976 grid), on the right motion-compensated interpolation,
-each labeled, with a second of picture either side. The clips are for judging only (8-bit 4:2:0 x264, never a
-delivery source); the choice is recorded as ``video.hybrid_choices`` and applied by a fresh ``video-trim`` and
-encode from the master. Episodes without video-origin stretches pass with nothing rendered.
+For every scene the final review offers to redraw (``fstk.media.scenes.offered``) this draws its pictures with RIFE and
+renders one short review clip: on the left the scene as the finished file has it, on the right redrawn at even moments, each
+labeled, with a second of picture either side. The clips are for judging only (8-bit 4:2:0 x264, never a delivery source).
+The drawn pictures are kept: choosing the scene uses them (ADR 0050). Episodes without such scenes pass with nothing rendered.
 """
 from __future__ import annotations
 
 from pathlib import Path
 
-from fstk.core.errors import ArtifactError
+from fstk.core.errors import ArtifactError, FstkError
 from fstk.core.fsio import atomic_write_bytes, atomic_write_json, read_json
 from fstk.core.timeutil import utc_now_iso, utc_stamp
-from fstk.media import hybrid
-from fstk.media.cadence_map import ivtc_vpy_script, parse_ranges
-from fstk.media.encode import DEFAULT_CHROMA
+from fstk.media import hybrid, scenes
 
+from . import scenedraw
 from .base import ArtifactExists, Stage, StepOutput, StepPlan, ValueSet, register
 
 HANDLE_FRAMES = 24          # one second of picture either side
-MAX_PREVIEW_FRAMES = 24 * 20  # 20 s per stretch is enough to judge
+MAX_PREVIEW_SOURCE = 30 * 30  # a scene of up to 30 s is drawn whole (and used when it is chosen), of a longer one ...
+PREVIEW_OF_LONG = 30 * 10     # ... the first 10 s
 
 
 def memory_note() -> str:
@@ -34,26 +33,26 @@ def memory_note() -> str:
         return f"free memory unknown ({exc.__class__.__name__})"
 
 
-def encode_preview(ctx, vs, wrapper: Path, clip: Path, cycle: int) -> None:
+def encode_preview(ctx, vs, wrapper: Path, clip: Path, scene: str) -> None:
     """x264 review clip of ``wrapper``. PC-A 2026-11-24 14:53: vspipe stopped during script evaluation with no
     message (exit -1) for one preview while two others of the same scripts worked; so one more try, and the free
     memory at each failure goes into the message, so the cause can be measured rather than guessed."""
     failures = []
     for attempt in (1, 2):
         res = vs.encode(wrapper, ["-c:v", "libx264", "-preset", "medium", "-crf", "14", "-r", "24000/1001",
-                                  str(clip)], name=f"stretch-preview-{cycle}", cancel=ctx.cancel)
+                                  str(clip)], name=f"stretch-preview-{scene}", cancel=ctx.cancel)
         if res.returncode == 0 and clip.is_file():
             if failures:
-                ctx.report(None, f"stretch at cycle {cycle}: the first try failed, the second worked "
+                ctx.report(None, f"scene {scene}: the first try failed, the second worked "
                                  f"({failures[0][:300]})")
             return
         ctx.check_cancel()
         failures.append(f"try {attempt}: {res.describe()} [{memory_note()}]")
-    raise ArtifactError(f"preview of the stretch at cycle {cycle} failed twice:\n" + "\n".join(failures))
+    raise ArtifactError(f"preview of the scene {scene} failed twice:\n" + "\n".join(failures))
 
 
-def preview_wrapper(nearest: Path, interp: Path, first: int, last: int) -> str:
-    """VapourSynth script stacking the two treatments of output frames first..last, labelled."""
+def preview_wrapper(now: Path, redrawn: Path, first: int, last: int) -> str:
+    """VapourSynth script stacking the scene as it is and redrawn, output frames first..last, labeled."""
     return "\n".join([
         "import vapoursynth as vs",
         "core = vs.core",
@@ -63,35 +62,31 @@ def preview_wrapper(nearest: Path, interp: Path, first: int, last: int) -> str:
         "        exec(compile(f.read(), p, 'exec'), ns)",
         "    vs.clear_outputs()",
         "    return ns['out']",
-        f"a = core.std.Trim(_load({str(nearest)!r}), {first}, {last})",
-        f"b = core.std.Trim(_load({str(interp)!r}), {first}, {last})",
-        "a = core.text.Text(a, 'NEAREST REAL FRAMES (default)', alignment=7)",
-        "b = core.text.Text(b, 'INTERPOLATED', alignment=7)",
+        f"a = core.std.Trim(_load({str(now)!r}), {first}, {last})",
+        f"b = core.std.Trim(_load({str(redrawn)!r}), {first}, {last})",
+        "a = core.text.Text(a, 'AS IT IS (real pictures only)', alignment=7)",
+        "b = core.text.Text(b, 'INTERPOLATED (even movement)', alignment=7)",
         "out = core.std.StackHorizontal([a, b])",
         "out = core.resize.Bicubic(out, format=vs.YUV420P8, dither_type='error_diffusion')",
         "out.set_output()",
     ]) + "\n"
 
 
-def output_window(seg: hybrid.Segment, head_trim: int, frames: int) -> tuple[int, int] | None:
-    """Trimmed-output frame window [first, last] (inclusive) to preview for a stretch, or None if trimmed away."""
-    if hybrid.in_episode(seg.output_frames, head_trim, frames) is None:
-        return None
-    a, b = seg.output_frames
-    first = max(0, a - head_trim - HANDLE_FRAMES)
-    last = min(frames - 1, b - 1 - head_trim + HANDLE_FRAMES, first + MAX_PREVIEW_FRAMES - 1)
-    return (first, last) if last > first else None
+def shown(scene: scenes.Scene) -> scenes.Scene:
+    """The scene, or the beginning of a long one: enough to judge it."""
+    return scene if scene.last - scene.first < MAX_PREVIEW_SOURCE else scenes.Scene(
+        scene.first, scene.first + PREVIEW_OF_LONG - 1, scene.kind)
 
 
 @register
 class StretchPreview(Stage):
     id = "stretch-preview"
-    tools = ("vapoursynth",)
-    title = "Preview video-origin stretches: effects finished on video (nearest vs interpolated)"
-    description = ("Renders one side-by-side clip per video-origin stretch for the final review: nearest real frames "
-                   "(default) against motion-compensated interpolation. Review-only clips; nothing delivered.")
-    requires = (ArtifactExists("hybrid_plan"), ArtifactExists("stack_master"), ArtifactExists("di_map"),
-                ValueSet("audio.pad_frames"), ValueSet("video.head_trim"), ValueSet("video.tail_trim"),
+    tools = ("vapoursynth", "ffmpeg")
+    title = "Preview video-shot scenes: as they are, and redrawn"
+    description = ("Draws each video-shot scene at even moments (RIFE) and renders one side-by-side clip of it for the final "
+                   "review. Review-only clips; nothing is delivered unless a scene is chosen there.")
+    requires = (ArtifactExists("hybrid_plan"), ArtifactExists("stack_master"), ArtifactExists("di_map"), ArtifactExists("encode_script"),
+                ValueSet("audio.pad_frames"), ValueSet("video.head_trim"),
                 ValueSet("video.frames"), ValueSet("video.field_order"))
     writes = ()
     writes_artifacts = ("stretch_previews",)
@@ -99,62 +94,59 @@ class StretchPreview(Stage):
 
     def plan(self, ctx, params):
         m = ctx.manifest
-        doc = read_json(ctx.artifact_path("hybrid_plan", m))
-        segs = [s for s in (hybrid.Segment.from_dict(x) for x in doc["segments"]) if s.active]
+        segs = [hybrid.Segment.from_dict(x) for x in read_json(ctx.artifact_path("hybrid_plan", m))["segments"]]
+        inputs = [ctx.artifact_path("hybrid_plan", m)]
+        measured = ctx.root("reports") / "film-video.json"
+        rows = []
         from fstk.media.rates import project_rates
 
-        if not project_rates(m).ivtc:
-            segs = []           # no pulldown removed (ADR 0016): no stretches are converted, nothing to preview
+        if project_rates(m).ivtc:                        # no pulldown removed (ADR 0016): nothing to redraw
+            doc = read_json(measured) if measured.is_file() else None
+            head, frames = int(m.require("video.head_trim")), int(m.require("video.frames"))
+            rows = [r["scene"] for r in scenes.offered(doc, segs) if r["scene"] and scenes.output_range(r["scene"], head, frames)]
         run = utc_stamp()[:15].lower()
         folder = ctx.root("probe") / f"stretch-preview-{ctx.episode.slug}-{run}"
         report = ctx.root("reports") / f"stretch-preview-{run}.json"
-        trims = [r for r in ctx.root("reports").glob("video-trim-*.json")]
-        repair = read_json(sorted(trims)[-1])["repair"] if trims else ("qtgmc" if segs else "none")
-        return StepPlan(self.id, params, inputs=[ctx.artifact_path("hybrid_plan", m)], outputs=[report],
-                        summary=f"{len(segs)} stretch preview(s)",
-                        data={"folder": str(folder), "report": str(report), "repair": repair,
-                              "segments": [s.as_dict() for s in segs],
-                              "master": str(ctx.artifact_path("stack_master", m)),
-                              "ranges": parse_ranges(ctx.artifact_path("di_map", m).read_text(encoding="utf-8")),
-                              "pad": int(m.require("audio.pad_frames")), "head": int(m.require("video.head_trim")),
-                              "tail": int(m.require("video.tail_trim")), "frames": int(m.require("video.frames")),
-                              "chroma": m.get("mode.chroma_output") or DEFAULT_CHROMA,
-                              "field_order": m.require("video.field_order")})
+        return StepPlan(self.id, params, inputs=inputs, outputs=[report], summary=f"{len(rows)} scene preview(s)",
+                        data={"folder": str(folder), "report": str(report), "scenes": [s.as_dict() for s in rows],
+                              "script": str(ctx.artifact_path("encode_script", m))})
 
     def run(self, ctx, plan):
         d = plan.data
-        segs = [hybrid.Segment.from_dict(x) for x in d["segments"]]
+        wanted = [scenes.Scene.from_dict(x) for x in d["scenes"]]
         folder = Path(d["folder"])
-        previews = []
-        if segs:
+        previews, notes = [], []
+        if wanted:
             folder.mkdir(parents=True, exist_ok=True)
-            scripts = {}
-            for t in hybrid.TREATMENTS:
-                forced = [hybrid.Segment(s.kind, s.first_cycle, s.end_cycle, s.plate, t) for s in segs]
-                text = ivtc_vpy_script(d["master"], d["pad"], d["head"], d["tail"], [tuple(r) for r in d["ranges"]],
-                                       d["repair"], expected_frames=d["frames"], chroma=d["chroma"],
-                                       video_cycles=hybrid.cycle_treatments(forced),
-                                       field_order=d["field_order"])
-                scripts[t] = folder / f"ivtc-{t}.vpy"
-                atomic_write_bytes(scripts[t], text.encode())
+            made = scenedraw.ingredients(ctx, ctx.manifest)
+            now = Path(d["script"])
             vs = ctx.tool("vapoursynth")
-            for i, s in enumerate(segs):
+            for i, whole in enumerate(wanted):
                 ctx.check_cancel()
-                win = output_window(s, d["head"], d["frames"])
-                if win is None:
+                s = shown(whole)
+                a, b = scenes.output_range(s, made["head"], made["frames"]) or (0, 0)
+                say = f"drawing the scene at {a * 1001 / 24000:.0f} s ({i + 1} of {len(wanted)})"
+                try:
+                    part = scenedraw.draw(ctx, s, made, report=lambda x, i=i, say=say: ctx.report((i + 0.9 * x) / len(wanted), say))
+                except FstkError as exc:
+                    ctx.check_cancel()
+                    notes.append(f"no preview of the scene at {a * 1001 / 24000:.0f} s: {str(exc)[:200]}")
                     continue
-                ctx.report(i / len(segs), f"stretch at {win[0] * 1001 / 24000:.1f} s")
-                wrapper = folder / f"stretch-{s.first_cycle}.vpy"
-                atomic_write_bytes(wrapper, preview_wrapper(scripts[hybrid.NEAREST], scripts[hybrid.INTERPOLATE],
-                                                            *win).encode())
-                clip = folder / f"stretch-{s.first_cycle}.mkv"
-                encode_preview(ctx, vs, wrapper, clip, s.first_cycle)
-                previews.append({"first_cycle": s.first_cycle, "kind": s.kind, "seconds": round(s.seconds, 2),
-                                 "start_s": round(win[0] * 1001 / 24000, 3), "end_s": round((win[1] + 1) * 1001 / 24000, 3),
-                                 "clip": str(clip)})
-        atomic_write_json(d["report"], {"schema": "fstk-stretch-preview-v1", "created_utc": utc_now_iso(),
-                                        "episode": str(ctx.episode), "previews": previews,
+                if part is None:
+                    continue
+                redrawn = folder / f"scene-{whole.key}.vpy"
+                atomic_write_bytes(redrawn, scenes.layer(now.read_text(encoding="utf-8"), [part]).encode())
+                first, last = max(0, a - HANDLE_FRAMES), min(made["frames"] - 1, b + HANDLE_FRAMES)
+                wrapper = folder / f"preview-{whole.key}.vpy"
+                atomic_write_bytes(wrapper, preview_wrapper(now, redrawn, first, last).encode())
+                clip = folder / f"preview-{whole.key}.mkv"
+                encode_preview(ctx, vs, wrapper, clip, whole.key)
+                previews.append({**whole.as_dict(), "seconds": round((b - a + 1) * 1001 / 24000, 2),
+                                 "start_s": round(first * 1001 / 24000, 3), "end_s": round((last + 1) * 1001 / 24000, 3),
+                                 "clip": str(clip), "whole": s == whole})
+        atomic_write_json(d["report"], {"schema": "fstk-stretch-preview-v2", "created_utc": utc_now_iso(),
+                                        "episode": str(ctx.episode), "previews": previews, "notes": notes,
                                         "note": "review clips only (8-bit x264); the delivery is encoded from the master"})
-        out = StepOutput(report=Path(d["report"]))
+        out = StepOutput(report=Path(d["report"]), notes=notes)
         out.artifacts["stretch_previews"] = {"root": "reports", "name": Path(d["report"]).name}
         return out

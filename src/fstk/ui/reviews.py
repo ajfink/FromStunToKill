@@ -12,6 +12,7 @@ test runs without an audio/video backend.
 from __future__ import annotations
 
 import contextlib
+import html
 from pathlib import Path
 from typing import ClassVar
 
@@ -500,9 +501,12 @@ VERDICT_CHOICES = (("", "— not checked —"), ("ok", "In sync"), ("early", "Au
                    ("late", "Audio too late"))
 
 
-#: what the test measurement of film and video calls a scene, in plain words
+#: what the measurement of film and video calls a scene, in plain words
 MEASURED = {"30p": "video, 30 pictures a second", "60i": "video, 60 pictures a second",
             "video over film": "a video effect laid over film"}
+#: how the finished file has a scene now
+SCENE_NOW = {"real": "", "redrawn": " · <b>interpolated</b> in the finished file",
+             "interpolated": " · interpolated the older way (MVTools) in the finished file"}
 
 
 class DeliveryReview(QDialog):
@@ -683,6 +687,7 @@ class DeliveryReview(QDialog):
         self.media.release()                             # closed windows must not keep a clip open
         self.look.close()
         self._preview_timer.stop()
+        self._scene_timer.stop()
         super().done(result)
 
     def _fill_quality(self) -> None:
@@ -1287,13 +1292,13 @@ class DeliveryReview(QDialog):
         lay.setContentsMargins(0, 0, 0, 0)
         self.stretch_page = w
         self._stretches_asked = False
-        intro = QLabel("These stretches were finished on video, not film: mostly visual effects (space shots, phasers, "
-                       "transporter beams, composites) and some titles. Video has a new picture 60 times a second "
-                       "and no hidden film pictures to recover, so delivering them at the film's 24 a second means "
-                       "choosing which moments to show. <b>Nearest real frames</b> (the default) shows only real "
-                       "captured pictures, with very slightly uneven motion. <b>Interpolated</b> gives perfectly even "
-                       "motion, but half its pictures are made by the computer and can warp effects or soften grain. "
-                       "Press Preview to compare them side by side (left: nearest, right: interpolated), choose for "
+        intro = QLabel("These scenes were shot or finished on video, not film: mostly visual effects (space shots, phasers, "
+                       "transporter beams) and some titles. Video has more pictures a second than the finished file, and no "
+                       "hidden film pictures to recover. <b>Real pictures only</b> (the default) leaves some out, so movement "
+                       "can be slightly uneven. <b>Interpolated</b> has even movement: one picture in four is the captured one "
+                       "and RIFE draws the three between. Where a drawn picture would be a smear (a computer screen that "
+                       "changes at once), the real one is used. "
+                       "Press Preview to see both side by side (left: as it is, right: interpolated), choose for "
                        "each scene, then press the button below.")
         intro.setWordWrap(True)
         lay.addWidget(intro)
@@ -1303,21 +1308,29 @@ class DeliveryReview(QDialog):
         scroll = QScrollArea()
         scroll.setWidget(self.stretch_box)
         scroll.setWidgetResizable(True)
-        scroll.setToolTip("One card per video-shot stretch: where it is, a preview to watch, and how to deliver it.")
+        scroll.setToolTip("One card per video-shot scene: where it is, a preview to watch, and how to deliver it.")
         lay.addWidget(scroll, 1)
         foot = QHBoxLayout()
         self.stretch_state = QLabel("")
         self.stretch_state.setWordWrap(True)
         self.stretch_button = QPushButton("Make the episode again with these choices…")
-        self.stretch_button.setToolTip("Make a new encode with the choice made for each scene. That takes as long as the first "
-                                       "encode. Earlier files are kept.")
+        self.stretch_button.setToolTip("Make the finished file with the choice made for each scene. Only the changed scenes are "
+                                       "made again when they are a small part of the episode. Earlier files are kept.")
         self.stretch_button.clicked.connect(lambda: self.apply_stretches())
+        self.scene_preview_button = QPushButton("Make the previews")
+        self.scene_preview_button.setToolTip("This episode was finished before these previews were made. Draws each scene and makes "
+                                             "its side-by-side clip; about half a second for each drawn picture. The finished file "
+                                             "does not change.")
+        self.scene_preview_button.clicked.connect(lambda: self.preview_scenes())
+        self._scene_timer = QTimer(self)
+        self._scene_timer.setInterval(2000)
+        self._scene_timer.timeout.connect(self._look_for_scene_previews)
         foot.addWidget(self.stretch_state, 1)
+        foot.addWidget(self.scene_preview_button)
         foot.addWidget(self.stretch_button)
         lay.addLayout(foot)
         self.stretch_cards: list[QComboBox] = []
         self.stretch_strips: list[Row] = []
-        self.measured_rows: list[dict] = []
         return w
 
     def _tab_shown(self, _i: int) -> None:
@@ -1328,7 +1341,7 @@ class DeliveryReview(QDialog):
             self._show_place()
         elif page is self.stretch_page and not self._stretches_asked:
             self._stretches_asked = True
-            for i, r in enumerate(self.stretch_rows + self.measured_rows):
+            for i, r in enumerate(self.stretch_rows):
                 fps, video = self.fix_ctx["fps"], self.result.get("deliverable_path", "")
                 first, n = round(r["start_s"] * fps), max(1, round(r["seconds"] * fps))
                 at = sorted({first + round((n - 1) * k / 4) for k in range(5)})
@@ -1339,40 +1352,62 @@ class DeliveryReview(QDialog):
     def _fill_stretches(self) -> None:
         from PySide6.QtWidgets import QFrame
 
-        self.stretch_rows = self.services.video_stretches(self.episode)
+        got = self.services.video_scenes(self.episode)
+        self.stretch_rows, self._previews_made = got["scenes"], got["previews_made"]
+        missing = any(r["can"] and not r["preview"] for r in self.stretch_rows)
+        self.scene_preview_button.setVisible(missing)
+        self.scene_preview_button.setEnabled(missing)
         while self.stretch_layout.count():
             item = self.stretch_layout.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
         self.stretch_cards, self.stretch_strips = [], []
+        if got["problem"]:
+            note = QLabel("The exact measurement of film and video could not be made for this episode "
+                          f"({got['problem']}). The list below is from the older, coarser one.")
+            note.setWordWrap(True)
+            note.setToolTip("The older measurement can miss scenes, and its start and end are not exact to the picture.")
+            self.stretch_layout.addWidget(note)
         for i, r in enumerate(self.stretch_rows):
             card = QFrame()
             card.setFrameShape(QFrame.Shape.StyledPanel)
             outer = QVBoxLayout(card)
             row = QHBoxLayout()
             outer.addLayout(row)
-            text = QLabel(f"<b>{_fmt_time(r['start_s'])[:-4]}</b> · {r['seconds']:.1f} s · {r['kind']}"
-                          + (f" · current encode: {r['encoded']}" if r["encoded"] else ""))
-            text.setToolTip("Where the stretch starts, how long it lasts, and what the current encode used.")
-            play = QPushButton("▶  Preview")
-            play.setToolTip("Watch this stretch: nearest real frames on the left, interpolated on the right.")
-            play.setEnabled(bool(r.get("preview")))
-            if not r.get("preview"):
-                play.setToolTip("No preview clip was made for this scene.")
-            play.clicked.connect(lambda _c=False, i=i: self.play_stretch(i))
-            box = QComboBox()
-            box.setToolTip("Nearest real frames (default): every picture is a real captured one; motion is very slightly "
-                           "uneven. Interpolated: perfectly even motion, but half the pictures are computer-made and "
-                           "can warp beams, explosions or starfields and soften grain.")
-            box.addItem("Nearest real frames (default)", "nearest")
-            box.addItem("Interpolated (even motion)", "interpolate")
-            box.setCurrentIndex(0 if r["treatment"] == "nearest" else 1)
-            box.currentIndexChanged.connect(lambda _i: self._update_stretch_button())
+            text = QLabel(f"<b>{_fmt_time(r['start_s'])[:-4]}</b> · {r['seconds']:.1f} s · {MEASURED.get(r['kind'], r['kind'])}"
+                          + SCENE_NOW[r["now"]]
+                          + ("<br>The exact measurement calls this one film: it may be better left as it is." if r["doubted"] else "")
+                          + (f"<br>It could not be interpolated: {html.escape(r['why'])}" if r["why"] else ""))
+            text.setWordWrap(True)
+            text.setToolTip("Where the scene starts, how long it lasts, what it was made on, and how the finished file has it.")
+            watch = QPushButton("▶  Watch")
+            watch.setToolTip("Play the finished file from one second before this scene.")
+            watch.clicked.connect(lambda _c=False, r=r: self._watch(r["start_s"]))
             row.addWidget(text, 1)
-            row.addWidget(play)
-            row.addWidget(box)
+            row.addWidget(watch)
+            box = None
+            if r["can"]:
+                play = QPushButton("▶  Preview")
+                play.setEnabled(bool(r["preview"]))
+                play.setToolTip("Watch this scene twice, side by side: as it is on the left, interpolated on the right."
+                                + ("" if r["preview_whole"] else " The scene is long; the clip shows its first 10 seconds.")
+                                if r["preview"] else "No preview clip yet: press “Make the previews” below.")
+                play.clicked.connect(lambda _c=False, i=i: self.play_stretch(i))
+                box = QComboBox()
+                box.setToolTip("Real pictures only (default): every picture is a captured one; movement can be slightly uneven. "
+                               "Interpolated: even movement; three of every four pictures are drawn by RIFE.")
+                box.addItem("Real pictures only (default)", False)
+                box.addItem("Interpolated (even movement)", True)
+                box.setCurrentIndex(int(r["redraw"]))
+                box.currentIndexChanged.connect(lambda _i: self._update_stretch_button())
+                row.addWidget(play)
+                row.addWidget(box)
+            else:
+                left = QLabel("left as it is")
+                left.setToolTip("Interpolating it would also change the film pictures under the effect, which are right as they are.")
+                row.addWidget(left)
             strip = Row(110)
-            strip.setToolTip("Pictures from the start to the end of this stretch, as in the finished file.")
+            strip.setToolTip("Pictures from the start to the end of this scene, as in the finished file.")
             strip.setMinimumHeight(100)
             strip.show_cells([], 1.0, "Reading the pictures…")
             outer.addWidget(strip)
@@ -1384,55 +1419,8 @@ class DeliveryReview(QDialog):
             none = QLabel("No video-shot scenes were found in this episode. There is nothing to choose here.")
             none.setToolTip("The app treats every scene of this episode as film.")
             self.stretch_layout.addWidget(none)
-        self._fill_measured()
         self.stretch_layout.addStretch(1)
         self._update_stretch_button()
-
-    def _fill_measured(self) -> None:
-        """The scenes the test measurement calls video (ADR 0048), with their pictures: to look at, not to choose from."""
-        from PySide6.QtWidgets import QFrame
-
-        self.measured_rows: list[dict] = []
-        got = self.services.measured_video(self.episode)
-        if got is None:
-            return
-        found, film = got["found"], got["film"]
-        new = sum(not r["today"] for r in found)
-        text = (f"The measurement could not be made: {got['problem']}" if got["problem"] else
-                "It finds the same as above." if not new and not film else
-                f"It finds {len(found)} scene(s) shot or finished on video; {new} of them are treated as film today."
-                + (f" It calls {len(film)} scene(s) film that are treated as video today." if film else ""))
-        head = self.measured_head = QLabel("<b>Test: a new way to tell video from film</b><br>It changes nothing in the "
-                                           f"finished file; it is shown so that it can be checked by eye. {text}")
-        head.setWordWrap(True)
-        head.setToolTip("Film repeats one of every five fields on an NTSC disc and video never does. The test looks for that "
-                        "in every shot.")
-        self.stretch_layout.addWidget(head)
-        if new:
-            self.tabs.setTabText(self.tabs.indexOf(self.stretch_page),
-                                 f"3. Video-shot scenes ({len(self.stretch_rows) or 'none'}; test finds {new} more)")
-        self.measured_rows = found + [r | {"kind": "film", "today": True} for r in film]
-        for r in self.measured_rows:
-            card = QFrame()
-            card.setFrameShape(QFrame.Shape.StyledPanel)
-            outer = QVBoxLayout(card)
-            row = QHBoxLayout()
-            outer.addLayout(row)
-            label = QLabel(f"<b>{_fmt_time(r['start_s'])[:-4]}</b> · {r['seconds']:.1f} s · "
-                           f"{MEASURED.get(r['kind'], r['kind'])} · treated as {'video' if r['today'] else 'film'} today")
-            label.setToolTip("Where the scene starts, how long it lasts, what the test calls it and what the app does with it.")
-            play = QPushButton("▶  Watch")
-            play.setToolTip("Play the finished file from one second before this scene.")
-            play.clicked.connect(lambda _c=False, r=r: self._watch(r["start_s"]))
-            row.addWidget(label, 1)
-            row.addWidget(play)
-            strip = Row(110)
-            strip.setToolTip("Pictures from the start to the end of this scene, as in the finished file.")
-            strip.setMinimumHeight(100)
-            strip.show_cells([], 1.0, "Reading the pictures…")
-            outer.addWidget(strip)
-            self.stretch_strips.append(strip)
-            self.stretch_layout.addWidget(card)
 
     def _watch(self, start_s: float) -> None:
         video = self.result.get("deliverable_path", "")
@@ -1442,44 +1430,74 @@ class DeliveryReview(QDialog):
             self.media.seek_s(max(0.0, start_s - 1))
             self.media.play()
 
-    def stretch_choices(self) -> dict[str, str]:
-        return {str(r["first_cycle"]): self.stretch_cards[i].currentData() for i, r in enumerate(self.stretch_rows)}
+    def stretch_choices(self) -> list[tuple[int, int]]:
+        """The scenes chosen to be interpolated."""
+        return [(r["first"], r["last"]) for r, box in zip(self.stretch_rows, self.stretch_cards, strict=True)
+                if box is not None and box.currentData()]
 
     def _update_stretch_button(self) -> None:
-        changed = any(self.stretch_choices()[str(r["first_cycle"])] != (r["encoded"] or "nearest")
-                      for r in self.stretch_rows)
-        self.stretch_button.setEnabled(bool(self.stretch_rows) and changed)
-        self.stretch_state.setText("" if not self.stretch_rows else
+        chosen, able = set(self.stretch_choices()), [r for r in self.stretch_rows if r["can"]]
+        # one interpolated the older way (MVTools) is made anew whatever the choice is
+        changed = any(r["now"] == "interpolated" or ((r["first"], r["last"]) in chosen) != (r["now"] == "redrawn") for r in able)
+        self.stretch_button.setEnabled(changed)
+        self.stretch_state.setText("" if not able else
                                    "Your choices differ from the finished file. Nothing changes until you press the button."
                                    if changed else "The finished file was made with these choices.")
+
+    def preview_scenes(self) -> str | None:
+        try:
+            path = self.services.write_scene_preview_plan(self.episode)
+        except FstkError as exc:
+            QMessageBox.warning(self, "Previews not started", str(exc))
+            return None
+        self.scene_preview_button.setEnabled(False)
+        self.stretch_state.setText("Making the previews. They appear here by themselves; this window stays open. If the "
+                                   "episode is busy, they wait their turn (Progress and Queue tabs).")
+        self._scene_timer.start()
+        self.preview_ready.emit(str(path))
+        return str(path)
+
+    def _look_for_scene_previews(self) -> None:
+        if self.services.video_scenes(self.episode)["previews_made"] == self._previews_made:
+            return
+        self._scene_timer.stop()
+        keep = {(r["first"], r["last"]): box.currentIndex() for r, box in zip(self.stretch_rows, self.stretch_cards, strict=True)
+                if box is not None}
+        self._stretches_asked = False
+        self._fill_stretches()
+        for r, box in zip(self.stretch_rows, self.stretch_cards, strict=True):
+            if box is not None and (r["first"], r["last"]) in keep:
+                box.setCurrentIndex(keep[(r["first"], r["last"])])
+        self._tab_shown(0)
 
     def play_stretch(self, row: int) -> None:
         clip = self.stretch_rows[row].get("preview")
         if not clip:
-            QMessageBox.information(self, "No preview", "Run the stretch-preview stage to render this stretch.")
+            QMessageBox.information(self, "No preview", "No preview clip was made for this scene.")
             return
         self.tabs.setCurrentIndex(0)                     # Playback
         self.media.load(clip, keep_position=False)
         self.media.play()
 
     def apply_stretches(self, note: str | None = None) -> str | None:
+        chosen = self.stretch_choices()
+        able = sum(r["can"] for r in self.stretch_rows)
         if note is None:
-            n = sum(v == "interpolate" for v in self.stretch_choices().values())
-            note = f"chosen in the final review: {n} of {len(self.stretch_rows)} interpolated"
+            note = f"chosen in the final review: {len(chosen)} of {able} interpolated"
             if QMessageBox.question(
                     self, "Make the episode again?",
-                    f"{n} of {len(self.stretch_rows)} video-shot scenes will be interpolated, the others show real frames only."
-                    "\n\nThe picture is encoded again, which takes as long as the first time. Earlier files are kept."
+                    f"{len(chosen)} of {able} video-shot scenes will be interpolated, the others show real pictures only."
+                    "\n\nWhen the changed scenes are a small part of the episode, only they are made again; otherwise the "
+                    "whole picture is, which takes as long as the first time. Earlier files are kept."
                     ) != QMessageBox.StandardButton.Yes:
                 return None
         try:
-            path = self.services.write_stretch_plan(self.episode, choices=self.stretch_choices(),
-                                                    actor=self.actor, note=note)
+            path = self.services.write_scene_plan(self.episode, redraw=chosen, actor=self.actor)
             if self.pending is not None:
                 self.services.decide(self.episode, self.pending, decision="REJECTED", actor=self.actor,
-                                     note=f"re-encode with chosen video-stretch treatments: {note.strip()}")
+                                     note=f"made again with the chosen video-shot scenes: {note.strip()}")
         except FstkError as exc:
-            QMessageBox.warning(self, "Re-encode not started", str(exc))
+            QMessageBox.warning(self, "Not started", str(exc))
             return None
         self.plan_ready.emit(str(path))
         return str(path)

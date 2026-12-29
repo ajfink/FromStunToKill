@@ -19,11 +19,11 @@ from fstk.core.fsio import atomic_write_bytes, atomic_write_json
 from fstk.core.timeutil import utc_now_iso, utc_stamp
 from fstk.media import frame_replace as pr
 from fstk.media import manual_fix as mf
-from fstk.media import rife
+from fstk.media import rife, scenes
 from fstk.quality.measure import grain_retention
 from fstk.tools import process
 
-from . import redrawnpictures
+from . import redrawnpictures, scenedraw
 from .base import ArtifactExists, Stage, StepOutput, StepPlan, ValueSet, register
 from .dvdborrow import dvd_borrow
 from .missingpictures import automatic_fixes, recorded
@@ -171,6 +171,10 @@ class FrameFixes(Stage):
         if any(f.action == mf.DVD for f in fixes) and not _dvd_ok(m):
             raise GateError("DVD fixes need the DVD route (an accepted video.dvd_alignment and the dvd artifact)")
         lost = len((recorded(ctx, m) or ([],))[0])
+        try:
+            redraw_scenes = scenedraw.chosen(ctx, m)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise GateError(f"video.scene_redraws: {exc}") from None
         run = utc_stamp()[:15].lower()
         slug = ctx.episode.slug
         files = {"script": ctx.root("scripts") / f"ivtc-manualfix-{slug}-{run}.vpy",
@@ -179,11 +183,12 @@ class FrameFixes(Stage):
                  "pictures": ctx.root("reports") / f"redrawn-{run}"}
         return StepPlan(self.id, params, inputs=[base], outputs=[files["script"], files["report"]],
                         summary=f"{len(fixes)} operator fix(es)"
+                                + (f"; {len(redraw_scenes)} scene(s) redrawn" if redraw_scenes else "")
                                 + (f"; {lost} picture(s) missing from every capture" if lost else ""),
                         data={**{k: str(v) for k, v in files.items()}, "base": str(base),
                               "fixes": [f.as_dict() for f in fixes], "frames": int(m.require("video.frames")),
                               "head": int(m.require("video.head_trim")), "pad": int(m.require("audio.pad_frames")),
-                              "dvd": _dvd_ok(m), "missing": lost})
+                              "dvd": _dvd_ok(m), "missing": lost, "scenes": [s.as_dict() for s in redraw_scenes]})
 
     def run(self, ctx, plan):
         d = plan.data
@@ -195,6 +200,16 @@ class FrameFixes(Stage):
         payload, slots = None, {}
         unkept: str | None = None
         vs = ctx.tool("vapoursynth")
+        plain = base.read_text(encoding="utf-8")
+        laid, scene_rows = scenedraw.parts(ctx, ctx.manifest, [scenes.Scene.from_dict(x) for x in d.get("scenes") or []],
+                                           report=lambda x, k: ctx.report(0.8 * x, f"redrawing video-shot scene {k + 1}"))
+        below = plain
+        if laid:
+            # the fixes of single frames are made on the redrawn scenes, so both can be chosen for one shot
+            below = scenes.layer(plain, laid)
+            base = Path(d["work"]) / "with-scenes.vpy"
+            base.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_bytes(base, below.encode("utf-8"))
         if d.get("missing"):
             size = vs.info(base)
             automatic, left = automatic_fixes(ctx, ctx.manifest, base, fixes, frames=d["frames"],
@@ -210,13 +225,14 @@ class FrameFixes(Stage):
                                               pad=d["pad"], dvd=d["dvd"])
         else:
             details = [{**f.as_dict(), "status": "left as captured"} for f in fixes]
-        text = mf.manualfix_script(base.read_text(encoding="utf-8"), fixes=fixes, expected_frames=d["frames"],
+        text = mf.manualfix_script(below, guard=pr.base_sha(plain), fixes=fixes, expected_frames=d["frames"],
                                    payload=payload, slots=slots)
         atomic_write_bytes(d["script"], text.encode())
-        if any(f.action != mf.LEAVE for f in fixes):
+        if laid or any(f.action != mf.LEAVE for f in fixes):
             info2 = vs.info(Path(d["script"]))
             if info2["frames"] != d["frames"]:
                 raise ArtifactError(f"fixed chain reports {info2['frames']} frames; expected {d['frames']}")
+        if any(f.action != mf.LEAVE for f in fixes):
             ctx.report(0.9, "grain of rebuilt frames")
             measure_grain(ctx, base, Path(d["script"]), fixes, details, w=w, h=h)
             ctx.report(0.95, "keeping pictures of the redrawn frames")
@@ -229,7 +245,7 @@ class FrameFixes(Stage):
                 det["automatic"] = True
         atomic_write_json(d["report"], {"schema": "fstk-frame-fixes-v1", "not_filled": left, "created_utc": utc_now_iso(),
                                         "episode": str(ctx.episode), "base": d["base"], "script": d["script"],
-                                        "payload": payload, "fixes": details})
+                                        "payload": payload, "fixes": details, "scenes": scene_rows})
         out = StepOutput(report=Path(d["report"]))
         done = sum(1 for x in details if x["status"] == "applied")
         chosen = done - len(automatic)
@@ -237,7 +253,11 @@ class FrameFixes(Stage):
             out.notes.append(f"{sum(f.length for f in automatic)} frame(s) missing from every capture redrawn from the "
                              f"frames either side: {', '.join(str(f.first) for f in automatic)}")
         out.notes += left
-        if chosen or not automatic:
+        if redrawn := [s for s in scene_rows if s["status"] == "redrawn"]:
+            out.notes.append(f"{len(redrawn)} video-shot scene(s) redrawn at even moments: "
+                             f"{sum(s['drawn'] for s in redrawn)} pictures drawn by {rife.NAME}")
+        out.notes += [f"the scene at frame {s['first']} stays as it is: {s['why']}" for s in scene_rows if s.get("why")]
+        if chosen or not (automatic or laid):
             out.notes.append(f"{chosen} frame fix(es) applied" if chosen else
                              "no frame fixes chosen in the final review: the picture is passed on unchanged")
         out.notes += [f"fix {x['first']}..{x['last']}: {x['method']}" for x in details

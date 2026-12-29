@@ -93,13 +93,14 @@ def _net(threads: int):
     return net
 
 
-def draw(before: np.ndarray, after: np.ndarray, times: list[float], *, threads: int | None = None) -> np.ndarray:
-    """The pictures at ``times`` (0 = ``before``, 1 = ``after``) between two RGB ``uint16`` pictures: (n, h, w, 3)."""
+def draw(before: np.ndarray, after: np.ndarray, times: list[float], *, threads: int | None = None, net=None) -> np.ndarray:
+    """The pictures at ``times`` (0 = ``before``, 1 = ``after``) between two RGB ``uint16`` pictures: (n, h, w, 3).
+    ``net``: the model already loaded, when many pairs are drawn."""
     import ncnn
 
     if before.shape != after.shape or before.ndim != 3 or before.shape[2] != 3 or before.dtype != np.uint16:
         raise ToolError(f"RIFE needs two RGB pictures of one size in 16 bits, got {before.shape} and {after.shape}")
-    net = _net(threads or max(1, min(4, os.cpu_count() or 1)))
+    net = net or _net(threads or max(1, min(4, os.cpu_count() or 1)))
     h, w = before.shape[:2]
     full_h, full_w = -(-h // PAD) * PAD, -(-w // PAD) * PAD
 
@@ -154,7 +155,45 @@ def between(before: np.ndarray, after: np.ndarray, count: int, *, work: Path, lo
     return list(got)
 
 
+def series(pictures: np.ndarray, wanted: list[tuple[int, float]], *, work: Path, log_path: Path | None = None,
+           cancel=None) -> np.ndarray:
+    """One picture for each (i, share) of ``wanted``: ``share`` of the way from picture i to the next one of ``pictures``
+    (n, h, w, 3; RGB ``uint16``). One process draws them all."""
+    from fstk.tools import process
+
+    why = problem()
+    if why:
+        raise ToolError(f"{NAME} cannot be used: {why}")
+    if not wanted:
+        return np.empty((0, *pictures.shape[1:]), np.uint16)
+    work.mkdir(parents=True, exist_ok=True)
+    src, jobs, dst = work / "rife-pictures.npy", work / "rife-wanted.npy", work / "rife-drawn.npy"
+    np.save(src, pictures)
+    np.save(jobs, np.array(wanted, np.float64))
+    dst.unlink(missing_ok=True)
+    code = str(Path(__file__).resolve().parents[2])
+    env = {"PYTHONPATH": os.pathsep.join(p for p in (code, os.environ.get("PYTHONPATH", "")) if p)}
+    try:
+        res = process.run([sys.executable, "-m", "fstk.media.rife", "--series", str(src), str(jobs), str(dst)], env=env,
+                          log_path=log_path, timeout=TIMEOUT_S + 10.0 * len(wanted), cancel=cancel)
+        if res.returncode != 0 or not dst.is_file():
+            raise ToolError(f"{NAME} failed: {res.describe()}")
+        got = np.load(dst)
+    finally:
+        for p in (src, jobs, dst):
+            p.unlink(missing_ok=True)
+    if got.shape != (len(wanted), *pictures.shape[1:]) or got.dtype != np.uint16:
+        raise ToolError(f"{NAME} gave {got.shape} {got.dtype}, not {len(wanted)} picture(s) of {pictures.shape[1:]}")
+    return got
+
+
 def main(argv: list[str]) -> int:
+    if argv[0] == "--series":
+        pictures, wanted = np.load(argv[1], mmap_mode="r"), np.load(argv[2])
+        net = _net(max(1, min(4, os.cpu_count() or 1)))
+        np.save(argv[3], np.stack([draw(np.array(pictures[int(i)]), np.array(pictures[int(i) + 1]), [float(t)], net=net)[0]
+                                   for i, t in wanted]))
+        return 0
     src, dst, count = Path(argv[0]), Path(argv[1]), int(argv[2])
     before, after = np.load(src)
     np.save(dst, draw(before, after, [k / (count + 1) for k in range(1, count + 1)]))

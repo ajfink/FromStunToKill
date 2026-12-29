@@ -18,7 +18,7 @@ Choosing five frame fixes for S01E13 took 65 minutes on the Mac: the whole pictu
    time, in a stream that describes itself the same way, and the changed frames decode and match the chain.
 4. **H.265, H.264 and AV1 are encoded as a whole**, because their frames are built from each other. Their scan is short now too.
 5. **The check of the finished file stays whole.** It decodes every frame.
-6. Any doubt (a file touched, other settings, another script, more than 4 % of the frames) does the whole episode as before.
+6. Any doubt (a file touched, other settings, another script, more than 5 % of the frames) does the whole episode as before.
 
 ## Proof
 `tests/integration/test_quick_remake.py`, with the real chain and FFmpeg: the file, the report and the list of repairs are the

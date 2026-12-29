@@ -174,7 +174,8 @@ class CadenceEvidence(Stage):
         if sum(mask) != analysis["repair_frame_count"]:
             raise ArtifactError("repair-set implementations disagree; refusing to build a map")
         ranges = repair_ranges(mask)
-        atomic_write_bytes(d["di_map"], di_map_text(ranges).encode())
+        # an empty file counts as missing (``ArtifactExists``) and would hold an episode that needs no repair at all
+        atomic_write_bytes(d["di_map"], (di_map_text(ranges) or "# nothing to repair\n").encode())
         plan_doc = self._hybrid_plan(ctx, d, rows)
         atomic_write_json(d["hybrid"], plan_doc)
         measured = self._film_or_video(ctx, d)

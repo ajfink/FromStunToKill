@@ -347,14 +347,14 @@ Orc --process with artifact evidence validation; no human review (owner decision
 - writes: stack.frames, stack.dropout_correction
 - artifacts: stack_master
 
-## `stretch-preview` — Preview video-origin stretches: effects finished on video (nearest vs interpolated)
+## `stretch-preview` — Preview video-shot scenes: as they are, and redrawn
 
-Renders one side-by-side clip per video-origin stretch for the final review: nearest real frames (default) against motion-compensated interpolation. Review-only clips; nothing delivered.
+Draws each video-shot scene at even moments (RIFE) and renders one side-by-side clip of it for the final review. Review-only clips; nothing is delivered unless a scene is chosen there.
 
-- tools: vapoursynth
+- tools: vapoursynth, ffmpeg
 - resource: side
 - human review: —
-- requires: artifact:hybrid_plan, artifact:stack_master, artifact:di_map, value:audio.pad_frames, value:video.head_trim, value:video.tail_trim, value:video.frames, value:video.field_order
+- requires: artifact:hybrid_plan, artifact:stack_master, artifact:di_map, artifact:encode_script, value:audio.pad_frames, value:video.head_trim, value:video.frames, value:video.field_order
 - writes: —
 - artifacts: stretch_previews
 

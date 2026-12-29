@@ -246,8 +246,10 @@ FIELDS: tuple[FieldDef, ...] = (
     _F("video.splits", "choice", "dict",
        "Several episodes on one side (ADR 0018): where each episode after the first starts "
        "{points: [output frames], master_frames, by, chosen_utc}"),
+    _F("video.scene_redraws", "setting", "list",
+       "Video-shot scenes a person chose to have redrawn at even moments [{first, last, kind}] in measured frames (ADR 0050)"),
     _F("video.hybrid_choices", "setting", "dict",
-       "Per-stretch treatment of video-origin stretches {first_cycle: nearest|interpolate} (default nearest)"),
+       "Before CP336: per-stretch treatment {first_cycle: nearest|interpolate}; an interpolate still counts as a scene to redraw"),
     # ---------------------------------------------------------------- picture quality (video-quality stage)
     _F("quality.crop", "measurement", "dict", "Locked active-area crop {left,top,right,bottom}", "px"),
     _F("quality.sar", "measurement", "str", "Locked sample aspect ratio (num:den)"),

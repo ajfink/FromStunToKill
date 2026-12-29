@@ -112,7 +112,7 @@ def ivtc_vpy_script(source: str, pad: int, trim_start: int, trim_end: int,
                     expected_frames: int | None = None, *, probe_json: str | None = None,
                     probe_head: int = 0, probe_tail: int = 0, chroma: str = "422",
                     video_cycles: dict[int, str] | None = None, picture: str = "ivtc",
-                    probe_indices: list[int] | None = None, field_order: str) -> str:
+                    probe_indices: list[int] | None = None, field_order: str, stop: str = "") -> str:
     """The IVTC encode script (v38 ``build_map_vpy.py``).
 
     With ``probe_json`` the script also tags every source frame with its index (frame property
@@ -131,6 +131,9 @@ def ivtc_vpy_script(source: str, pad: int, trim_start: int, trim_end: int,
     by arithmetic, so the probe needs no frame tags.
 
     ``field_order`` (``fstk.media.fieldorder``, ADR 0024) is the master's measured order, ``tff`` or ``bff``.
+
+    ``stop``: end before the decimation, untrimmed, for redrawing a video-shot scene (``fstk.media.scenes``):
+    ``"frames"`` gives the matched and repaired frames (one per master frame), ``"fields"`` every field as a frame.
     """
     from .fieldorder import ORDERS
 
@@ -243,6 +246,13 @@ def ivtc_vpy_script(source: str, pad: int, trim_start: int, trim_end: int,
     else:
         a("# --- repair (no ranges measured; nothing to replace) ------------------")
         a("")
+    if stop:
+        if stop == "fields" and not (ranges and repair == "qtgmc"):
+            a(f"bob = core.znedi3.nnedi3(src, field={3 if field_order == 'tff' else 2})")
+        a(f"out = {'bob' if stop == 'fields' else 'fm'}")
+        _output_format(a, "422")
+        a("out.set_output()")
+        return "\n".join(lines) + "\n"
     a("# --- decimation ---------------------------------------------------------")
     a("# AviSynth: fm.TDecimate(mode=1, cycle=5, cycleR=1, chroma=true)")
     a("out = core.tivtc.TDecimate(fm, mode=1, cycle=5, cycleR=1, chroma=1)")

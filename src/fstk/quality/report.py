@@ -114,10 +114,13 @@ def _video_rows(v: dict) -> list[dict]:
     if h:
         if h.get("status") == "CONVERTED":
             detail = (f"{h['video_segments']} video-origin stretch(es), {h['video_seconds']} s at constant 23.976p "
-                      f"({h.get('interpolated_segments', 0)} interpolated, rest nearest real field); "
+                      f"(nearest real pictures); "
                       f"{h.get('plate_segments', 0)} film plate(s) under an overlay kept as film")
         else:
             detail = h.get("reason", "all film cadence")
+        if drawn := h.get("redrawn"):
+            detail += (f"; {len(drawn)} video-shot scene(s) interpolated by RIFE, as chosen: {sum(s['drawn'] for s in drawn):,} "
+                       f"pictures drawn, {sum(s['real'] for s in drawn):,} as captured")
         rows.append(_row("Cadence", "video-origin stretches", "NOTE" if h.get("status") == "CONVERTED" else "PASS",
                          f"{h.get('status')}: {detail}"))
     return rows

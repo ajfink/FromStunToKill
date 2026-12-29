@@ -2941,117 +2941,75 @@ class Services:
         png = Path(rep["contact_sheet"]) if rep.get("contact_sheet") else None
         return render_markdown(rep), (png if png and png.is_file() else None)
 
-    # ---------------------------------------------------------------- video-origin stretches
-    def video_stretches(self, episode: str | EpisodeId) -> list[dict[str, Any]]:
-        """Converted video-origin stretches in the finished episode: timing, current choice, what the latest encode script
-        used, preview. What the trims cut off is not listed: S01E10's only stretch lay in the disc's lead-in, was shown at
-        0:00 with the episode's first pictures, and choosing for it would have changed nothing (Minty, 2026-12-28)."""
-        from fstk.media import hybrid
+    # ---------------------------------------------------------------- video-shot scenes
+    def video_scenes(self, episode: str | EpisodeId) -> dict[str, Any]:
+        """The video-shot scenes of the finished episode: where each is, whether it can be redrawn, was chosen to be, and is in
+        the finished file, and its preview. What the trims cut off is not listed: S01E10's only stretch lay in the disc's
+        lead-in and was shown at 0:00 with the episode's first pictures (Minty, 2026-12-28)."""
+        from fstk.media import hybrid, scenes
 
         ws = self.workspace(episode)
         m = ws.store.load()
+        none = {"scenes": [], "previews_made": None, "problem": "", "measured": False, "trim": False}
         if not m.artifact("hybrid_plan") or not _rates(m).ivtc:
-            return []
-        root = self.profile.root("probe", ws.episode)
-        doc = json.loads((root / m.artifact("hybrid_plan")["name"]).read_text(encoding="utf-8"))
-        segs = hybrid.apply_choices([hybrid.Segment.from_dict(x) for x in doc["segments"]],
-                                    m.get("video.hybrid_choices"))
+            return none
         reports = self.profile.root("reports", ws.episode)
-        used: dict[str, str] = {}
-        trims = sorted(reports.glob("video-trim-*.json")) if reports.is_dir() else []
-        if trims:
-            vs_ = json.loads(trims[-1].read_text(encoding="utf-8")).get("video_stretches") or {}
-            used = {str(x["first_cycle"]): x["treatment"] for x in vs_.get("segments", []) if x.get("active")}
-        previews: dict[str, dict] = {}
-        found = sorted(reports.glob("stretch-preview-*.json")) if reports.is_dir() else []
-        if found:
-            for p in json.loads(found[-1].read_text(encoding="utf-8")).get("previews", []):
-                previews[str(p["first_cycle"])] = p
-        head = int(m.get("video.head_trim") or 0)
+
+        def read(path: Path) -> dict:
+            try:
+                doc = json.loads(path.read_text(encoding="utf-8"))
+                return doc if isinstance(doc, dict) else {}
+            except (OSError, ValueError):
+                return {}
+
+        def newest(pattern: str) -> dict:
+            found = sorted(reports.glob(pattern)) if reports.is_dir() else []
+            return read(found[-1]) if found else {}
+
+        plan = read(self.profile.root("probe", ws.episode) / m.artifact("hybrid_plan")["name"])
+        measured = read(reports / "film-video.json")
+        rows = scenes.offered(measured, [hybrid.Segment.from_dict(x) for x in plan.get("segments", [])])
+        old_choice = {k for k, v in (m.get("video.hybrid_choices") or {}).items() if v == hybrid.INTERPOLATE}
+        chosen = {(int(x["first"]), int(x["last"])) for x in m.get("video.scene_redraws") or []}
+        # before CP336 "interpolated" was made in the encode script itself, by MVTools
+        in_script = [x["source_frames"] for x in (newest("video-trim-*.json").get("video_stretches") or {}).get("segments", [])
+                     if x.get("active") and x.get("treatment") == hybrid.INTERPOLATE]
+        fixes = read(reports / (m.artifact("manualfix_report") or {}).get("name", "")) if m.artifact("manualfix_report") else {}
+        done = {(int(x["first"]), int(x["last"])) for x in fixes.get("scenes") or [] if x.get("status") == "redrawn"}
+        why = {(int(x["first"]), int(x["last"])): str(x["why"]) for x in fixes.get("scenes") or [] if x.get("why")}
+        clips = {(int(p["first"]), int(p["last"])): p for p in newest("stretch-preview-*.json").get("previews", []) if "first" in p}
+        head, frames = int(m.get("video.head_trim") or 0), int(m.get("video.frames") or 0)
         out = []
-        for sg in segs:
-            at = hybrid.in_episode(sg.output_frames, head, int(m.get("video.frames") or 0)) if sg.active else None
+        for r in rows:
+            at = hybrid.in_episode((r["first"] * 4 // 5, r["last"] * 4 // 5 + 1), head, frames)
             if at is None:
                 continue
-            key = str(sg.first_cycle)
-            pv = previews.get(key, {})
-            out.append({"first_cycle": sg.first_cycle, "kind": sg.kind,
-                        "seconds": round((at[1] - at[0] + 1) * 1001 / 24000, 2), "start_s": round(at[0] * 1001 / 24000, 2),
-                        "treatment": sg.treatment, "encoded": used.get(key), "preview": pv.get("clip")})
-        return out
+            key = (r["first"], r["last"])
+            script = any(a <= r["last"] and r["first"] < b for a, b in in_script)
+            picked = key in chosen or (r["treated"] and str(r["first"] // hybrid.CYCLE) in old_choice)
+            clip = clips.get(key) or {}
+            out.append({"first": r["first"], "last": r["last"], "kind": r["kind"], "can": r["scene"] is not None,
+                        "treated": r["treated"], "doubted": r["doubted"], "start_s": round(at[0] * 1001 / 24000, 2),
+                        "seconds": round((at[1] - at[0] + 1) * 1001 / 24000, 2), "redraw": picked,
+                        "now": "redrawn" if key in done else "interpolated" if script else "real", "why": why.get(key, ""),
+                        "preview": clip.get("clip"), "preview_whole": clip.get("whole", True)})
+        return {"scenes": out, "previews_made": newest("stretch-preview-*.json").get("created_utc"), "problem": str(measured.get("problem") or ""), "measured": bool(measured), "trim": bool(in_script)}
 
-    def measured_video(self, episode: str | EpisodeId) -> dict[str, Any] | None:
-        """The test measurement of film and video (ADR 0048) for the finished episode, against what the app treats as video
-        today; None when this episode has none. ``found``: scenes it calls video, ``today``: whether the app does too.
-        ``film``: scenes the app treats as video and it does not."""
-        from fstk.media import hybrid, rhythm
-
+    def write_scene_plan(self, episode: str | EpisodeId, *, redraw: list[tuple[int, int]], actor: str) -> Path:
+        """Record which video-shot scenes to redraw and plan the episode's file made again with them, like frame fixes:
+        frame-fixes → video-quality → encode-final → remux → qc-report → episode-report. Only an encode script that still has
+        scenes interpolated the way it was before CP336 is written anew first (video-trim)."""
+        got = self.video_scenes(episode)
+        known = {(r["first"], r["last"]): r for r in got["scenes"] if r["can"]}
+        if unknown := [x for x in redraw if tuple(x) not in known]:
+            raise FstkError(f"no such video-shot scene: {unknown}")
         ws = self.workspace(episode)
-        path = self.profile.root("reports", ws.episode) / "film-video.json"
-        try:
-            doc = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        if doc.get("problem"):
-            return {"problem": str(doc["problem"]), "found": [], "film": []}
-        m = ws.store.load()
-        head, frames = int(m.get("video.head_trim") or 0), int(m.get("video.frames") or 0)
-        segs = []
-        if m.artifact("hybrid_plan"):
-            plan = self.profile.root("probe", ws.episode) / m.artifact("hybrid_plan")["name"]
-            segs = [s for s in (hybrid.Segment.from_dict(x) for x in json.loads(plan.read_text(encoding="utf-8"))["segments"])
-                    if s.active]
-        ranges = [(s.source_frames[0], s.source_frames[1] - 1) for s in segs]
-        both, still = rhythm.compare(doc.get("video", []), ranges)
-
-        def place(first: int, last: int) -> dict[str, Any] | None:
-            at = hybrid.in_episode((first * hybrid.OUT_PER_CYCLE // hybrid.CYCLE,
-                                    last * hybrid.OUT_PER_CYCLE // hybrid.CYCLE + 1), head, frames)
-            return at and {"start_s": round(at[0] * 1001 / 24000, 2), "seconds": round((at[1] - at[0] + 1) * 1001 / 24000, 2)}
-
-        found = [p | {"kind": v["kind"], "today": t} for v, t in zip(doc.get("video", []), both, strict=True)
-                 if (p := place(v["first"], v["last"]))]
-        film = [p for (a, b), t in zip(ranges, still, strict=True) if not t and (p := place(a, b))]
-        return {"problem": "", "found": found, "film": film}
-
-    def write_stretch_plan(self, episode: str | EpisodeId, *, choices: dict[str, str], actor: str,
-                           note: str) -> Path:
-        """Record the per-stretch treatments and plan a fresh encode from the master with them.
-
-        video-trim (new encode script) → frame-fixes → video-quality → encode-final → remux →
-        qc-report → episode-report. Audio, trims and frame numbering are unaffected by the choice.
-        """
-        from fstk.core.fsio import atomic_write_json
-        from fstk.core.timeutil import utc_stamp
-        from fstk.media import hybrid
-        from fstk.workflow.engine import PLAN_SCHEMA, validate_plan
-
-        bad = {v for v in choices.values()} - set(hybrid.TREATMENTS)
-        if bad:
-            raise FstkError(f"unknown treatment(s): {sorted(bad)}")
-        if len(note.strip()) < 8:
-            raise FstkError("say what you saw in the previews (at least 8 characters)")
-        ws = self.workspace(episode)
-        with ws.store.transaction(by=actor, reason="video-origin stretch treatments chosen in the final review") as m:
-            m.set("video.hybrid_choices", dict(sorted(choices.items())), by=actor, note=note.strip())
-        job = f"stretches-{utc_stamp()[:15].lower()}"
-        chain = [("video-trim", "video-trim"),
-                 ("frame-fixes", "frame-fixes"), ("video-quality", "video-quality"), ("encode", "encode-final"), ("remux", "remux"),
-                 ("qc", "qc-report"), ("episode-report", "episode-report"), *_pair_join_step(ws.store.load())]
-        steps, prev = [], None
-        for sid, stage in chain:
-            params: dict[str, Any] = {}
-            if stage == "encode-final":
-                frames = int(ws.store.load().get("video.frames") or 0)
-                params = {"planned_gib": round(frames * 110_000 / 2**30, 2),
-                          "estimate_basis": f"{frames} output frames × 110000 B (typical output ≈ 72 KB/frame)"}
-            steps.append({"id": sid, "stage": stage, "after": [prev] if prev else [], "params": params})
-            prev = sid
-        plan = {"schema": PLAN_SCHEMA, "episode": ws.episode.canonical, "job": job, "steps": steps}
-        validate_plan(plan)
-        path = ws.state_dir / "plans" / f"{job}.plan.json"
-        atomic_write_json(path, plan)
-        return path
+        wanted = [{"first": a, "last": b, "kind": known[(a, b)]["kind"]} for a, b in sorted(map(tuple, redraw))]
+        with ws.store.transaction(by=actor, reason="video-shot scenes chosen in the final review") as m:
+            m.set("video.scene_redraws", wanted, by=actor, note=f"{len(wanted)} of {len(known)} scene(s) redrawn")
+            if m.get("video.hybrid_choices"):
+                m.set("video.hybrid_choices", {}, by=actor, note="the choices are scenes to redraw now")
+        return self._write_remake_plan(ws, "scenes", trim=got["trim"])
 
     # ---------------------------------------------------------------- operator frame fixes
     def fix_context(self, episode: str | EpisodeId) -> dict[str, Any]:
@@ -3162,19 +3120,27 @@ class Services:
         return {"rows": sorted(rows, key=lambda r: r["first"]), "aspect": aspect}
 
     def write_fix_preview_plan(self, episode: str | EpisodeId, fix: dict[str, Any]) -> Path:
-        from fstk.core.fsio import atomic_write_json
-        from fstk.core.timeutil import utc_stamp
         from fstk.media import manual_fix as mf
-        from fstk.workflow.engine import PLAN_SCHEMA, validate_plan
 
         ws = self.workspace(episode)
         frames = int(ws.store.load().get("video.frames") or 0)
         problems = mf.validate([mf.Fix.from_dict(fix)], frames=frames)
         if problems:
             raise FstkError("; ".join(problems))
-        job = f"fix-preview-{utc_stamp()[:15].lower()}"
+        return self._one_step(ws, "fix-preview", {"fix": fix})
+
+    def write_scene_preview_plan(self, episode: str | EpisodeId) -> Path:
+        """The side-by-side clips of the video-shot scenes, for an episode finished before they were made this way."""
+        return self._one_step(self.workspace(episode), "stretch-preview", {})
+
+    def _one_step(self, ws, stage: str, params: dict[str, Any]) -> Path:
+        from fstk.core.fsio import atomic_write_json
+        from fstk.core.timeutil import utc_stamp
+        from fstk.workflow.engine import PLAN_SCHEMA, validate_plan
+
+        job = f"{stage}-{utc_stamp()[:15].lower()}"
         plan = {"schema": PLAN_SCHEMA, "episode": ws.episode.canonical, "job": job,
-                "steps": [{"id": "fix-preview", "stage": "fix-preview", "after": [], "params": {"fix": fix}}]}
+                "steps": [{"id": stage, "stage": stage, "after": [], "params": params}]}
         validate_plan(plan)
         path = ws.state_dir / "plans" / f"{job}.plan.json"
         atomic_write_json(path, plan)
@@ -3636,10 +3602,7 @@ class Services:
     def write_fixes_plan(self, episode: str | EpisodeId, *, fixes: list[dict[str, Any]], actor: str) -> Path:
         """Record the operator's frame fixes and plan a fresh encode from the master with them:
         frame-fixes → video-quality → encode-final → remux → qc-report → episode-report."""
-        from fstk.core.fsio import atomic_write_json
-        from fstk.core.timeutil import utc_stamp
         from fstk.media import manual_fix as mf
-        from fstk.workflow.engine import PLAN_SCHEMA, validate_plan
 
         ws = self.workspace(episode)
         m = ws.store.load()
@@ -3650,10 +3613,20 @@ class Services:
         with ws.store.transaction(by=actor, reason="frame fixes chosen in the final review") as w:
             w.set("video.manual_fixes", [f.as_dict() for f in sorted(parsed, key=lambda f: f.first)], by=actor,
                   note=f"{len(parsed)} fix(es) from the final review")
+        return self._write_remake_plan(ws, "frame-fixes")
+
+    def _write_remake_plan(self, ws, name: str, *, trim: bool = False) -> Path:
+        """The finished file made again from the frame fixes on (``trim``: from the encode script on)."""
+        from fstk.core.fsio import atomic_write_json
+        from fstk.core.timeutil import utc_stamp
+        from fstk.workflow.engine import PLAN_SCHEMA, validate_plan
+
+        m = ws.store.load()
         frames = int(m.get("video.frames") or 0)
-        job = f"frame-fixes-{utc_stamp()[:15].lower()}"
-        chain = [("frame-fixes", "frame-fixes"), ("video-quality", "video-quality"), ("encode", "encode-final"),
-                 ("remux", "remux"), ("qc", "qc-report"), ("episode-report", "episode-report"), *_pair_join_step(ws.store.load())]
+        job = f"{name}-{utc_stamp()[:15].lower()}"
+        chain = [*([("video-trim", "video-trim")] if trim else []), ("frame-fixes", "frame-fixes"),
+                 ("video-quality", "video-quality"), ("encode", "encode-final"),
+                 ("remux", "remux"), ("qc", "qc-report"), ("episode-report", "episode-report"), *_pair_join_step(m)]
         steps, prev = [], None
         for sid, stage in chain:
             params: dict[str, Any] = {}

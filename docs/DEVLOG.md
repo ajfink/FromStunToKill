@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP335 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP334 (CP333 and CP334 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP330–332 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP327–329 pushed 2026-12-28 at the owner's request; CP318–326 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
+**HEAD:** CP336 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP335 (CP335 pushed 2026-12-29 at the owner's request, CI green on Windows and Linux, the Mac jobs were canceled by GitHub and run again; CP333 and CP334 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP330–332 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP327–329 pushed 2026-12-28 at the owner's request; CP318–326 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
 **Updated:** 2026-12-22 by Claude (CP284: optional BT.470M → BT.709 conversion; earlier: 2026-12-21 by Claude (CP265: borderline LaserDisc sound timing is now a review, not a dead end; earlier: 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).))
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP336 (Claude): video-shot scenes can be interpolated with RIFE, chosen one by one in the final review (ADR 0050).
 - CP335 (Claude): a file made again for a few frame fixes makes only those frames again (ADR 0049).
 - CP334 (Claude): the disc's caption signal is no longer listed as dropouts; a file made again finishes and gets its own report.
 - CP333 (Claude): a new way to tell video from film, shot by shot, shown in the final review; it changes no picture yet (ADR 0048).
@@ -5998,3 +5999,12 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - The first remake of an episode made before this version is still a whole one.
 - Found on the way: the BT.709 conversion is not the same twice (up to 2 of 1,023, FFmpeg's dithering on several threads). Invisible; the test allows for it.
 - Full suite on Linux: 1974 passed, 2 skipped, and one test added after it, run by itself: passed; ruff passed. Not yet run on Windows or the Mac, nor on a whole episode.
+
+## CP336 — video-shot scenes interpolated with RIFE, by choice (2026-12-29)
+
+- **Owner:** "RIFE does seem to be marginally smoother" (after the comparison of MVTools, RIFE 4.6 and 4.25 on seven shots of his masters), then "Yes" to: RIFE for "Interpolated", the nearest real picture where a screen switches at once, the measured scenes as choices, nothing redrawn automatically, and the quick remake for scene choices too. Reasons and limits: ADR 0050.
+- Final review, tab "Video-shot scenes": one list, the measured scenes and what the older look adds, each with its pictures, a side-by-side preview and the choice. An episode finished before this version has a "Make the previews" button there.
+- "Interpolated" no longer goes into the encode script. `frame-fixes` lays the drawn scene over it, so a changed choice starts there and not at `video-trim`.
+- The quick rescan reads its frames as a stream now (a scene is hundreds of frames; before, all of them were held in memory).
+- Found on the way: an episode with nothing at all to repair got an empty repair list, which counted as missing and would have held it before `video-trim`. It is written with a line of text now.
+- Full suite on Linux: 1988 passed, 2 skipped, 1 failed: the step-help test said RIFE is not in use, which was true until now; corrected and run again: passed; ruff passed. Not yet run on Windows or the Mac, nor on a whole episode.

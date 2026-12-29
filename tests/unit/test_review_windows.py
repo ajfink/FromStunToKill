@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from fstk.config.profile import SCHEMA, Profile
+from fstk.core.errors import FstkError
 from fstk.core.hashing import Fingerprint
 from fstk.manifest.model import Manifest
 from fstk.ui.services import Services
@@ -248,7 +249,7 @@ def _with_stretches(prof, ws, tmp_path):
     clip = tmp_path / "stretch-100.mkv"
     clip.write_bytes(b"x")
     (reports / "stretch-preview-20261122t000001.json").write_text(json.dumps(
-        {"previews": [{"first_cycle": 100, "clip": str(clip)}]}))
+        {"previews": [{"first": 500, "last": 649, "kind": "60i", "clip": str(clip), "whole": True}]}))
     with ws.store.transaction(by="t", reason="setup") as m:
         m.set_artifact("hybrid_plan", root="probe", name="hybrid-plan.json")
         m.set("video.head_trim", 40, by="t")
@@ -256,7 +257,7 @@ def _with_stretches(prof, ws, tmp_path):
     return clip
 
 
-def test_delivery_review_stretch_choice_writes_a_fresh_encode_plan(tmp_path, qtbot, monkeypatch):
+def test_choosing_a_video_shot_scene_plans_the_file_again(tmp_path, qtbot, monkeypatch):
     from fstk.ui import reviews
 
     prof, ws, report = _delivery_env(tmp_path, {"pass": 2, "fail": 0, "failed_gates": [], "unverified_gates": []},
@@ -265,7 +266,7 @@ def test_delivery_review_stretch_choice_writes_a_fresh_encode_plan(tmp_path, qtb
     dlg = reviews.DeliveryReview(Services(prof), "DS9:S01E20", actor="op")
     qtbot.addWidget(dlg)
     assert len(dlg.stretch_cards) == 1                             # the film plate is not offered
-    assert dlg.stretch_rows[0]["encoded"] == "nearest" and not dlg.stretch_button.isEnabled()
+    assert dlg.stretch_rows[0]["now"] == "real" and not dlg.stretch_button.isEnabled()
     assert dlg.stretch_rows[0]["start_s"] == pytest.approx((400 - 40) * 1001 / 24000, abs=0.01)
     loaded = []
     monkeypatch.setattr(dlg.media, "load", lambda p, keep_position=True: loaded.append(p))
@@ -284,9 +285,39 @@ def test_delivery_review_stretch_choice_writes_a_fresh_encode_plan(tmp_path, qtb
     dlg.stretch_button.click()                                      # nobody has to type a reason
     assert "1 of 1 video-shot scenes will be interpolated" in asked[1]
     plan = json.loads(Path(plans[0]).read_text())
+    assert [s["stage"] for s in plan["steps"]][:3] == ["frame-fixes", "video-quality", "encode-final"]
+    assert ws.store.load().get("video.scene_redraws") == [{"first": 500, "last": 649, "kind": "60i"}]
+
+    # made: the tab says so, and going back to real pictures is offered
+    with ws.store.transaction(by="t", reason="made") as m:
+        (prof.root("reports", efm.EP) / "fixes.json").write_text(json.dumps(
+            {"scenes": [{"first": 500, "last": 649, "kind": "60i", "status": "redrawn"}]}))
+        m.set_artifact("manualfix_report", root="reports", name="fixes.json")
+    dlg._fill_stretches()
+    assert dlg.stretch_rows[0]["now"] == "redrawn" and dlg.stretch_cards[0].currentData() and not dlg.stretch_button.isEnabled()
+    dlg.stretch_cards[0].setCurrentIndex(0)
+    assert dlg.stretch_button.isEnabled() and dlg.stretch_choices() == []
+
+
+def test_a_scene_interpolated_the_older_way_is_made_anew(tmp_path):
+    """Before CP336 the interpolation was in the encode script, so that is written again, and the choice carries over."""
+    from fstk.media import hybrid
+
+    prof, ws, _report = _delivery_env(tmp_path, {"pass": 2, "fail": 0, "failed_gates": [], "unverified_gates": []}, no_dvd=True)
+    _with_stretches(prof, ws, tmp_path)
+    segs = [hybrid.Segment(hybrid.VIDEO_I, 100, 130, treatment=hybrid.INTERPOLATE)]
+    (prof.root("reports", efm.EP) / "video-trim-20261123t000000.json").write_text(json.dumps({"video_stretches": hybrid.summary(segs)}))
+    with ws.store.transaction(by="t", reason="setup") as m:
+        m.set("video.hybrid_choices", {"100": "interpolate"}, by="t")
+    svc = Services(prof)
+    row = svc.video_scenes("DS9:S01E20")["scenes"][0]
+    assert row["now"] == "interpolated" and row["redraw"]
+    plan = json.loads(svc.write_scene_plan("DS9:S01E20", redraw=[(500, 649)], actor="op").read_text())
     assert [s["stage"] for s in plan["steps"]][:2] == ["video-trim", "frame-fixes"]
-    assert "encode-final" in [s["stage"] for s in plan["steps"]]
-    assert ws.store.load().get("video.hybrid_choices") == {"100": "interpolate"}
+    m = ws.store.load()
+    assert m.get("video.hybrid_choices") == {} and m.get("video.scene_redraws") == [{"first": 500, "last": 649, "kind": "60i"}]
+    with pytest.raises(FstkError, match="no such"):
+        svc.write_scene_plan("DS9:S01E20", redraw=[(1, 2)], actor="op")
 
 
 def test_delivery_review_frame_fix_tab_previews_and_applies(tmp_path, qtbot, monkeypatch):

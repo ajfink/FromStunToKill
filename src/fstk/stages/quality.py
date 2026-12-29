@@ -421,8 +421,7 @@ class VideoQuality(Stage):
         fixes = [f for f in saved["fixes"] if f.frame not in redo]
         residual = [r for r in saved["residual"] if r["frame"] not in redo]
         flagged = [f for f in saved["flagged"] if f["frame"] not in redo]
-        runs = remake.ranges(remake.spread(redo, remake.REACH, frames))
-        read: dict[int, dict] = {}
+        runs = remake.ranges(remake.spread(redo, remake.REACH + 1, frames))
         old_script = None
         if again["lossless"]:
             old_script = Path(d["lossless_script"]).with_suffix(".check.vpy")
@@ -442,27 +441,26 @@ class VideoQuality(Stage):
                         writer("frame", data)
                     at["n"] += 1
 
-                planes = {}
+                before = vs.iter_planes(old_script, lo, hi, cancel=ctx.cancel) if old_script is not None else None
+                now = _Again(self, lo, hi, redo, frames, metrics, d, fixes, residual, flagged)
+                n = lo - 1
                 for n, p in enumerate(vs.iter_planes(base, lo, hi, cancel=ctx.cancel, **({"tee": keep} if writer else {})),
                                       start=lo):
-                    planes[n] = p
-                if len(planes) != hi - lo + 1:
-                    raise ArtifactError(f"the chain gave {len(planes)} of the frames {lo}..{hi}")
-                if old_script is not None:               # the frames around them must be the very ones that were kept
-                    for n, q in enumerate(vs.iter_planes(old_script, lo, hi, cancel=ctx.cancel), start=lo):
-                        p = planes[n]
-                        if n not in changed and not (np.array_equal(p.y, q.y) and np.array_equal(p.u, q.u)
-                                                     and np.array_equal(p.v, q.v)):
+                    if before is not None:               # the frames around them must be the very ones that were kept
+                        q = next(before, None)
+                        if q is None or (n not in changed and not (np.array_equal(p.y, q.y) and np.array_equal(p.u, q.u)
+                                                                    and np.array_equal(p.v, q.v))):
                             if writer is not None:
                                 writer.abort()
                             return None
-                for n in range(lo, hi + 1):
                     if n in changed and n in samples_y:
-                        samples_y[n] = planes[n].y.copy()
+                        samples_y[n] = p.y.copy()
                     if n in changed and n % METRIC_STRIDE == 0:
-                        _replace_metrics(metrics, n, _metrics_of(planes[n]))
-                read[lo] = {"hi": hi, "y": {n: p.y for n, p in planes.items()}}
-                self._decide_again(read.pop(lo), lo, redo, frames, metrics, d, fixes, residual, flagged)
+                        _replace_metrics(metrics, n, _metrics_of(p))
+                    now.take(n, p.y)
+                if n != hi:
+                    raise ArtifactError(f"the chain gave the frames {lo}..{n}, not {lo}..{hi}")
+                now.finish()
         except BaseException:
             if writer is not None:
                 writer.abort()
@@ -482,28 +480,6 @@ class VideoQuality(Stage):
         fixes, residual, flagged = sorted(fixes, key=order), sorted(residual, key=order), sorted(flagged, key=order)
         found = len(fixes) + len(residual) + sum(int(f.get("spots") or 0) for f in flagged)
         return samples_y, metrics, found, fixes, residual, flagged
-
-    def _decide_again(self, part: dict, lo: int, redo: set, frames: int, metrics: dict, d: dict, fixes, residual, flagged):
-        """``_scan_frames``' decisions for the frames of one stretch that are in ``redo``."""
-        if not d["conceal"]:
-            return
-        y, hi, masks = part["y"], part["hi"], {}
-
-        def mask(n):
-            if n not in masks:
-                masks[n] = measure.dropout_mask(y[n - 1], y[n], y[n + 1])
-            return masks[n]
-
-        for n in range(max(lo + 2, 3), min(hi - 2, frames - 4) + 1):
-            if n not in redo:
-                continue
-            grain = 3.0
-            for at, v in zip(metrics["grain_at"], metrics["grain"], strict=True):
-                if at > n + 3:                           # what the scan had measured when it came to this frame
-                    break
-                grain = v["std"]
-            self._decide(n, frames, (y[n - 1], mask(n - 1)), (y[n], mask(n)), (y[n + 1], mask(n + 1)), grain,
-                         fixes, residual, flagged)
 
     def run(self, ctx, plan):
         d = plan.data
@@ -746,9 +722,10 @@ class VideoQuality(Stage):
             return {"status": "NOT NEEDED", "reason": f"no 3:2 pulldown removed ({rates.label})",
                     "video_segments": 0, "video_seconds": 0.0, "segments": []}
         doc = read_json(ctx.artifact_path("hybrid_plan", m))
-        segs = hybrid.apply_choices([hybrid.Segment.from_dict(x) for x in doc["segments"]],
-                                    m.get("video.hybrid_choices"))
-        info = hybrid.summary(segs)
+        info = hybrid.summary([hybrid.Segment.from_dict(x) for x in doc["segments"]])
+        if m.artifact("manualfix_report"):
+            made = read_json(ctx.artifact_path("manualfix_report", m)).get("scenes") or []
+            info["redrawn"] = [s for s in made if s.get("status") == "redrawn"]
         info["status"] = "CONVERTED" if info["video_segments"] else "NOT NEEDED"
         info["plate_tests"] = doc.get("plate_tests", {})
         return info
@@ -887,6 +864,46 @@ def _chroma_effect(effect: dict) -> dict | None:
     out["little_effect"] = bool(out["noise_change_pct"] is not None
                                 and out["noise_change_pct"] > -100 * CHROMA_LITTLE_EFFECT)
     return out
+
+
+class _Again:
+    """``_scan_frames``' decisions for the frames of one stretch that are in ``redo``, a few pictures in memory at a time."""
+
+    def __init__(self, stage, lo, hi, redo, frames, metrics, d, fixes, residual, flagged):
+        self.stage, self.redo, self.frames, self.metrics, self.on = stage, redo, frames, metrics, d["conceal"]
+        self.out = (fixes, residual, flagged)
+        self.first, self.last = max(lo + 2, 3), min(hi - 2, frames - 4)
+        self.y: dict[int, np.ndarray] = {}
+        self.masks: dict[int, np.ndarray] = {}
+        self.waiting: deque = deque()
+
+    def take(self, n: int, y: np.ndarray) -> None:
+        self.y[n] = y
+        if self.on and n - 2 in self.redo and self.first <= n - 2 <= self.last:
+            self.waiting.append(n - 2)
+        # a sampled frame up to three later still sets the limit for this one, so it is decided once that one was read
+        while self.waiting and self.waiting[0] + 3 <= n:
+            self._decide(self.waiting.popleft())
+        for old in [k for k in self.y if k < n - 6]:
+            self.y.pop(old), self.masks.pop(old, None)
+
+    def finish(self) -> None:
+        while self.waiting:
+            self._decide(self.waiting.popleft())
+
+    def _mask(self, n: int) -> np.ndarray:
+        if n not in self.masks:
+            self.masks[n] = measure.dropout_mask(self.y[n - 1], self.y[n], self.y[n + 1])
+        return self.masks[n]
+
+    def _decide(self, n: int) -> None:
+        import bisect
+
+        at = bisect.bisect_right(self.metrics["grain_at"], n + 3)      # what the scan had measured when it came to this frame
+        grain = self.metrics["grain"][at - 1]["std"] if at else 3.0
+        y = self.y
+        self.stage._decide(n, self.frames, (y[n - 1], self._mask(n - 1)), (y[n], self._mask(n)), (y[n + 1], self._mask(n + 1)),
+                           grain, *self.out)
 
 
 def _lossless_bytes() -> int:

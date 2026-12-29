@@ -1,17 +1,12 @@
 from pathlib import Path
 
-from fstk.media import hybrid
-from fstk.stages.stretchpreview import HANDLE_FRAMES, MAX_PREVIEW_FRAMES, output_window, preview_wrapper
+from fstk.media import hybrid, scenes
+from fstk.stages.stretchpreview import preview_wrapper, shown
 
 
-def test_window_has_handles_is_capped_and_respects_the_head_trim():
-    s = hybrid.Segment(hybrid.VIDEO_I, 100, 130)            # output frames 400..519
-    assert output_window(s, 40, 10_000) == (400 - 40 - HANDLE_FRAMES, 519 - 40 + HANDLE_FRAMES)
-    long = hybrid.Segment(hybrid.VIDEO_I, 100, 1000)
-    a, b = output_window(long, 0, 100_000)
-    assert b - a + 1 == MAX_PREVIEW_FRAMES
-    assert output_window(hybrid.Segment(hybrid.VIDEO_I, 0, 6), 1000, 10_000) is None    # trimmed away
-    assert output_window(s, 525, 10_000) is None                    # ends just before the episode: its handles alone are no preview
+def test_a_long_scene_is_shown_by_its_beginning():
+    s = scenes.Scene(1000, 1899)
+    assert shown(s) == s and shown(scenes.Scene(1000, 1900, "60i")) == scenes.Scene(1000, 1299, "60i")
 
 
 def test_a_scene_the_trims_cut_off_is_not_in_the_episode():
@@ -60,7 +55,7 @@ def test_a_preview_whose_first_try_dies_is_tried_once_more(tmp_path):
     from fstk.stages.stretchpreview import encode_preview
 
     ctx, vs = _Ctx(), _FlakyVS(1)
-    encode_preview(ctx, vs, tmp_path / "w.vpy", tmp_path / "c.mkv", 1220)
+    encode_preview(ctx, vs, tmp_path / "w.vpy", tmp_path / "c.mkv", "30p-1-9")
     assert vs.calls == 2 and (tmp_path / "c.mkv").is_file()
     assert any("first try failed" in m and "free memory" in m for m in ctx.messages)
 
@@ -72,7 +67,7 @@ def test_a_preview_failing_twice_says_so_with_the_memory_at_each_failure(tmp_pat
     from fstk.stages.stretchpreview import encode_preview
 
     with pytest.raises(ArtifactError, match="failed twice") as e:
-        encode_preview(_Ctx(), _FlakyVS(2), tmp_path / "w.vpy", tmp_path / "c.mkv", 1220)
+        encode_preview(_Ctx(), _FlakyVS(2), tmp_path / "w.vpy", tmp_path / "c.mkv", "30p-1-9")
     assert str(e.value).count("free memory") == 2 and "Header too large" in str(e.value)
 
 

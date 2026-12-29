@@ -216,6 +216,8 @@ class VideoTrim(Stage):
                                             m.get("video.hybrid_choices"))
             except ValueError as exc:
                 raise GateError(f"video.hybrid_choices: {exc}") from None
+            # the script shows the nearest real pictures; a scene chosen to be redrawn is laid over them (ADR 0050)
+            segs = [hybrid.Segment(s.kind, s.first_cycle, s.end_cycle, s.plate) for s in segs]
             video_cycles = hybrid.cycle_treatments(segs)
             hybrid_info = hybrid.summary(segs)
             inputs.append(ctx.artifact_path("hybrid_plan", m))

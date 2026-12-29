@@ -1,0 +1,1170 @@
+{
+ "schema": "fstk-episode-record-v1",
+ "episode": "DS9:S01E13",
+ "title": "Battle Lines",
+ "app": "CP332",
+ "written_utc": "2026-12-28T22:48:52.462686+00:00",
+ "source": {
+  "archive_item": "DS9-S01E13-LaserDisc-Copies",
+  "archive_url": "https://archive.org/details/DS9-S01E13-LaserDisc-Copies",
+  "captures": [
+   {
+    "label": "L1",
+    "files": {
+     "efm": {
+      "name": "DS9-S01E13-Battle Lines-L1.efm",
+      "bytes": 2480358483,
+      "md5": "474a40546a3b781d57663c4fbba25f27"
+     },
+     "json": {
+      "name": "DS9-S01E13-Battle Lines-L1.tbc.json",
+      "bytes": 44743773,
+      "md5": "9c929460c345925853f8004b8262e2fa"
+     },
+     "tbc": {
+      "name": "DS9-S01E13-Battle Lines-L1.tbc",
+      "bytes": 79602115320,
+      "md5": "1ee6a95c96d2d6bd5e8bc699a072784a"
+     }
+    }
+   },
+   {
+    "label": "M1",
+    "files": {
+     "efm": {
+      "name": "DS9-S01E13-Battle Lines-M1.efm",
+      "bytes": 2480512092,
+      "md5": "4091efe56cbf666123dacd3cbc4a6d5f"
+     },
+     "json": {
+      "name": "DS9-S01E13-Battle Lines-M1.tbc.json",
+      "bytes": 44736664,
+      "md5": "e358e57b7a5daaebef074375db8b66a9"
+     },
+     "tbc": {
+      "name": "DS9-S01E13-Battle Lines-M1.tbc",
+      "bytes": 79606901920,
+      "md5": "01e4b0db9391ab68f9d41bb181ba4caf"
+     }
+    }
+   },
+   {
+    "label": "P1",
+    "files": {
+     "efm": {
+      "name": "DS9-S01E13-Battle Lines-P1.efm",
+      "bytes": 2479761702,
+      "md5": "ec02ccf48980dd7637e482806692e911"
+     },
+     "json": {
+      "name": "DS9-S01E13-Battle Lines-P1.tbc.json",
+      "bytes": 44801597,
+      "md5": "72bf0c9873d848073673ef391e073f6a"
+     },
+     "tbc": {
+      "name": "DS9-S01E13-Battle Lines-P1.tbc",
+      "bytes": 79579139640,
+      "md5": "aeda6150947efda9b5ee0cfb450a57f3"
+     }
+    }
+   },
+   {
+    "label": "P2",
+    "files": {
+     "efm": {
+      "name": "DS9-S01E13-Battle Lines-P2.efm",
+      "bytes": 2479836780,
+      "md5": "d33e48e6038f13b52bd1015fb861c94c"
+     },
+     "json": {
+      "name": "DS9-S01E13-Battle Lines-P2.tbc.json",
+      "bytes": 44732185,
+      "md5": "bdb0cc5805fcbf66828a7371a7481baa"
+     },
+     "tbc": {
+      "name": "DS9-S01E13-Battle Lines-P2.tbc",
+      "bytes": 79580096960,
+      "md5": "aa6ca21cc8b2e9bd084e60d9cc382a6e"
+     }
+    }
+   },
+   {
+    "label": "P3",
+    "files": {
+     "efm": {
+      "name": "DS9-S01E13-Battle Lines-P3.efm",
+      "bytes": 2479733108,
+      "md5": "edaebc7c58c2ad181853896e1595934f"
+     },
+     "json": {
+      "name": "DS9-S01E13-Battle Lines-P3.tbc.json",
+      "bytes": 44766958,
+      "md5": "98518a82ad9c14ed05558f258d332bb8"
+     },
+     "tbc": {
+      "name": "DS9-S01E13-Battle Lines-P3.tbc",
+      "bytes": 79578182320,
+      "md5": "e4a417ff09711deb393e3e5eeea26c7b"
+     }
+    }
+   }
+  ]
+ },
+ "choices": {
+  "mode.copies": 6,
+  "mode.dvd_reference_available": true,
+  "mode.lossless_intermediate": true
+ },
+ "measured": {
+  "audio.asetrate": 44100.003787258225,
+  "audio.capture": "P3",
+  "audio.capture_selection": {
+   "alignment_map": "1+0, 2+5, 3+29, 4+28, 5+30",
+   "automatic_candidate": "P3",
+   "capture": "P3",
+   "method": "least-audible-damage-v1",
+   "orc_source_order": [
+    "M1",
+    "L1",
+    "P1",
+    "P2",
+    "P3"
+   ],
+   "pad_frames": 30,
+   "schema": "fstk-efm-selection-v1",
+   "selected_utc": "2026-12-28T19:06:28.949712+00:00",
+   "selection_note": "Automatically selected by least-audible-damage-v1: no capture is best on every measure; among the Pareto front ['P1', 'P3'] P3 has the least audible damage (fewest silenced samples, then missing sections, then interpolated samples, then error-correction rates). Compared with P1: muted_samples 18816 vs 20856; missing_sections 2 vs 6; concealed_samples 1140 vs 756",
+   "verified_provenance_report": "reports/efm-provenance-P3-20261228t185858-21cc12.json",
+   "verified_provenance_sha256": "bf3bc85c1337fa94a5973c50e2b0a9103b46173fe075c2ee34967e597e63d797"
+  },
+  "audio.corrected_duration_s": 2773.639615,
+  "audio.dvd_clock": {
+   "coverage": 0.9561443155990106,
+   "cross_checks": {
+    "origin_minus_pad_geometry_frames": 0.757,
+    "rate_minus_44100x1000/1001_ppm": 1000.09
+   },
+   "intercept_s": 1.0262586066861998,
+   "intercept_stderr_ms": 1.9242798224650122,
+   "loo_rate_ppm_range": [
+    -0.09134125111831537,
+    0.3033499016424912
+   ],
+   "per_act_residual_ms": [
+    {
+     "act": 0,
+     "end_s": 218.22,
+     "mean_ms": 7.29,
+     "sd_ms": 4.24,
+     "start_s": 51.55,
+     "windows": 10
+    },
+    {
+     "act": 1,
+     "end_s": 337.84,
+     "mean_ms": -1.9,
+     "sd_ms": 23.25,
+     "start_s": 218.72,
+     "windows": 4
+    },
+    {
+     "act": 4,
+     "end_s": 814.31,
+     "mean_ms": -3.98,
+     "sd_ms": 7.49,
+     "start_s": 425.93,
+     "windows": 24
+    },
+    {
+     "act": 5,
+     "end_s": 1210.21,
+     "mean_ms": -3.34,
+     "sd_ms": 6.62,
+     "start_s": 816.82,
+     "windows": 29
+    },
+    {
+     "act": 6,
+     "end_s": 1445.44,
+     "mean_ms": -2.21,
+     "sd_ms": 11.69,
+     "start_s": 1212.21,
+     "windows": 16
+    },
+    {
+     "act": 8,
+     "end_s": 1654.15,
+     "mean_ms": 13.37,
+     "sd_ms": 11.45,
+     "start_s": 1458.96,
+     "windows": 14
+    },
+    {
+     "act": 9,
+     "end_s": 1826.82,
+     "mean_ms": 12.06,
+     "sd_ms": 7.96,
+     "start_s": 1656.66,
+     "windows": 11
+    },
+    {
+     "act": 10,
+     "end_s": 1901.4,
+     "mean_ms": -1.02,
+     "sd_ms": 16.13,
+     "start_s": 1827.33,
+     "windows": 4
+    },
+    {
+     "act": 11,
+     "end_s": 2274.77,
+     "mean_ms": 5.66,
+     "sd_ms": 10.19,
+     "start_s": 1901.9,
+     "windows": 29
+    },
+    {
+     "act": 12,
+     "end_s": 2774.27,
+     "mean_ms": -5.05,
+     "sd_ms": 6.06,
+     "start_s": 2278.28,
+     "windows": 34
+    }
+   ],
+   "rate_hz": 44100.003787258225,
+   "rate_ppm": 0.08587887134758887,
+   "residual_mad_ms": 9.344818154272524,
+   "residual_max_ms": 36.10542638026004,
+   "slope": 0.999999914121136,
+   "slope_stderr_ppm": 1.1497854748799172,
+   "windows_total": 227,
+   "windows_used": 175
+  },
+  "audio.efm_provenance": {
+   "L1": [
+    {
+     "report_path": "reports/efm-provenance-L1-20261228t135023-af5b0f.json",
+     "report_sha256": "195938b2398937a61775bbea62f74fb49df2b46df0c8e4251b214d395ae21144",
+     "run": "20261228t135023-af5b0f",
+     "verified_utc": "2026-12-28T13:53:48.665452+00:00",
+     "wav_sha256": "218b7cb90a88345cb87255d3a609ca00bc26fb769b612110dc10b694576cd9d0"
+    }
+   ],
+   "M1": [
+    {
+     "report_path": "reports/efm-provenance-M1-20261228t132726-0eafc9.json",
+     "report_sha256": "ecfc5317e1412fda5abf0cd995e402e95ea122ba6dc2bbdb553210b3b3f9e072",
+     "run": "20261228t132726-0eafc9",
+     "verified_utc": "2026-12-28T13:30:50.290980+00:00",
+     "wav_sha256": "c82ad45da28415f2c6b5dd9d7b2778abb7b1748abe312cb4dd525ae9764d35db"
+    }
+   ],
+   "P1": [
+    {
+     "report_path": "reports/efm-provenance-P1-20261228t124841-4c9df9.json",
+     "report_sha256": "ad0d3643177a81e27c3ca59b943796ca2cf5dac89dac3c738bba32fba375afc1",
+     "run": "20261228t124841-4c9df9",
+     "verified_utc": "2026-12-28T12:52:08.425987+00:00",
+     "wav_sha256": "d4437e4a8bacce134c47021d2021ac7d5611fa89e6d92cbfd0648dd27ec45c03"
+    }
+   ],
+   "P2": [
+    {
+     "report_path": "reports/efm-provenance-P2-20261228t114717-4935bd.json",
+     "report_sha256": "3ad401bd7b7230e84e2815f61f686b699422e33240d2db6411b3dab617446d7b",
+     "run": "20261228t114717-4935bd",
+     "verified_utc": "2026-12-28T11:50:46.109133+00:00",
+     "wav_sha256": "5899a2340be7a7e0a924ebbe843faa8b0e3b1bf96b0287cc20ff71d53d2cbc48"
+    }
+   ],
+   "P3": [
+    {
+     "report_path": "reports/efm-provenance-P3-20261228t185858-21cc12.json",
+     "report_sha256": "bf3bc85c1337fa94a5973c50e2b0a9103b46173fe075c2ee34967e597e63d797",
+     "run": "20261228t185858-21cc12",
+     "verified_utc": "2026-12-28T19:01:34.193314+00:00",
+     "wav_sha256": "68dc538ba953fe40f4878bf6a3014eea04602e542afa424a231222ecc1bfc6c6"
+    }
+   ]
+  },
+  "audio.efm_provenance_required": true,
+  "audio.pad_frames": 30,
+  "audio.rate_method": "dvd-referenced-clock",
+  "audio.resampler": "libsoxr VHQ (python-soxr 1.1.0), exact ratio",
+  "audio.skip_method": "video.delta_s − DVD-referenced WAV0 master time (+ A/V correction)",
+  "audio.skip_s": 49.99137472664714,
+  "audio.wav0_master_frame": 30.757001199386607,
+  "deliverable.audio_layout": [
+   {
+    "bitrate_kbps": 0,
+    "channels": 2,
+    "codec": "flac",
+    "codec_name": "flac",
+    "default": true,
+    "file": "S01E13-LD20-finished-20261228t214856.flac",
+    "role": "ld",
+    "title": "LD 2.0 (original Dolby Surround)"
+   },
+   {
+    "bitrate_kbps": 0,
+    "channels": 6,
+    "codec": "flac",
+    "codec_name": "flac",
+    "default": false,
+    "file": "S01E13-dvd51-retimed-20261228t214001.flac",
+    "role": "51",
+    "title": "DVD 5.1 (retimed)"
+   },
+   {
+    "bitrate_kbps": 256,
+    "channels": 2,
+    "codec": "aac",
+    "codec_name": "aac",
+    "default": false,
+    "file": "compat-aac.mka",
+    "role": "compat",
+    "title": "LD 2.0 compatibility (AAC 256 kb/s)"
+   },
+   {
+    "bitrate_kbps": 640,
+    "channels": 6,
+    "codec": "ac3",
+    "codec_name": "ac3",
+    "default": false,
+    "file": "compat51-ac3.mka",
+    "role": "compat51",
+    "title": "DVD 5.1 compatibility (AC-3 640 kb/s)"
+   }
+  ],
+  "deliverable.ld_audio_source": "ld_synced",
+  "deliverable.mux_tracks": [
+   "ld",
+   "51",
+   "srt"
+  ],
+  "deliverable.tracks": [
+   "ld",
+   "51",
+   "srt"
+  ],
+  "deliverable.video_encoding": {
+   "chroma": "422",
+   "codec_name": "ffv1",
+   "colour": "bt709",
+   "description": "FFV1 (lossless), 4:2:2",
+   "encoder": "ffv1",
+   "pix_fmt": "yuv422p10le",
+   "profile": null,
+   "recipe_override": false,
+   "settings": {
+    "bitrate_kbps": 6000,
+    "chroma": "422",
+    "encoder": "ffv1",
+    "extra": "",
+    "mode": "quality",
+    "preset": "",
+    "quality": 0,
+    "tune": ""
+   }
+  },
+  "qc.av_constant_ms": -8.063173346560646,
+  "qc.av_rms_ms": 10.838395156751467,
+  "qc.av_slope_ppm": 0.9492161771225358,
+  "qc.delivered_bytes": 29397808228,
+  "qc.fiveone_md5": "aa844213257a06942aa74253400bc61d",
+  "qc.full_decode_errors": 0,
+  "qc.ld_audio_md5": "01cd806890a4bf9460d57ca18ea20d3e",
+  "qc.srt_md5": "7bdea792eaccc4924ad6534f382a314c",
+  "qc.track_offset_ms": 5.804469840340225,
+  "qc.video_md5": "20070866aecd02cf7fe2234d932dc2b4",
+  "quality.audio_events_found": 213090,
+  "quality.audio_repaired": 8153,
+  "quality.chroma_denoise": "mvtools-degrain2 thsadc 300",
+  "quality.crop": {
+   "bottom": 0,
+   "left": 16,
+   "right": 6,
+   "top": 4
+  },
+  "quality.dar": "547937:420720",
+  "quality.dropouts_fixed": 24948,
+  "quality.dropouts_found": 228860,
+  "quality.fiveone_lufs": -27.3,
+  "quality.ld_lra": 11.4,
+  "quality.ld_lufs": -23.1,
+  "quality.ld_true_peak": -0.9,
+  "quality.sar": "1469:1753",
+  "quality.subtitle_offset_s": 0.5,
+  "quality.verdict": "REVIEW",
+  "retime.srt_cues": 795,
+  "retime.srt_source_shift_s": 0.45,
+  "stack.alignment_map": "1+0, 2+5, 3+29, 4+28, 5+30",
+  "stack.best_single_sigma": 2.231661032,
+  "stack.dropout_correction": "interpolate (Orc)",
+  "stack.fit_trusted": true,
+  "stack.frames": 83156,
+  "stack.reference": "M1",
+  "stack.stack_sigma": 1.228825907,
+  "video.delta_s": 51.017633333333336,
+  "video.duration_s": 2723.595875,
+  "video.dvd_alignment": "see the reports",
+  "video.dvd_origin_master_frame": 1532,
+  "video.fade_up_output": 1,
+  "video.field_order": "bff",
+  "video.frames": 65301,
+  "video.head_trim": 1199,
+  "video.hybrid_seconds": 7.34,
+  "video.inserts": 3,
+  "video.repair_frames": 1185,
+  "video.repair_pct": 1.4255467603397252,
+  "video.system": "NTSC",
+  "video.tail_trim": 0,
+  "video.tfm_combed_count": 614,
+  "video.tfm_combed_spans": [
+   [
+    145,
+    257
+   ],
+   [
+    360,
+    371
+   ],
+   [
+    1726,
+    1726
+   ],
+   [
+    1728,
+    1728
+   ],
+   [
+    1732,
+    1733
+   ],
+   [
+    1736,
+    1736
+   ],
+   [
+    1740,
+    1740
+   ],
+   [
+    1742,
+    1742
+   ],
+   [
+    1749,
+    1749
+   ],
+   [
+    1753,
+    1754
+   ],
+   [
+    1758,
+    1758
+   ],
+   [
+    1760,
+    1760
+   ],
+   [
+    1771,
+    1771
+   ],
+   [
+    1773,
+    1773
+   ],
+   [
+    1778,
+    1778
+   ],
+   [
+    1781,
+    1781
+   ],
+   [
+    1792,
+    1792
+   ],
+   [
+    1807,
+    1807
+   ],
+   [
+    1814,
+    1814
+   ],
+   [
+    1816,
+    1816
+   ],
+   [
+    1826,
+    1826
+   ],
+   [
+    1828,
+    1828
+   ],
+   [
+    1834,
+    1835
+   ],
+   [
+    1846,
+    1846
+   ],
+   [
+    1854,
+    1855
+   ],
+   [
+    1859,
+    1859
+   ],
+   [
+    4026,
+    4041
+   ],
+   [
+    4044,
+    4071
+   ],
+   [
+    4073,
+    4083
+   ],
+   [
+    4085,
+    4088
+   ],
+   [
+    4090,
+    4107
+   ],
+   [
+    4111,
+    4115
+   ],
+   [
+    4117,
+    4180
+   ],
+   [
+    8939,
+    8939
+   ],
+   [
+    8946,
+    8946
+   ],
+   [
+    8948,
+    8949
+   ],
+   [
+    8964,
+    8964
+   ],
+   [
+    8977,
+    8977
+   ],
+   [
+    8979,
+    8982
+   ],
+   [
+    8985,
+    8987
+   ],
+   [
+    8989,
+    8989
+   ],
+   [
+    8992,
+    8995
+   ],
+   [
+    9028,
+    9029
+   ],
+   [
+    9033,
+    9034
+   ],
+   [
+    9054,
+    9054
+   ],
+   [
+    9835,
+    9835
+   ],
+   [
+    10394,
+    10395
+   ],
+   [
+    10404,
+    10493
+   ],
+   [
+    10495,
+    10495
+   ],
+   [
+    10497,
+    10497
+   ],
+   [
+    10499,
+    10500
+   ],
+   [
+    10502,
+    10503
+   ],
+   [
+    10505,
+    10507
+   ],
+   [
+    10509,
+    10510
+   ],
+   [
+    10512,
+    10512
+   ],
+   [
+    10515,
+    10515
+   ],
+   [
+    10620,
+    10620
+   ],
+   [
+    10823,
+    10823
+   ],
+   [
+    10950,
+    10950
+   ],
+   [
+    11451,
+    11451
+   ],
+   [
+    12386,
+    12388
+   ],
+   [
+    13239,
+    13239
+   ],
+   [
+    13496,
+    13497
+   ],
+   [
+    13633,
+    13634
+   ],
+   [
+    13642,
+    13642
+   ],
+   [
+    13649,
+    13649
+   ],
+   [
+    13652,
+    13652
+   ],
+   [
+    13654,
+    13654
+   ],
+   [
+    13657,
+    13657
+   ],
+   [
+    13659,
+    13659
+   ],
+   [
+    13669,
+    13670
+   ],
+   [
+    13672,
+    13672
+   ],
+   [
+    13675,
+    13675
+   ],
+   [
+    13679,
+    13679
+   ],
+   [
+    13681,
+    13682
+   ],
+   [
+    13684,
+    13692
+   ],
+   [
+    13694,
+    13694
+   ],
+   [
+    13696,
+    13699
+   ],
+   [
+    13703,
+    13704
+   ],
+   [
+    13707,
+    13708
+   ],
+   [
+    13737,
+    13737
+   ],
+   [
+    13742,
+    13742
+   ],
+   [
+    13744,
+    13747
+   ],
+   [
+    13754,
+    13754
+   ],
+   [
+    13757,
+    13757
+   ],
+   [
+    13759,
+    13759
+   ],
+   [
+    13762,
+    13764
+   ],
+   [
+    13767,
+    13767
+   ],
+   [
+    13769,
+    13772
+   ],
+   [
+    13774,
+    13778
+   ],
+   [
+    13783,
+    13783
+   ],
+   [
+    13789,
+    13791
+   ],
+   [
+    15013,
+    15013
+   ],
+   [
+    15919,
+    15919
+   ],
+   [
+    20007,
+    20007
+   ],
+   [
+    22165,
+    22165
+   ],
+   [
+    22501,
+    22501
+   ],
+   [
+    22906,
+    22907
+   ],
+   [
+    22971,
+    22971
+   ],
+   [
+    22973,
+    22979
+   ],
+   [
+    22981,
+    22982
+   ],
+   [
+    22988,
+    22990
+   ],
+   [
+    22993,
+    22996
+   ],
+   [
+    23006,
+    23006
+   ],
+   [
+    23008,
+    23009
+   ],
+   [
+    24580,
+    24580
+   ],
+   [
+    26799,
+    26799
+   ],
+   [
+    27462,
+    27462
+   ],
+   [
+    28780,
+    28780
+   ],
+   [
+    29518,
+    29518
+   ],
+   [
+    30710,
+    30710
+   ],
+   [
+    33706,
+    33706
+   ],
+   [
+    34463,
+    34463
+   ],
+   [
+    34699,
+    34699
+   ],
+   [
+    34782,
+    34782
+   ],
+   [
+    40397,
+    40397
+   ],
+   [
+    41585,
+    41585
+   ],
+   [
+    42484,
+    42484
+   ],
+   [
+    44385,
+    44385
+   ],
+   [
+    49654,
+    49663
+   ],
+   [
+    49671,
+    49678
+   ],
+   [
+    49711,
+    49711
+   ],
+   [
+    53552,
+    53552
+   ],
+   [
+    54771,
+    54771
+   ],
+   [
+    55471,
+    55471
+   ],
+   [
+    57023,
+    57023
+   ],
+   [
+    59627,
+    59627
+   ],
+   [
+    59631,
+    59631
+   ],
+   [
+    59633,
+    59633
+   ],
+   [
+    59637,
+    59637
+   ],
+   [
+    59682,
+    59684
+   ],
+   [
+    59691,
+    59691
+   ],
+   [
+    59695,
+    59695
+   ],
+   [
+    59699,
+    59699
+   ],
+   [
+    59703,
+    59703
+   ],
+   [
+    59707,
+    59707
+   ],
+   [
+    72950,
+    72950
+   ],
+   [
+    73111,
+    73111
+   ],
+   [
+    76201,
+    76201
+   ],
+   [
+    78429,
+    78429
+   ],
+   [
+    79156,
+    79156
+   ],
+   [
+    79196,
+    79196
+   ],
+   [
+    79323,
+    79323
+   ],
+   [
+    79379,
+    79379
+   ],
+   [
+    79419,
+    79419
+   ],
+   [
+    79443,
+    79443
+   ],
+   [
+    81149,
+    81168
+   ],
+   [
+    81913,
+    81913
+   ],
+   [
+    82026,
+    82026
+   ],
+   [
+    82293,
+    82293
+   ],
+   [
+    82498,
+    82498
+   ],
+   [
+    82544,
+    82544
+   ],
+   [
+    82763,
+    82763
+   ],
+   [
+    82779,
+    82779
+   ],
+   [
+    82844,
+    82844
+   ],
+   [
+    82913,
+    82913
+   ],
+   [
+    82927,
+    82927
+   ],
+   [
+    83010,
+    83010
+   ]
+  ],
+  "video.tfm_period5_pct": 89.55739223541583,
+  "video.tfm_unmatched": 0
+ },
+ "steps": [
+  {
+   "job": "delivery",
+   "step": "audio-quality",
+   "stage": "audio-quality",
+   "status": "passed",
+   "seconds": 268
+  },
+  {
+   "job": "delivery",
+   "step": "cadence",
+   "stage": "cadence-evidence",
+   "status": "passed",
+   "seconds": 522
+  },
+  {
+   "job": "delivery",
+   "step": "dvd-alignment",
+   "stage": "dvd-alignment",
+   "status": "passed",
+   "seconds": 553
+  },
+  {
+   "job": "delivery",
+   "step": "dvd-probe",
+   "stage": "dvd-probe",
+   "status": "passed",
+   "seconds": 34
+  },
+  {
+   "job": "delivery",
+   "step": "encode",
+   "stage": "encode-final",
+   "status": "passed",
+   "seconds": 1018
+  },
+  {
+   "job": "delivery",
+   "step": "episode-report",
+   "stage": "episode-report",
+   "status": "passed",
+   "seconds": 8
+  },
+  {
+   "job": "delivery",
+   "step": "frame-fixes",
+   "stage": "frame-fixes",
+   "status": "passed",
+   "seconds": 0,
+   "note": "no frame fixes chosen in the final review: the picture is passed on unchanged"
+  },
+  {
+   "job": "delivery",
+   "step": "ld-audio",
+   "stage": "dvd-ld-audio",
+   "status": "passed",
+   "seconds": 29
+  },
+  {
+   "job": "delivery",
+   "step": "qc",
+   "stage": "qc-report",
+   "status": "passed",
+   "seconds": 534
+  },
+  {
+   "job": "delivery",
+   "step": "remux",
+   "stage": "remux",
+   "status": "passed",
+   "seconds": 128
+  },
+  {
+   "job": "delivery",
+   "step": "retime",
+   "stage": "dvd-retime",
+   "status": "passed",
+   "seconds": 92
+  },
+  {
+   "job": "delivery",
+   "step": "stack-render",
+   "stage": "stack-render",
+   "status": "passed",
+   "seconds": 12
+  },
+  {
+   "job": "delivery",
+   "step": "stretch-preview",
+   "stage": "stretch-preview",
+   "status": "passed",
+   "seconds": 443
+  },
+  {
+   "job": "delivery",
+   "step": "video-quality",
+   "stage": "video-quality",
+   "status": "passed",
+   "seconds": 2471,
+   "note": "crop against the DVD: bottom: keeps 3 rows beyond the DVD's picture: look for a black or dashed band at the bottom (-3.0 px); lossless intermediate chain-lossless-ds9-s01e13-20261228t213932.mkv: the encode reads it instead of the chain"
+  },
+  {
+   "job": "delivery",
+   "step": "video-trim",
+   "stage": "video-trim",
+   "status": "passed",
+   "seconds": 750
+  }
+ ]
+}

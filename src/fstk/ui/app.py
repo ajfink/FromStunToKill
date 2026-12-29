@@ -1171,7 +1171,7 @@ class MainWindow(QMainWindow):
             self.offer_release_captures(episode)         # not while that run went on: it could still read them
 
     def _save_finished_log(self, episode: str, status: str) -> None:
-        """Developer mode: keep a debug bundle of each completed episode, made off the window's thread."""
+        """Developer mode: keep a debug bundle and the record (ADR 0053) of each completed episode, off the window's thread."""
         from fstk.ui.machines_view import load_async
         from fstk.workflow.queue import DONE
 
@@ -1180,6 +1180,8 @@ class MainWindow(QMainWindow):
             return
         load_async(lambda: self.services.save_finished_log(episode, job),
                    lambda out: [self.append_log(f"debug log saved: {p}") for p in out or []], self)
+        load_async(lambda: self.services.save_episode_record(episode, job),
+                   lambda out: self.append_log(f"episode record saved: {out}") if out else None, self)
 
     def _announce_queue_end(self, episode: str) -> None:
         """A queue run of the episode on screen ended: the same banner a run in the window gave (waiting for you,

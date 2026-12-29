@@ -99,8 +99,9 @@ SKIP_REVIEWS_TIP = ("For runs that finish overnight. A step that would ask you (
                     "already waiting for a review goes on when you start it again.")
 DEVELOPER_TIP = ("For people contributing to FromStunToKill, not for making videos. Shows: the Save icon beside "
                  "the DVD probe step (writes a DVD opening pack for the app's packaged packs), Run › Run a plan "
-                 "file…, commit hashes beside version numbers, and editable tool paths in Settings › Tools. Off by "
-                 "default.")
+                 "file…, commit hashes beside version numbers, and editable tool paths in Settings › Tools. Also keeps a "
+                 "record of every finished episode in the app folder's “episodes” folder: its choices, trims, timing and "
+                 "fixes as text, without media, names of people or computers. Off by default.")
 PAGES = ("General", "Folders", "Video", "Audio", "Output", "Processing", "Tools", "Logging")
 PER_EPISODE = ("Video", "Audio")
 CHROMA_TEXT = {"422": "Full, as captured (4:2:2)", "420": "Standard (4:2:0, plays on more devices)"}

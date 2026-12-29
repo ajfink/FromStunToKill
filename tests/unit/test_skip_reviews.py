@@ -195,6 +195,20 @@ def test_developer_mode_keeps_a_log_of_each_finished_episode_here_and_in_the_sha
     assert svc.save_finished_log(EP, "delivery-2") == []
 
 
+def test_developer_mode_keeps_a_record_of_each_finished_episode_with_the_app(env, tmp_path, monkeypatch):  # noqa: F811
+    prof, _, _, _ = env
+    svc = Services(prof)
+    monkeypatch.setattr(Services, "records_root", staticmethod(lambda: tmp_path / "app"))
+    _finished(svc)
+    assert svc.save_episode_record(EP, "delivery-1") is None                    # developer mode is off
+    prof.ui = {"developer_mode": True}
+    out = svc.save_episode_record(EP, "delivery-1")
+    assert out == tmp_path / "app/episodes/DS9/S01E20" and json.loads((out / "episode.json").read_text())["episode"] == "DS9:S01E20"
+    assert not any(out.is_relative_to(r) for r in (prof.data_root, prof.media_root))     # clearing an episode never reaches it
+    _finished(svc, "delivery-2", "failed")
+    assert svc.save_episode_record(EP, "delivery-2") is None
+
+
 # ------------------------------------------------------------------ the windows
 @pytest.mark.gui
 def test_the_setting_warns_before_it_is_turned_on(services, qtbot, monkeypatch):  # noqa: F811

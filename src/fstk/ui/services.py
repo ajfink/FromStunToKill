@@ -2491,6 +2491,43 @@ class Services:
         LOG_SETTINGS.info("debug log saved episode=%s %s", ep, [str(p) for p in out])
         return out
 
+    @staticmethod
+    def records_root() -> Path | None:
+        """The app's own folder, where the episode records are kept with the code (ADR 0053)."""
+        from fstk.build import ROOT
+
+        return ROOT if (ROOT / "pyproject.toml").is_file() else None
+
+    def save_episode_record(self, episode: str | EpisodeId, job: str) -> Path | None:
+        """Developer mode: what was decided and measured for an episode whose delivery has just been completed, in the app's
+        ``episodes`` folder (owner 2026-12-29). None when it does not apply. Never raises."""
+        import getpass
+        import platform
+
+        from fstk.build import RUNNING
+        from fstk.core.timeutil import utc_now_iso
+        from fstk.workspace.records import record_folder, write_record
+
+        ep = episode if isinstance(episode, EpisodeId) else EpisodeId.parse(str(episode))
+        root = self.records_root()
+        if root is None or not self.app_prefs()["developer_mode"]:
+            return None
+        try:
+            steps = self.job_state(ep, job).get("steps") or {}
+            if not any(st.get("stage") == "qc-report" for st in steps.values()) or \
+                    any(st.get("status") != "passed" for st in steps.values()):
+                return None
+            names = {platform.node(), platform.node().split(".")[0], str(self.profile.machine or "")}
+            with contextlib.suppress(Exception):
+                names.add(getpass.getuser())
+            target = record_folder(root, ep)
+            write_record(self.workspace(ep).state_dir, target, names=names, app=RUNNING.checkpoint, when=utc_now_iso())
+        except Exception:
+            LOG_SETTINGS.exception("the record of %s could not be saved", ep)
+            return None
+        LOG_SETTINGS.info("episode record saved episode=%s", ep)
+        return target
+
     def approved_not_continued(self, episode: str | EpisodeId) -> list[tuple[str, str, str]]:
         """(job, step, stage) of review steps approved but still waiting: the approval is recorded, and the run that would
         apply it has not run since (the app was closed right after, or, before CP136, the QC window's approval did

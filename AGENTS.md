@@ -27,7 +27,9 @@ replacing or improving components (including Orc) is allowed.
 4. **Validate artifacts, not exit codes.** Every tool call is followed by an artifact check.
 5. **Fail closed.** Unparseable or skipped input fails the check; report expected vs checked.
 6. **No device data in the code tree.** Profiles, manifests, logs, and media live under the
-   profile's `data_root` / `media_root`. Test fixtures copied from devices are redacted.
+   profile's `data_root` / `media_root`. Test fixtures copied from devices are redacted. The one exception is
+   `episodes/` (ADR 0053): records of finished episodes, written by the app in developer mode. Text only, without
+   people, computers or folders. Commit them with the code; clearing up an episode never removes them.
 7. **Log your work** in `docs/DEVLOG.md` (see "Logging" below) before you stop.
 
 ## Decisions already made (do not reopen without the owner)

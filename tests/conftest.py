@@ -77,6 +77,16 @@ def _never_touch_the_operator_profile(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _never_write_records_into_the_code(monkeypatch):
+    """The app keeps the records of finished episodes in its own folder (ADR 0053)."""
+    try:
+        from fstk.ui.services import Services
+    except ImportError:
+        return
+    monkeypatch.setattr(Services, "records_root", staticmethod(lambda: None))
+
+
+@pytest.fixture(autouse=True)
 def _no_modal_volume_advice(monkeypatch):
     """The sandbox's small disks would make the start-up drive check open a modal box and hang a GUI test."""
     try:

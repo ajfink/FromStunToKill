@@ -1,0 +1,577 @@
+{
+ "schema": "fstk-episode-record-v1",
+ "episode": "DS9:S03E17",
+ "title": "Visionary",
+ "app": "CP303",
+ "written_utc": "2026-12-24T11:02:29.044657+00:00",
+ "source": {
+  "archive_item": "DS9-S03E17-LaserDisc-Copies",
+  "archive_url": "https://archive.org/details/DS9-S03E17-LaserDisc-Copies",
+  "captures": [
+   {
+    "label": "L1",
+    "files": {
+     "efm": {
+      "name": "DS9-S03E17-Visionary-L1.efm",
+      "bytes": 2441710586,
+      "md5": "f4b13058d10870eb5e7e314a1892841b"
+     },
+     "json": {
+      "name": "DS9-S03E17-Visionary-L1.tbc.json",
+      "bytes": 44405180,
+      "md5": "45b4aca5e3c3b18c8a01ace94f76bdfd"
+     },
+     "tbc": {
+      "name": "DS9-S03E17-Visionary-L1.tbc",
+      "bytes": 79000918360,
+      "md5": "f4708310edeedcc947651a8c582f58f6"
+     }
+    }
+   },
+   {
+    "label": "L2",
+    "files": {
+     "efm": {
+      "name": "DS9-S03E17-Visionary-L2.efm",
+      "bytes": 2444127904,
+      "md5": "6f1f416b288e2b2e9b6902c83d8180fa"
+     },
+     "json": {
+      "name": "DS9-S03E17-Visionary-L2.tbc.json",
+      "bytes": 44499823,
+      "md5": "996670515e3136c24c1bae28b354ef22"
+     },
+     "tbc": {
+      "name": "DS9-S03E17-Visionary-L2.tbc",
+      "bytes": 79088991800,
+      "md5": "8a35f39aa4bd0945eac9f69a16666299"
+     }
+    }
+   },
+   {
+    "label": "P1",
+    "files": {
+     "efm": {
+      "name": "DS9-S03E17-Visionary-P1.efm",
+      "bytes": 2442707030,
+      "md5": "07eff48d3ef11f4fa057d368415be094"
+     },
+     "json": {
+      "name": "DS9-S03E17-Visionary-P1.tbc.json",
+      "bytes": 44515021,
+      "md5": "7ebe727fb0352a1f1c589a8792172839"
+     },
+     "tbc": {
+      "name": "DS9-S03E17-Visionary-P1.tbc",
+      "bytes": 79038253840,
+      "md5": "997885bb4e5a9051eb108efeaeae0847"
+     }
+    }
+   },
+   {
+    "label": "P2",
+    "files": {
+     "efm": {
+      "name": "DS9-S03E17-Visionary-P2.efm",
+      "bytes": 2442715079,
+      "md5": "4b9ce30a51e9f92263cbec31281bd295"
+     },
+     "json": {
+      "name": "DS9-S03E17-Visionary-P2.tbc.json",
+      "bytes": 44469069,
+      "md5": "c10255ae0da03905e265fa84aee22d0d"
+     },
+     "tbc": {
+      "name": "DS9-S03E17-Visionary-P2.tbc",
+      "bytes": 79038253840,
+      "md5": "760bac32a96a9ac10682cab1e1a33d6c"
+     }
+    }
+   },
+   {
+    "label": "P3",
+    "files": {
+     "efm": {
+      "name": "DS9-S03E17-Visionary-P3.efm",
+      "bytes": 2442704582,
+      "md5": "a2fcb4a1588ed160e74f37dbf91df9e2"
+     },
+     "json": {
+      "name": "DS9-S03E17-Visionary-P3.tbc.json",
+      "bytes": 44478516,
+      "md5": "7cb714d1dadde2b0a85ce21d51f9056f"
+     },
+     "tbc": {
+      "name": "DS9-S03E17-Visionary-P3.tbc",
+      "bytes": 79038253840,
+      "md5": "dfe33eb0aeba43f5c42ccdde2b41bc11"
+     }
+    }
+   }
+  ]
+ },
+ "choices": {
+  "mode.convert_470m": true,
+  "mode.copies": 6,
+  "mode.dvd_reference_available": true,
+  "mode.lossless_intermediate": true
+ },
+ "measured": {
+  "audio.asetrate": 44100.13732991286,
+  "audio.capture": "P3",
+  "audio.capture_selection": {
+   "alignment_map": "1+0, 2+39, 3+0, 4+0, 5+0",
+   "automatic_candidate": "P3",
+   "capture": "P3",
+   "method": "least-audible-damage-v1",
+   "orc_source_order": [
+    "P1",
+    "L1",
+    "L2",
+    "P2",
+    "P3"
+   ],
+   "pad_frames": 0,
+   "schema": "fstk-efm-selection-v1",
+   "selected_utc": "2026-12-24T07:34:06.882140+00:00",
+   "selection_note": "Automatically selected by least-audible-damage-v1: no capture is best on every measure; among the Pareto front ['L1', 'P3'] P3 has the least audible damage (fewest silenced samples, then missing sections, then interpolated samples, then error-correction rates). Compared with L1: muted_samples 1164 vs 2076; missing_sections 0 vs 1; concealed_samples 180 vs 24",
+   "verified_provenance_report": "reports/efm-provenance-P3-20261222t152708-216ad3.json",
+   "verified_provenance_sha256": "3a0510fb3fcab98597b8c806552506e2af7cdc5222744d8165e9a66d1814f586"
+  },
+  "audio.capture_selection_history": [
+   {
+    "alignment_map": "1+0, 2+39, 3+0, 4+0, 5+0",
+    "automatic_candidate": "P3",
+    "capture": "P3",
+    "method": "least-audible-damage-v1",
+    "orc_source_order": [
+     "P1",
+     "L1",
+     "L2",
+     "P2",
+     "P3"
+    ],
+    "pad_frames": 0,
+    "schema": "fstk-efm-selection-v1",
+    "selected_utc": "2026-12-22T15:28:27.907935+00:00",
+    "selection_note": "Automatically selected by least-audible-damage-v1: no capture is best on every measure; among the Pareto front ['L1', 'P3'] P3 has the least audible damage (fewest silenced samples, then missing sections, then interpolated samples, then error-correction rates). Compared with L1: muted_samples 1164 vs 2076; missing_sections 0 vs 1; concealed_samples 180 vs 24",
+    "verified_provenance_report": "reports/efm-provenance-P3-20261222t152708-216ad3.json",
+    "verified_provenance_sha256": "3a0510fb3fcab98597b8c806552506e2af7cdc5222744d8165e9a66d1814f586"
+   }
+  ],
+  "audio.corrected_duration_s": 2754.820522,
+  "audio.dvd_clock": {
+   "coverage": 0.9583171515220567,
+   "cross_checks": {
+    "origin_minus_pad_geometry_frames": 0.907,
+    "rate_minus_44100x1000/1001_ppm": 1003.12
+   },
+   "intercept_s": 0.030250924595429014,
+   "intercept_stderr_ms": 1.9836356664263008,
+   "loo_rate_ppm_range": [
+    2.9477736953609224,
+    3.3966974368748737
+   ],
+   "per_act_residual_ms": [
+    {
+     "act": 1,
+     "end_s": 340.34,
+     "mean_ms": 0.19,
+     "sd_ms": 13.09,
+     "start_s": 37.04,
+     "windows": 24
+    },
+    {
+     "act": 4,
+     "end_s": 714.71,
+     "mean_ms": -3.53,
+     "sd_ms": 15.05,
+     "start_s": 405.4,
+     "windows": 21
+    },
+    {
+     "act": 5,
+     "end_s": 1134.13,
+     "mean_ms": 0.97,
+     "sd_ms": 10.13,
+     "start_s": 717.22,
+     "windows": 33
+    },
+    {
+     "act": 7,
+     "end_s": 1266.77,
+     "mean_ms": -0.51,
+     "sd_ms": 4.76,
+     "start_s": 1146.65,
+     "windows": 6
+    },
+    {
+     "act": 8,
+     "end_s": 1397.4,
+     "mean_ms": 11.75,
+     "sd_ms": 13.07,
+     "start_s": 1267.27,
+     "windows": 9
+    },
+    {
+     "act": 9,
+     "end_s": 1960.46,
+     "mean_ms": -0.31,
+     "sd_ms": 10.27,
+     "start_s": 1397.9,
+     "windows": 35
+    },
+    {
+     "act": 10,
+     "end_s": 2048.05,
+     "mean_ms": -5.15,
+     "sd_ms": 11.07,
+     "start_s": 1960.96,
+     "windows": 5
+    },
+    {
+     "act": 11,
+     "end_s": 2705.2,
+     "mean_ms": 0.14,
+     "sd_ms": 15.35,
+     "start_s": 2048.55,
+     "windows": 48
+    }
+   ],
+   "rate_hz": 44100.13732991286,
+   "rate_ppm": 3.114056980946245,
+   "residual_mad_ms": 13.078376402337199,
+   "residual_max_ms": 53.333418390707266,
+   "slope": 0.9999968859527164,
+   "slope_stderr_ppm": 1.252640797329507,
+   "windows_total": 226,
+   "windows_used": 181
+  },
+  "audio.efm_provenance": {
+   "L1": [
+    {
+     "report_path": "reports/efm-provenance-L1-20261222t152708-216ad3.json",
+     "report_sha256": "b12f8ee088ccdfb643ae6d9a5e88bdcc58de09e62a6fc59a41b09d6c47cfe0dc",
+     "run": "20261222t152708-216ad3",
+     "verified_utc": "2026-12-22T15:28:17.280198+00:00",
+     "wav_sha256": "028e32f37b10aee8a3b730d919dd5980128493ed221f220a43b01df0559aaa2a"
+    }
+   ],
+   "L2": [
+    {
+     "report_path": "reports/efm-provenance-L2-20261222t152708-216ad3.json",
+     "report_sha256": "b762126acebbed6b4140c462c7275b018f16b0c259ae9261ac94457acf2e21f7",
+     "run": "20261222t152708-216ad3",
+     "verified_utc": "2026-12-22T15:28:17.330886+00:00",
+     "wav_sha256": "df3b3d90b702b1cca1f70169a0bed42a87d3fc266c3bcd06a9a60af9017777ca"
+    }
+   ],
+   "P1": [
+    {
+     "report_path": "reports/efm-provenance-P1-20261222t152708-216ad3.json",
+     "report_sha256": "37b0ece3012a5c506ef9a4e63ec6fe98a299e0af9eeb96ef0904628b63c94695",
+     "run": "20261222t152708-216ad3",
+     "verified_utc": "2026-12-22T15:28:16.433423+00:00",
+     "wav_sha256": "f3a65148f6e6fdc18948b88f832a6f7e3b5054cf9cd754def5bbba5bed0e2d33"
+    }
+   ],
+   "P2": [
+    {
+     "report_path": "reports/efm-provenance-P2-20261222t152708-216ad3.json",
+     "report_sha256": "39b7d6ec9ff61d391b2750654bb92340e18dfeb76f2cad42f727daab4703729b",
+     "run": "20261222t152708-216ad3",
+     "verified_utc": "2026-12-22T15:28:17.299986+00:00",
+     "wav_sha256": "3ed6d6b2c618e29d6030150c0a2461846587a82e21f354b135d55a75d75fa6a0"
+    }
+   ],
+   "P3": [
+    {
+     "report_path": "reports/efm-provenance-P3-20261222t152708-216ad3.json",
+     "report_sha256": "3a0510fb3fcab98597b8c806552506e2af7cdc5222744d8165e9a66d1814f586",
+     "run": "20261222t152708-216ad3",
+     "verified_utc": "2026-12-22T15:28:19.589303+00:00",
+     "wav_sha256": "5961f0a2afa9f758499fdc01b78689cf48905ccd80fa3da5764c4ec77c0f4092"
+    }
+   ]
+  },
+  "audio.efm_provenance_required": true,
+  "audio.pad_frames": 0,
+  "audio.rate_method": "dvd-referenced-clock",
+  "audio.resampler": "libsoxr VHQ (python-soxr 1.1.0), exact ratio",
+  "audio.skip_method": "video.delta_s − DVD-referenced WAV0 master time (+ A/V correction)",
+  "audio.skip_s": 29.699449075404573,
+  "audio.wav0_master_frame": 0.9066211167461242,
+  "deliverable.audio_layout": [
+   {
+    "bitrate_kbps": 0,
+    "channels": 2,
+    "codec": "flac",
+    "codec_name": "flac",
+    "default": true,
+    "file": "S03E17-LD20-finished-20261224t074023.flac",
+    "role": "ld",
+    "title": "LD 2.0 (original Dolby Surround)"
+   },
+   {
+    "bitrate_kbps": 0,
+    "channels": 6,
+    "codec": "flac",
+    "codec_name": "flac",
+    "default": false,
+    "file": "S03E17-dvd51-retimed-20261224t073635.flac",
+    "role": "51",
+    "title": "DVD 5.1 (retimed)"
+   },
+   {
+    "bitrate_kbps": 256,
+    "channels": 2,
+    "codec": "aac",
+    "codec_name": "aac",
+    "default": false,
+    "file": "compat-aac.mka",
+    "role": "compat",
+    "title": "LD 2.0 compatibility (AAC 256 kb/s)"
+   }
+  ],
+  "deliverable.ld_audio_source": "ld_synced",
+  "deliverable.mux_tracks": [
+   "ld",
+   "51",
+   "srt"
+  ],
+  "deliverable.tracks": [
+   "ld",
+   "51",
+   "srt"
+  ],
+  "deliverable.video_encoding": {
+   "chroma": "422",
+   "codec_name": "hevc",
+   "colour": "bt709",
+   "description": "H.265 10-bit (x265), 4:2:2, CRF 14, preset slow, tune grain",
+   "encoder": "x265-10",
+   "pix_fmt": "yuv422p10le",
+   "profile": "Rext",
+   "recipe_override": false,
+   "settings": {
+    "bitrate_kbps": 6000,
+    "chroma": "422",
+    "encoder": "x265-10",
+    "extra": "",
+    "mode": "quality",
+    "preset": "slow",
+    "quality": 14,
+    "tune": "grain"
+   }
+  },
+  "qc.av_constant_ms": -9.103536241440255,
+  "qc.av_rms_ms": 8.039871294051386,
+  "qc.av_slope_ppm": 6.181925084044839,
+  "qc.delivered_bytes": 5845128064,
+  "qc.fiveone_md5": "9e13bad36ab13eef27814d5bfe70f436",
+  "qc.full_decode_errors": 0,
+  "qc.ld_audio_md5": "f063e03733fa4a07034a41825dae8e0d",
+  "qc.srt_md5": "68ed1607fea4fcb24f836968a34c795e",
+  "qc.track_offset_ms": 5.169257232345642,
+  "qc.video_md5": "251a772b6e3acd4ae897b79b00ae4c4a",
+  "quality.audio_events_found": 232832,
+  "quality.audio_repaired": 8379,
+  "quality.chroma_denoise": "mvtools-degrain2 thsadc 300",
+  "quality.crop": {
+   "bottom": 0,
+   "left": 16,
+   "right": 8,
+   "top": 4
+  },
+  "quality.dar": "16461:12670",
+  "quality.dropouts_fixed": 17091,
+  "quality.dropouts_found": 233452,
+  "quality.fiveone_lufs": -27.9,
+  "quality.ld_lra": 11.7,
+  "quality.ld_lufs": -24.8,
+  "quality.ld_true_peak": -3.1,
+  "quality.sar": "1062:1267",
+  "quality.subtitle_offset_s": 0.4,
+  "quality.verdict": "REVIEW",
+  "retime.srt_cues": 983,
+  "retime.srt_source_shift_s": 0.4,
+  "stack.alignment_map": "1+0, 2+39, 3+0, 4+0, 5+0",
+  "stack.best_single_sigma": 2.807021932,
+  "stack.dropout_correction": "off",
+  "stack.fit_trusted": true,
+  "stack.frames": 82562,
+  "stack.reference": "P1",
+  "stack.stack_sigma": 1.71708488,
+  "video.delta_s": 29.7297,
+  "video.duration_s": 2725.097375,
+  "video.dvd_alignment": "see the reports",
+  "video.dvd_origin_master_frame": 892,
+  "video.fade_up_output": 1,
+  "video.field_order": "bff",
+  "video.frames": 65337,
+  "video.head_trim": 712,
+  "video.hybrid_seconds": 3.17,
+  "video.inserts": 6,
+  "video.repair_frames": 1939,
+  "video.repair_pct": 2.348538068360747,
+  "video.system": "NTSC",
+  "video.tail_trim": 0,
+  "video.tfm_combed_count": 993,
+  "video.tfm_combed_spans": "see the reports",
+  "video.tfm_period5_pct": 87.25002119747569,
+  "video.tfm_unmatched": 0
+ },
+ "steps": [
+  {
+   "job": "intake",
+   "step": "download",
+   "stage": "archive-download",
+   "status": "passed",
+   "seconds": 31501
+  },
+  {
+   "job": "intake",
+   "step": "efm-decode",
+   "stage": "efm-decode",
+   "status": "passed",
+   "seconds": 76
+  },
+  {
+   "job": "intake",
+   "step": "efm-select",
+   "stage": "efm-select",
+   "status": "passed",
+   "seconds": 4
+  },
+  {
+   "job": "intake",
+   "step": "inventory",
+   "stage": "capture-inventory",
+   "status": "passed",
+   "seconds": 1,
+   "note": "5 copies: every copy there is (the episode's count is 6)"
+  },
+  {
+   "job": "intake",
+   "step": "stack-reference",
+   "stage": "stack-reference",
+   "status": "passed",
+   "seconds": 907
+  },
+  {
+   "job": "delivery",
+   "step": "audio-quality",
+   "stage": "audio-quality",
+   "status": "passed",
+   "seconds": 175
+  },
+  {
+   "job": "delivery",
+   "step": "cadence",
+   "stage": "cadence-evidence",
+   "status": "passed",
+   "seconds": 554
+  },
+  {
+   "job": "delivery",
+   "step": "dvd-alignment",
+   "stage": "dvd-alignment",
+   "status": "passed",
+   "seconds": 703
+  },
+  {
+   "job": "delivery",
+   "step": "dvd-probe",
+   "stage": "dvd-probe",
+   "status": "passed",
+   "seconds": 340
+  },
+  {
+   "job": "delivery",
+   "step": "efm-select",
+   "stage": "efm-select",
+   "status": "passed",
+   "seconds": 4,
+   "note": "1 damaged place(s) in P3's sound filled from L1"
+  },
+  {
+   "job": "delivery",
+   "step": "encode",
+   "stage": "encode-final",
+   "status": "passed",
+   "seconds": 4022
+  },
+  {
+   "job": "delivery",
+   "step": "episode-report",
+   "stage": "episode-report",
+   "status": "passed",
+   "seconds": 13
+  },
+  {
+   "job": "delivery",
+   "step": "frame-fixes",
+   "stage": "frame-fixes",
+   "status": "passed",
+   "seconds": 0,
+   "note": "no frame fixes chosen in the final review: the picture is passed on unchanged"
+  },
+  {
+   "job": "delivery",
+   "step": "ld-audio",
+   "stage": "dvd-ld-audio",
+   "status": "passed",
+   "seconds": 84
+  },
+  {
+   "job": "delivery",
+   "step": "qc",
+   "stage": "qc-report",
+   "status": "passed",
+   "seconds": 284
+  },
+  {
+   "job": "delivery",
+   "step": "remux",
+   "stage": "remux",
+   "status": "passed",
+   "seconds": 49
+  },
+  {
+   "job": "delivery",
+   "step": "retime",
+   "stage": "dvd-retime",
+   "status": "passed",
+   "seconds": 227
+  },
+  {
+   "job": "delivery",
+   "step": "stack-render",
+   "stage": "stack-render",
+   "status": "passed",
+   "seconds": 1215
+  },
+  {
+   "job": "delivery",
+   "step": "stretch-preview",
+   "stage": "stretch-preview",
+   "status": "passed",
+   "seconds": 240
+  },
+  {
+   "job": "delivery",
+   "step": "video-quality",
+   "stage": "video-quality",
+   "status": "passed",
+   "seconds": 2920,
+   "note": "lossless intermediate chain-lossless-ds9-s03e17-20261224t090029.mkv: the encode reads it instead of the chain"
+  },
+  {
+   "job": "delivery",
+   "step": "video-trim",
+   "stage": "video-trim",
+   "status": "passed",
+   "seconds": 28
+  }
+ ]
+}

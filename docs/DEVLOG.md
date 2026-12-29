@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP339 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP340 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP336 (CP335 and CP336 pushed 2026-12-29 at the owner's request, CI green on all three systems; CP333 and CP334 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP330–332 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP327–329 pushed 2026-12-28 at the owner's request; CP318–326 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP340 (Claude): developer mode keeps a record of each finished episode in `episodes/`, for GitHub (ADR 0053).
 - CP339 (Claude): letters of credits and titles are cleaned from all frames of their card (ADR 0052).
 - CP338 (Claude): thin lines, dotted lettering and damage in two frames in a row are mended; any frame can be redrawn from the viewer (ADR 0051).
 - CP337 (Claude): the review window no longer shows one frame under two numbers.
@@ -6041,4 +6042,13 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Costs:** the kept scan of an earlier version is not used once more (`SCAN_VERSION` 3). About two minutes for an episode.
 - Not yet run on a whole episode.
 - **README** (owner): a section with moving and still "Original / Fixed" credits, line and dot repairs, stacking, a filled sound gap and the film cadence, in `docs/images/`. Real material: S01E17 through this version of the step, four captures of S01E16 (12,299 dropouts up to field 160,000, none in the same place in all four), the 24 ms gap at 1630.6 s of S01E15.
-- Full suite on Linux: 2015 passed, 2 skipped; ruff passed.
+- Full suite on Linux: 2014 passed, 2 skipped; ruff passed.
+
+## CP340 — records of finished episodes, kept with the code (2026-12-29)
+
+- **Owner:** "let's have our runs store episode diagnostic data here (no media files, but ancillary timing, trimming, fixing files, etc. - the episode choices and blueprints). Make this a functionality that is enabled when Developer Mode is enabled. Let's also push these to github ... it can overwrite the old records ... These should NOT be deleted when an episode is cleaned up."
+- **Built** (`workspace/records.py`, ADR 0053): `episodes/<SERIES>/<CODE>/` with `episode.json` and up to 20 reports, written when a delivery is finished. People, computers and folders are taken out; when a name is still found, nothing is written.
+- **Filled** with 27 episodes from the debug bundles in the shared folder (`tools/records_from_bundles.py`).
+- The old `episodes/DS9/S02E02` on the shared drive (a failed preparation of 2026-11-23, never in Git) is moved out of the way.
+- **Ideas for new users** (told the owner, not built): compare a run with the record, show which captures and DVD it used, and offer its trims and scenes to confirm.
+- Full suite on Linux: 2019 passed, 2 skipped; ruff passed.

@@ -1,0 +1,1 @@
+{"captures":{"ST1":{"black_psnr_db":{"median":42.9,"p10":42.0,"p90":43.6},"dropouts":{"count":305,"fields_with":129,"in_picture":7,"in_picture_samples":0,"longest_samples":19,"samples":301},"fields":166260,"label":"ST1","source":{"bytes":61747901,"name":"DS9-S03E04-Equilibrium-ST1.tbc.json"},"white_snr_db":{"median":5.6,"p10":0.0,"p90":41.2}}},"schema":"fstk-capture-sidecars-v1"}

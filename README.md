@@ -142,6 +142,7 @@ Much of this can also be done on the command line: run the launcher with `cli --
   [the color conversion](docs/adr/0026-optional-bt470m-conversion.md),
   [automatic sending](docs/adr/0036-episodes-go-to-a-faster-computer.md)).
 - [`docs/stage-reference.md`](docs/stage-reference.md): every processing step, its inputs and outputs (generated).
+- [`episodes/`](episodes/): records of finished episodes: captures, choices, trims, timing and repairs. No media.
 - [`docs/findings/`](docs/findings/): measurements behind the quality decisions.
 - [`docs/DEVLOG.md`](docs/DEVLOG.md): the development log and current plan.
 

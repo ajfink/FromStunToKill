@@ -17,6 +17,11 @@ machine*.json
 !src/fstk/templates/machine.example.json
 devices/
 episodes/
+# ... except the records of finished episodes (docs/adr/0053), text only
+!/episodes/
+/episodes/**/.*
+/episodes/**/manifest/
+/episodes/**/plans/
 *.orcprj
 !src/fstk/templates/stack_template.orcprj
 *.tbc

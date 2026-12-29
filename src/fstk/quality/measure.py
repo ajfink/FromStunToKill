@@ -192,6 +192,16 @@ NOT_MOVED = 0.5              # the same shape is not found a little to the side 
 MIN_LENGTH = 8               # pixels; shorter ones are too small to see for one frame
 
 
+def in_picture(x: int, y: int, w: int, h: int, crop: dict, width: int, height: int) -> bool:
+    """Whether a spot's box (which has a margin of 4 columns and 2 rows around the spot itself) lies in the picture that is
+    delivered. The rows above it carry the disc's caption signal, which comes and goes like a dropout and is cut off."""
+    left, top = int(crop.get("left") or 0), int(crop.get("top") or 0)
+    right, bottom = width - int(crop.get("right") or 0), height - int(crop.get("bottom") or 0)
+    x0, x1 = (x + 4 if x else 0), (x + w - 4 if x + w < width else width)
+    y0, y1 = (y + 2 if y else 0), (y + h - 2 if y + h < height else height)
+    return x1 > left and x0 < right and y1 > top and y0 < bottom
+
+
 def dropout_strength(prev: np.ndarray, cur: np.ndarray, nxt: np.ndarray, mask: np.ndarray, d: Dropout) -> float:
     """How plainly a marked spot is a disc dropout (its difference in 8-bit codes times its length), or 0 when it is more
     likely part of the picture. ``mask``: ``dropout_mask`` of these three frames; ``d``: one spot's box in it."""

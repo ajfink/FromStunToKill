@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP333 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP332 (CP330–332 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP327–329 pushed 2026-12-28 at the owner's request; CP318–326 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
+**HEAD:** CP334 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP333 (pushed 2026-12-28 at the owner's request, CI green on all three systems; CP330–332 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP327–329 pushed 2026-12-28 at the owner's request; CP318–326 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
 **Updated:** 2026-12-22 by Claude (CP284: optional BT.470M → BT.709 conversion; earlier: 2026-12-21 by Claude (CP265: borderline LaserDisc sound timing is now a review, not a dead end; earlier: 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).))
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP334 (Claude): the disc's caption signal is no longer listed as dropouts; a file made again finishes and gets its own report.
 - CP333 (Claude): a new way to tell video from film, shot by shot, shown in the final review; it changes no picture yet (ADR 0048).
 - CP332 (Claude): video-shot scenes that the trims cut off are no longer offered; the button that applies the choice is plain to see.
 - CP331 (Claude): flagged frames are shown among their neighbors with the fix beside them; movement is no longer listed as a defect.
@@ -5976,4 +5977,14 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - On the owner's masters: all 13 marked shots of S03E04, S01E12 and S01E05 (its 30p ones) found with exact edges; the app today finds parts of two. S03E04 was measured whole: nothing in the episode called video wrongly.
 - Final review, "Video-shot scenes": the scenes it finds, five pictures each, "Watch", and what the app does with them today; also scenes the app treats as video and it calls film. Only runs from now on have it; nothing finished is redone.
 - CP330–332 passed GitHub's run on Windows, Linux and the Mac.
-- Full suite on Linux: 1966 passed, 2 skipped; one line of step help changed after it, its tests run again; ruff passed. Not yet run on Windows or the Mac.
+- Full suite on Linux: 1966 passed, 2 skipped; one line of step help changed after it, its tests run again; ruff passed. Pushed 2026-12-28; GitHub's run: passed on Windows, Linux and the Mac.
+
+## CP334 — caption signal is not a dropout; a file made again finishes (2026-12-28)
+
+- **Owner:** the Mac's CP333 bundle, S01E13. No picture was wrong; three things in the app were.
+- **"Likely disc dropouts" that were not.** The check looks at the uncropped picture. Of the 200 plainest of its 1,835, 199 lie in the first four rows: closed captions (line 21), which come and go. Those rows are cut off. The owner had six good frames redrawn for them, in two remakes. CP331's limits were set on frames that had been cropped already, so this never showed.
+- Now spots outside the delivered picture neither count nor get repaired (`measure.in_picture`); the report says how many there were. Lists from older reports are filtered when shown. 5,423 of S01E13's 24,948 automatic repairs were in the cut-off rows and columns as well.
+- **The file made again was held** for the rejection that had asked for it, although "Skip human reviews" is on, and so got no episode report; the review went on showing the old list. A rejection now counts only for the result it was given for (`ApprovalStore.status`).
+- **"size … != recorded …"** compared the new file with the one it replaces. Now only a check of the same file is compared.
+- The look for locks of a closed app at every start read all of the data folder four times, in the window's own thread (the Mac stood still for 10 s in it). Now once, without the folders of logs and reports.
+- Full suite on Linux: 1970 passed, 2 skipped, before the lock change; its tests and those of the queue and engine run after it; ruff passed. Not yet run on Windows or the Mac.

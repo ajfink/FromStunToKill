@@ -297,3 +297,16 @@ def test_the_video_is_checked_against_its_encode_not_an_earlier_deliverables_has
     gates = [r for r in sorted(prof.root("reports", EP).glob("qc-*.json"))]
     gate = next(r for r in json.loads(gates[-1].read_text())["results"] if r["gate"] == "video packet hash")
     assert gate["status"] == "FAIL" and "!= encode" in gate["detail"]
+
+
+@pytest.mark.parametrize(("name", "status"), [("S01E20-old.mkv", "PASS"), ("S01E20-23.976-padfixed.mkv", "WARN")])
+def test_the_recorded_size_is_compared_for_the_same_file_only(env, name, status):
+    """A file made again is never the size of the one it replaces (Mac 2026-12-28, S01E13's -r2 was warned about)."""
+    prof, out = env
+    d = out / "S01E20-23.976-padfixed.mkv"
+    build(d)
+    setup(prof, out, d)
+    with EpisodeWorkspace(prof, EP).store.transaction(by="t", reason="an earlier check") as m:
+        m.set("qc.delivered_bytes", 12345, by="t", evidence=[{"path": str(out / name)}])
+    run(prof, "q9")
+    assert next(r for r in _report(prof)["results"] if r["gate"] == "manifest cross-check")["status"] == status

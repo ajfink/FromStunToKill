@@ -3071,10 +3071,15 @@ class Services:
                 moments.append({**mo, "frame": round(float(mo["time_s"]) * _output_fps(m))})
         spots = self._marked_spots(m, d)
         crop = m.get("quality.crop") or {}
+        shown = []
         for mo in moments:
             if str(mo.get("reason", "")).startswith((LIKELY, "one-frame defect")):
+                if mo["frame"] in spots and not spots[mo["frame"]]:
+                    left_out += 1                        # only outside the delivered picture (reports before CP334)
+                    continue
                 mo["rects"] = spots.get(mo["frame"], [])
-        return {"moments": moments, "fixes": list(m.get("video.manual_fixes") or []),
+            shown.append(mo)
+        return {"moments": shown, "fixes": list(m.get("video.manual_fixes") or []),
                 "frames": m.get("video.frames"), "fps": _output_fps(m), "aspect": _pixel_aspect(m), "left_out": left_out,
                 "crop": (int(crop.get("left") or 0), int(crop.get("top") or 0)),
                 "report": found[-1].name if found else "",
@@ -3084,16 +3089,21 @@ class Services:
     @staticmethod
     def _marked_spots(m, reports: Path) -> dict[int, list[tuple[int, int, int, int]]]:
         """Where the quality check saw something, per delivered frame (x, y, w, h in the full picture): only the likely
-        dropouts where the report says which those are."""
+        dropouts where the report says which those are. A frame whose spots all lie outside the delivered picture has none."""
+        from fstk.quality.measure import in_picture
+
         art = m.artifact("quality_video_report") or {}
         try:
-            drop = json.loads((reports / art["name"]).read_text(encoding="utf-8")).get("dropouts") or {} \
-                if art.get("name") else {}
+            doc = json.loads((reports / art["name"]).read_text(encoding="utf-8")) if art.get("name") else {}
+            drop, crop, raster = doc.get("dropouts") or {}, (doc.get("geometry") or {}).get("crop"), doc.get("raster")
             out: dict[int, list[tuple[int, int, int, int]]] = {}
             for r in drop.get("residual") or []:
                 if "likely_count" in drop and not r.get("strength"):
                     continue
-                out.setdefault(int(r["frame"]), []).append((int(r["x"]), int(r["y"]), int(r["w"]), int(r["h"])))
+                box = (int(r["x"]), int(r["y"]), int(r["w"]), int(r["h"]))
+                here = out.setdefault(int(r["frame"]), [])
+                if not crop or not raster or in_picture(*box, crop, *raster):
+                    here.append(box)
             return out
         except (OSError, ValueError, KeyError, TypeError):
             return {}
@@ -4000,6 +4010,8 @@ class Services:
         return {r: v for r in [*ROUTES, *pairs] if (v := t.usual_rate(r))}
 
     # ---------------------------------------------------------------- start-up
+    #: folders of an episode in which no lock is ever taken
+    NO_LOCKS_IN = frozenset({"logs", "reports", "evidence", "references", "approvals"})
     #: lock files the app takes while it works; each names the process that holds it
     LOCK_NAMES = (".job.lock", ".episode-run.lock", ".manifest.lock", "queue-runner.lock")
 
@@ -4013,8 +4025,12 @@ class Services:
         root = Path(self.profile.data_root)
         if not root.is_dir():
             return removed
-        for name in self.LOCK_NAMES:
-            for path in root.rglob(name):
+        for folder, below, files in os.walk(root):
+            # one look, and not into the logs, reports and pictures, where no lock lives: four looks through everything were
+            # what the Mac's window stood still in for 10 s at every start (2026-12-28)
+            below[:] = [b for b in below if b not in self.NO_LOCKS_IN]
+            for name in set(files) & set(self.LOCK_NAMES):
+                path = Path(folder) / name
                 info = read_lock(path)
                 if info is None or info.local_process_alive is not False:
                     continue

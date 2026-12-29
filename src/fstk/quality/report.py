@@ -8,6 +8,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from fstk.quality.measure import in_picture
+
 SCHEMA = "fstk-episode-quality-v1"
 MAX_MOMENTS = 24
 LIKELY, UNREPAIRED = "likely disc dropout left as captured", "one-frame defect left as captured"
@@ -96,7 +98,9 @@ def _video_rows(v: dict) -> list[dict]:
         rows.append(_row("Dropouts", "one-frame defects (fstk's detector, finished frames)", "NOTE",
                          f"{dr.get('found', 0):,} found where a pixel differs from both neighboring frames while they "
                          f"agree (dropouts, film dirt, sparkle, some motion); {dr.get('concealed', 0):,} concealed from "
-                         f"a neighboring frame, {resid:,} left as they are{likely}"))
+                         f"a neighboring frame, {resid:,} left as they are{likely}"
+                         + (f"; {dr['cut_off']:,} more lie in the rows and columns that are cut off (the disc's caption "
+                            "signal), and do not count" if dr.get("cut_off") else "")))
     gr = v.get("grain", {})
     if gr:
         rows.append(_row("Grain", "grain texture (residual std, flat areas)", "NOTE",
@@ -242,7 +246,10 @@ def pick_moments(video: dict | None, audio: dict | None, qc: dict | None, *,
     spf = duration_s / frames if frames else 1001 / 24000
     cand: list[tuple[float, float, str]] = []
     drop = (video or {}).get("dropouts", {})
-    left = [r for r in drop.get("residual", []) if ("likely_count" not in drop and "motion or" not in r.get("reason", ""))
+    geo, raster = (video or {}).get("geometry") or {}, (video or {}).get("raster") or (0, 0)
+    left = [r for r in drop.get("residual", []) if (not geo.get("crop") or not raster[0] or "x" not in r or
+                                                    in_picture(r["x"], r["y"], r["w"], r["h"], geo["crop"], *raster))]
+    left = [r for r in left if ("likely_count" not in drop and "motion or" not in r.get("reason", ""))
             or r.get("strength")]
     for r in sorted(left, key=lambda r: -(r.get("strength") or 0)):
         cand.append((100.0 + min(r.get("strength") or 0, 1e6) / 1e6, r["frame"] * spf,

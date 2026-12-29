@@ -876,8 +876,8 @@ class DeliveryReview(QDialog):
         else:
             text = "Nothing to look at: no frame of this episode was flagged. One you noticed yourself can be fixed under “More”."
         if out:
-            text += (f" {out} place{'s' if out > 1 else ''} that an older version listed {'are' if out > 1 else 'is'} left out: the picture "
-                     "moves there, and that is all the check had seen.")
+            text += (f" {out} place{'s' if out > 1 else ''} that an older version listed {'are' if out > 1 else 'is'} left out: the "
+                     "check had only seen movement, or something in the rows that are cut off.")
         self.fix_intro.setText(text)
         self._filling = False
         self._mark_moments()

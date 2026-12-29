@@ -91,10 +91,15 @@ class ApprovalBook:
         latest = rows[-1]
         if latest.get("origin") == "v38":
             return ApprovalStatus("historical", latest, ("imported earlier; re-confirm in fstk",))
+        bound = {fp["path"]: fp for fp in latest["bindings"]["evidence"]}
         if latest["decision"] == "REJECTED":
+            if expected_evidence and bound and not all(
+                    str(p) in bound and Fingerprint.from_dict(bound[str(p)]).matches() for p in expected_evidence):
+                # it was about an earlier result (Mac 2026-12-28, S01E13: the file made again was held for the
+                # rejection that had asked for it, so it never got its report)
+                return ApprovalStatus("stale", latest, ("the rejection was of an earlier result",))
             return ApprovalStatus("rejected", latest, (latest.get("note", ""),))
         reasons: list[str] = []
-        bound = {fp["path"]: fp for fp in latest["bindings"]["evidence"]}
         for fp in bound.values():
             if not Fingerprint.from_dict(fp).matches():
                 reasons.append(f"evidence changed since review: {fp['path']}")

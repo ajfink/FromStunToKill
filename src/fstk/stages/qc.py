@@ -557,8 +557,10 @@ class QcReport(Stage):
                 review += retime_review_intervals(gap_report)
         notes = []
         size = inventory.metrics.get("size_bytes")
-        rec_bytes = m.get("qc.delivered_bytes")
-        if rec_bytes and size != rec_bytes:
+        rec_bytes, before = m.get("qc.delivered_bytes"), m.entry("qc.delivered_bytes") or {}
+        # recorded for this very file, not for the one it replaces: a file made again is never the same size
+        same = str(deliverable) in {str(e.get("path")) for e in before.get("evidence") or []}
+        if rec_bytes and same and size != rec_bytes:
             notes.append(f"size {size} != recorded {rec_bytes}")
         gates.append(Gate("manifest cross-check", "WARN" if notes else "PASS",
                           "; ".join(notes) if notes else "recorded size/hash/counters agree"))

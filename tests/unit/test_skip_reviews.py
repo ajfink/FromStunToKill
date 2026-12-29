@@ -75,6 +75,13 @@ def test_a_result_the_person_rejected_is_not_waved_through(env):  # noqa: F811
     prof.ui = {"skip_reviews": True}
     engine._load_or_init()
     assert engine._review_ok("r")[0] is False
+    # made again, it is another result: the rejection was not about that one (Mac 2026-12-28, S01E13's second file)
+    (prof.root("evidence", EP) / "sheet.txt").write_text("made again")
+    ok, why = engine._review_ok("r")
+    assert ok and "skipped" in why
+    prof.ui = {}
+    engine.state["steps"]["r"].pop("review_skipped")
+    assert engine._review_ok("r")[0] is False                     # and without the setting a person looks at it
 
 
 def test_errors_still_stop_the_run(env, monkeypatch):  # noqa: F811

@@ -92,6 +92,34 @@ def test_a_streak_on_a_line_is_a_dropout_and_movement_is_not():
     assert len(real) == 1 and real[0][0].y <= 60 <= real[0][0].y + real[0][0].h and real[0][1] > 1000
 
 
+def test_spots_outside_the_delivered_picture_do_not_count():
+    """S01E13 (Mac 2026-12-28): the caption signal in row 1 made 1,835 "likely dropouts"; the first four rows are cut off."""
+    from fstk.quality.report import pick_moments
+
+    crop, size = {"left": 16, "right": 6, "top": 4, "bottom": 0}, (768, 484)
+    inside = lambda *box: measure.in_picture(*box, crop, *size)      # noqa: E731
+    assert not inside(296, 0, 124, 4) and not inside(523, 1, 213, 5) and not inside(0, 100, 18, 7)
+    assert inside(296, 0, 124, 9) and inside(296, 2, 40, 5) and inside(300, 200, 30, 5) and inside(300, 477, 30, 7)
+    assert not inside(760, 50, 8, 5) and inside(740, 50, 28, 5)
+    spots = [{"frame": 100, "x": 296, "y": 0, "w": 124, "h": 4, "strength": 14228.0, "reason": "a"},
+             {"frame": 900, "x": 296, "y": 80, "w": 24, "h": 5, "strength": 700.0, "reason": "b"}]
+    video = {"dropouts": {"likely_count": 2, "residual": spots}, "geometry": {"crop": crop}, "raster": list(size)}
+    assert [m["reason"][-3:] for m in pick_moments(video, None, None, duration_s=100.0, frames=2400)] == ["(b)"]
+
+
+@needs_ffmpeg
+@pytest.mark.gui
+def test_a_report_that_lists_the_cut_off_rows_is_not_shown_to_anyone(window, tmp_path):
+    path = next(tmp_path.rglob("vq.json"))
+    path.write_text(json.dumps({"geometry": {"crop": {"left": 8, "top": 4, "right": 0, "bottom": 0}}, "raster": [328, 244],
+                                "dropouts": {"likely_count": 1, "residual_count": 1, "residual": [
+                                    {"frame": 24, "x": 58, "y": 0, "w": 60, "h": 4, "strength": 9000.0, "reason": ""}]}}))
+    dlg = window()
+    assert dlg.moments.count() == 1 and "2 places that an older version listed" in dlg.fix_intro.text()
+    assert "cut off" in dlg.fix_intro.text()
+    dlg.close()
+
+
 def test_a_thick_flash_is_part_of_the_picture():
     p, c, n = _scene(0), _scene(0), _scene(0)
     c[60:66, 30:62] = 235                                          # every line of both fields

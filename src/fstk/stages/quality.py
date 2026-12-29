@@ -444,6 +444,16 @@ class VideoQuality(Stage):
         report["chroma_decision"] = {"mode": mode, "measured_chroma_std": round(chroma_med, 3), "applied": denoise}
 
         # ---- build the finishing script and prove it
+        # spots outside the delivered picture are nobody's concern: S01E13's 1,835 "likely dropouts" were the caption signal
+        # above it, and the owner had six good frames redrawn for them (Mac 2026-12-28)
+        def seen(x, y, w, h):
+            return measure.in_picture(x, y, w, h, lock["crop"], int(info["width"]), int(info["height"]))
+
+        everything = len(fixes) + len(residual)
+        fixes = [f for f in fixes if seen(f.x, f.y, f.w, f.h)]
+        residual = [r for r in residual if seen(r["x"], r["y"], r["w"], r["h"])]
+        cut_off = everything - len(fixes) - len(residual)
+        found -= cut_off
         fix_tuples = [(f.frame, f.src, f.dx, f.dy, f.x, f.y, f.w, f.h) for f in fixes]
         text = finish_script(source_text, expected_frames=int(info["frames"]),
                              crop=lock["crop"], chroma_cleanup=denoise, dropout_fixes=fix_tuples)
@@ -454,9 +464,10 @@ class VideoQuality(Stage):
         report["chroma_decision"]["effect"] = proof.get("chroma_effect")
         if lossless_report is not None:
             report["lossless_intermediate"] = lossless_report
+        report["dropouts"] = {"cut_off": cut_off}
         likely = [r for r in residual if r.get("strength")]
         plain = sorted(likely, key=lambda r: -r["strength"])[:LIKELY_KEPT]
-        report["dropouts"] = {"found": found, "concealed": len(fixes), "likely_count": len(likely),
+        report["dropouts"] |= {"found": found, "concealed": len(fixes), "likely_count": len(likely),
                               "residual": plain + spread([r for r in residual if not r.get("strength")], 500 - len(plain)),
                               "residual_count": len(residual), "flash_frames_skipped": flagged[:200]}
         tsv = "frame\tsrc\tdx\tdy\tx\ty\tw\th\tcost\n" + "".join(f.tsv() + "\n" for f in fixes)

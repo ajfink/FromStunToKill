@@ -94,3 +94,22 @@ def test_a_cancel_stops_the_real_chain(tmp_path):
             if seen == 5:
                 cancel.set()
     assert seen <= 6
+
+
+def test_film_and_video_are_measured_in_the_cadence_pass(tmp_path):
+    """The numbers ``media.rhythm`` judges by are written beside TFM's log, for every frame, and change nothing in it (ADR 0048)."""
+    from fstk.media import rhythm
+    from fstk.tools.vapoursynth import tfm_log_script
+
+    master = _master(tmp_path / "m.mkv", combed=False)
+    vs = VapourSynth(_vspipe(), shutil.which("ffmpeg"), log_dir=tmp_path)
+    logs = []
+    for name, fields in (("plain", None), ("measured", tmp_path / "fields.bin")):
+        log, script = tmp_path / f"{name}.txt", tmp_path / f"{name}.vpy"
+        script.write_text(tfm_log_script(master, 10, log, field_order="bff", fields=fields), encoding="utf-8")
+        done = vs.full_decode(script, name=name)
+        assert done.clean and done.frames == FRAMES - 10, done.errors
+        logs.append(sorted(log.read_text().splitlines()))
+    assert logs[0] == logs[1]
+    found = rhythm.shots(*rhythm.load(tmp_path / "fields.bin", FRAMES - 10))
+    assert {s["kind"] for s in found} == {"film"} and max(s["film"] for s in found) > .8

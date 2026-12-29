@@ -2980,6 +2980,40 @@ class Services:
                         "treatment": sg.treatment, "encoded": used.get(key), "preview": pv.get("clip")})
         return out
 
+    def measured_video(self, episode: str | EpisodeId) -> dict[str, Any] | None:
+        """The test measurement of film and video (ADR 0048) for the finished episode, against what the app treats as video
+        today; None when this episode has none. ``found``: scenes it calls video, ``today``: whether the app does too.
+        ``film``: scenes the app treats as video and it does not."""
+        from fstk.media import hybrid, rhythm
+
+        ws = self.workspace(episode)
+        path = self.profile.root("reports", ws.episode) / "film-video.json"
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if doc.get("problem"):
+            return {"problem": str(doc["problem"]), "found": [], "film": []}
+        m = ws.store.load()
+        head, frames = int(m.get("video.head_trim") or 0), int(m.get("video.frames") or 0)
+        segs = []
+        if m.artifact("hybrid_plan"):
+            plan = self.profile.root("probe", ws.episode) / m.artifact("hybrid_plan")["name"]
+            segs = [s for s in (hybrid.Segment.from_dict(x) for x in json.loads(plan.read_text(encoding="utf-8"))["segments"])
+                    if s.active]
+        ranges = [(s.source_frames[0], s.source_frames[1] - 1) for s in segs]
+        both, still = rhythm.compare(doc.get("video", []), ranges)
+
+        def place(first: int, last: int) -> dict[str, Any] | None:
+            at = hybrid.in_episode((first * hybrid.OUT_PER_CYCLE // hybrid.CYCLE,
+                                    last * hybrid.OUT_PER_CYCLE // hybrid.CYCLE + 1), head, frames)
+            return at and {"start_s": round(at[0] * 1001 / 24000, 2), "seconds": round((at[1] - at[0] + 1) * 1001 / 24000, 2)}
+
+        found = [p | {"kind": v["kind"], "today": t} for v, t in zip(doc.get("video", []), both, strict=True)
+                 if (p := place(v["first"], v["last"]))]
+        film = [p for (a, b), t in zip(ranges, still, strict=True) if not t and (p := place(a, b))]
+        return {"problem": "", "found": found, "film": film}
+
     def write_stretch_plan(self, episode: str | EpisodeId, *, choices: dict[str, str], actor: str,
                            note: str) -> Path:
         """Record the per-stretch treatments and plan a fresh encode from the master with them.

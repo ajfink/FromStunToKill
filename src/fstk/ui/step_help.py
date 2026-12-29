@@ -157,7 +157,8 @@ STEP_HELP: dict[str, tuple[str, str, str]] = {
     "cadence-evidence": (
         "Measures the film cadence (which fields belong to which film frame) across the whole episode, finds the "
         "stretches that need repair, and finds the visual-effects stretches that were finished on video rather "
-        "than film (see “Preview video-origin stretches”).",
+        "than film (see “Preview video-origin stretches”). In the same pass it tries a new way to tell video from film, "
+        "whose list the final review shows beside the one in use; it changes nothing yet.",
         "The cadence map, the repair ranges and the list of video-origin stretches for video-trim.",
         "Stops for your review only when the measurements fall outside what earlier episodes showed."),
     "dvd-probe": (

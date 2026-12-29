@@ -26,7 +26,7 @@ from fstk.core.errors import ArtifactError, FstkError
 from fstk.core.fsio import atomic_write_bytes, atomic_write_json, decode_text, read_json
 from fstk.core.timeutil import utc_now_iso, utc_stamp
 from fstk.media import cadence_visual as cvis
-from fstk.media import fieldorder, hybrid
+from fstk.media import fieldorder, hybrid, rhythm
 from fstk.media.cadence import MATCH_CODES, analyze_tfm_rows, load_motion_trace, parse_tfm_log
 from fstk.media.cadence_map import di_map_text, repair_mask, repair_ranges
 from fstk.tools.progress_lines import LineProgress
@@ -100,7 +100,8 @@ class CadenceEvidence(Stage):
         files = {"script": ctx.root("scripts") / f"cadence-tfm-{slug}.vpy",
                  "log": probe / f"full-tfm-log-{slug}.txt", "di_map": probe / f"di-map-{slug}.txt",
                  "hybrid": probe / f"hybrid-plan-{slug}.json", "fd_script": ctx.root("scripts") / f"field-diff-{slug}.vpy",
-                 "fd_log": probe / f"field-diff-{slug}.txt",
+                 "fd_log": probe / f"field-diff-{slug}.txt", "fields": probe / f"field-rhythm-{slug}.bin",
+                 "rhythm": ctx.root("reports") / "film-video.json",
                  "report": ctx.root("reports") / "cadence.json",
                  "sheet": ctx.root("reports") / "cadence-sheet.png"}
         motion = params.get("motion_trace")
@@ -151,8 +152,8 @@ class CadenceEvidence(Stage):
             # TFM appends to its log: a previous run's rows must never be parsed as this run's
             # evidence. Keep the old log (never delete evidence); move it aside.
             log.rename(log.with_name(f"{log.stem}.superseded-{utc_stamp()}{log.suffix}"))
-        atomic_write_bytes(d["script"], tfm_log_script(Path(d["master"]), d["pad"], log,
-                                                       field_order=fo["order"]).encode())
+        atomic_write_bytes(d["script"], tfm_log_script(Path(d["master"]), d["pad"], log, field_order=fo["order"],
+                                                       fields=Path(d["fields"])).encode())
         ctx.report(0.02, "evaluating every frame through TFM")
         decode = vs.full_decode(Path(d["script"]), name="cadence-tfm", cancel=ctx.cancel,
                                 progress=LineProgress(ctx.report, base=0.02, span=0.85, label="TFM"))
@@ -176,13 +177,14 @@ class CadenceEvidence(Stage):
         atomic_write_bytes(d["di_map"], di_map_text(ranges).encode())
         plan_doc = self._hybrid_plan(ctx, d, rows)
         atomic_write_json(d["hybrid"], plan_doc)
+        measured = self._film_or_video(ctx, d)
         issues = cadence_issues(analysis)
         view = self._pictures(ctx, d, analysis, [int(r["mic"]) for r in rows], held=bool(issues))
         atomic_write_json(d["report"], {"schema": "fstk-cadence-v1", "hybrid": plan_doc["summary"], "created_utc": utc_now_iso(),
                                         "episode": str(ctx.episode), "source_pad": d["pad"], "field_order": fo,
                                         "match_codes": MATCH_RULE,
                                         "decoded_frames": decode.frames, "repair_ranges": ranges,
-                                        "analysis": analysis, "auto_accept": AUTO_ACCEPT,
+                                        "analysis": analysis, "auto_accept": AUTO_ACCEPT, "film_video": measured,
                                         "auto_accept_issues": issues,
                                         "review_summary": view["headline"], "review_view": view})
         out = StepOutput(report=Path(d["report"]))
@@ -270,6 +272,19 @@ class CadenceEvidence(Stage):
                 raise
             cvis.render_note(sheet, title, f"pictures could not be made: {exc}")
             return cvis.review_view(analysis, spots, sheet=sheet.name, rendered=False, issues_plain=plain, held=True)
+
+    def _film_or_video(self, ctx, d) -> dict:
+        """What ``media.rhythm`` makes of every shot (ADR 0048): a report beside the plan in use, which it does not touch.
+        It never fails the step."""
+        ctx.report(0.88, "which shots are film and which are video (test measurement)")
+        try:
+            found = rhythm.shots(*rhythm.load(Path(d["fields"]), int(d["expected"])))
+            doc = {"schema": "fstk-film-video-v1", "created_utc": utc_now_iso(), "frame_space": "post-pad source frames",
+                   "source_pad": d["pad"], **rhythm.summary(found), "shots": found}
+        except (OSError, ValueError, MemoryError) as exc:
+            doc = {"schema": "fstk-film-video-v1", "created_utc": utc_now_iso(), "problem": str(exc), "video": []}
+        atomic_write_json(d["rhythm"], doc)
+        return {k: v for k, v in doc.items() if k not in ("schema", "created_utc", "shots")}
 
     def _hybrid_plan(self, ctx, d, rows) -> dict:
         """Video-origin stretches and, for each, whether its main picture is still a telecined film plate."""

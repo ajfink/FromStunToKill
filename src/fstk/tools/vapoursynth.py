@@ -324,9 +324,10 @@ class ScriptScan:
 
 
 def tfm_log_script(source: Path, pad: int, tfm_log: Path | None, *, field_order: str,
-                   side_by_side: bool = False) -> str:
+                   side_by_side: bool = False, fields: Path | None = None) -> str:
     """VapourSynth TFM chain used for cadence measurement (v38 ``_vpy_text``), with the master's measured field order
-    (``video.field_order``, ADR 0024; v38 assumed top field first)."""
+    (``video.field_order``, ADR 0024; v38 assumed top field first). ``fields``: also write the numbers
+    ``media.rhythm`` judges film and video by, in the same pass (the master is read once)."""
     from fstk.media.fieldorder import field_based
 
     lines = [
@@ -342,9 +343,48 @@ def tfm_log_script(source: Path, pad: int, tfm_log: Path | None, *, field_order:
                   "out = core.std.StackHorizontal(src, matched)", "out.set_output()"]
     else:
         log_value = repr(str(tfm_log)) if tfm_log else "None"
-        lines += [f"matched = core.tivtc.TFM(src, order=-1, PP=0, chroma=1, slow=2, output={log_value})",
-                  "matched.set_output()"]
+        lines += [f"matched = core.tivtc.TFM(src, order=-1, PP=0, chroma=1, slow=2, output={log_value})"]
+        if fields is not None:
+            lines += _field_number_lines(fields, field_order)
+        lines += ["matched.set_output()"]
     return "\n".join(lines) + "\n"
+
+
+def _field_number_lines(out: Path, field_order: str) -> list[str]:
+    """Script lines that write ``rhythm.field_numbers`` of every frame at its own place in ``out``, whatever order the
+    frames come in. Any trouble there ends the measurement, never the pass: places not written stay NaN."""
+    import inspect
+
+    from fstk.media import rhythm
+
+    return [
+        "import threading",
+        inspect.getsource(rhythm.field_numbers),
+        "_small = core.std.SetFrameProps(core.std.ShufflePlanes(src, 0, vs.GRAY), _FieldBased=0)",
+        f"_small = core.resize.Bilinear(_small, {rhythm.WIDTH}, _small.height, format=vs.GRAY16)",
+        "_next = core.std.Trim(_small, 1, None) + _small[-1] if _small.num_frames > 1 else _small",
+        "_lock, _bad, _out = threading.Lock(), [], None",
+        f"_size = {rhythm.RECORD * 2}",
+        "try:",
+        "    import numpy as np",
+        f"    _out = open({str(out)!r}, 'w+b', buffering=0)",
+        "    for _i in range(0, matched.num_frames, 256):",
+        "        _out.write(np.full(min(256, matched.num_frames - _i) * (_size // 2), np.nan, '<f2').tobytes())",
+        "except Exception as exc:",
+        "    _bad.append(exc)",
+        "def _numbers(n, f):",
+        "    if not _bad:",
+        "        try:",
+        "            _a, _b = (np.asarray(x[0]).astype(np.float32) / 256 for x in f[1:])",
+        f"            _r = field_numbers(_a, _b, {field_order == 'bff'}).astype('<f2').tobytes()",
+        "            with _lock:",
+        "                _out.seek(n * _size)",
+        "                _out.write(_r)",
+        "        except Exception as exc:",
+        "            _bad.append(exc)",
+        "    return f[0]",
+        "matched = core.std.ModifyFrame(matched, [matched, _small, _next], _numbers)",
+    ]
 
 
 def field_diff_script(source: Path, pad: int, ranges: list[tuple[int, int]], out_txt: Path, *,

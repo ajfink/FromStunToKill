@@ -500,6 +500,11 @@ VERDICT_CHOICES = (("", "— not checked —"), ("ok", "In sync"), ("early", "Au
                    ("late", "Audio too late"))
 
 
+#: what the test measurement of film and video calls a scene, in plain words
+MEASURED = {"30p": "video, 30 pictures a second", "60i": "video, 60 pictures a second",
+            "video over film": "a video effect laid over film"}
+
+
 class DeliveryReview(QDialog):
     """The delivery A/V check (owner decision 2026-11-21: the only human review).
 
@@ -1312,6 +1317,7 @@ class DeliveryReview(QDialog):
         lay.addLayout(foot)
         self.stretch_cards: list[QComboBox] = []
         self.stretch_strips: list[Row] = []
+        self.measured_rows: list[dict] = []
         return w
 
     def _tab_shown(self, _i: int) -> None:
@@ -1322,7 +1328,7 @@ class DeliveryReview(QDialog):
             self._show_place()
         elif page is self.stretch_page and not self._stretches_asked:
             self._stretches_asked = True
-            for i, r in enumerate(self.stretch_rows):
+            for i, r in enumerate(self.stretch_rows + self.measured_rows):
                 fps, video = self.fix_ctx["fps"], self.result.get("deliverable_path", "")
                 first, n = round(r["start_s"] * fps), max(1, round(r["seconds"] * fps))
                 at = sorted({first + round((n - 1) * k / 4) for k in range(5)})
@@ -1378,8 +1384,63 @@ class DeliveryReview(QDialog):
             none = QLabel("No video-shot scenes were found in this episode. There is nothing to choose here.")
             none.setToolTip("The app treats every scene of this episode as film.")
             self.stretch_layout.addWidget(none)
+        self._fill_measured()
         self.stretch_layout.addStretch(1)
         self._update_stretch_button()
+
+    def _fill_measured(self) -> None:
+        """The scenes the test measurement calls video (ADR 0048), with their pictures: to look at, not to choose from."""
+        from PySide6.QtWidgets import QFrame
+
+        self.measured_rows: list[dict] = []
+        got = self.services.measured_video(self.episode)
+        if got is None:
+            return
+        found, film = got["found"], got["film"]
+        new = sum(not r["today"] for r in found)
+        text = (f"The measurement could not be made: {got['problem']}" if got["problem"] else
+                "It finds the same as above." if not new and not film else
+                f"It finds {len(found)} scene(s) shot or finished on video; {new} of them are treated as film today."
+                + (f" It calls {len(film)} scene(s) film that are treated as video today." if film else ""))
+        head = self.measured_head = QLabel("<b>Test: a new way to tell video from film</b><br>It changes nothing in the "
+                                           f"finished file; it is shown so that it can be checked by eye. {text}")
+        head.setWordWrap(True)
+        head.setToolTip("Film repeats one of every five fields on an NTSC disc and video never does. The test looks for that "
+                        "in every shot.")
+        self.stretch_layout.addWidget(head)
+        if new:
+            self.tabs.setTabText(self.tabs.indexOf(self.stretch_page),
+                                 f"3. Video-shot scenes ({len(self.stretch_rows) or 'none'}; test finds {new} more)")
+        self.measured_rows = found + [r | {"kind": "film", "today": True} for r in film]
+        for r in self.measured_rows:
+            card = QFrame()
+            card.setFrameShape(QFrame.Shape.StyledPanel)
+            outer = QVBoxLayout(card)
+            row = QHBoxLayout()
+            outer.addLayout(row)
+            label = QLabel(f"<b>{_fmt_time(r['start_s'])[:-4]}</b> · {r['seconds']:.1f} s · "
+                           f"{MEASURED.get(r['kind'], r['kind'])} · treated as {'video' if r['today'] else 'film'} today")
+            label.setToolTip("Where the scene starts, how long it lasts, what the test calls it and what the app does with it.")
+            play = QPushButton("▶  Watch")
+            play.setToolTip("Play the finished file from one second before this scene.")
+            play.clicked.connect(lambda _c=False, r=r: self._watch(r["start_s"]))
+            row.addWidget(label, 1)
+            row.addWidget(play)
+            strip = Row(110)
+            strip.setToolTip("Pictures from the start to the end of this scene, as in the finished file.")
+            strip.setMinimumHeight(100)
+            strip.show_cells([], 1.0, "Reading the pictures…")
+            outer.addWidget(strip)
+            self.stretch_strips.append(strip)
+            self.stretch_layout.addWidget(card)
+
+    def _watch(self, start_s: float) -> None:
+        video = self.result.get("deliverable_path", "")
+        if video:
+            self.tabs.setCurrentIndex(0)                     # Playback
+            self.media.load(video, keep_position=False)
+            self.media.seek_s(max(0.0, start_s - 1))
+            self.media.play()
 
     def stretch_choices(self) -> dict[str, str]:
         return {str(r["first_cycle"]): self.stretch_cards[i].currentData() for i, r in enumerate(self.stretch_rows)}

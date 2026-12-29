@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP338 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP339 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP336 (CP335 and CP336 pushed 2026-12-29 at the owner's request, CI green on all three systems; CP333 and CP334 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP330–332 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP327–329 pushed 2026-12-28 at the owner's request; CP318–326 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP339 (Claude): letters of credits and titles are cleaned from all frames of their card (ADR 0052).
 - CP338 (Claude): thin lines, dotted lettering and damage in two frames in a row are mended; any frame can be redrawn from the viewer (ADR 0051).
 - CP337 (Claude): the review window no longer shows one frame under two numbers.
 - CP336 (Claude): video-shot scenes can be interpolated with RIFE, chosen one by one in the final review (ADR 0050).
@@ -6030,3 +6031,14 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Costs:** a kept scan from an earlier version is not used, so the first remake of an episode after this scans it all once. The scan takes some 6 ms more for each frame here, about six minutes for an episode.
 - **Not done:** dots in a moving shot stay (parts of S01E18, 60838). Not yet run on a whole episode.
 - Full suite on Linux: 2003 passed, 2 skipped; ruff passed.
+
+## CP339 — credits and titles cleaned from their whole card (2026-12-29)
+
+- **Owner**, about CP338's before and after: "Is there a way to make the text even cleaner / better?", and about the trial: "That looks fantastic, roll it in".
+- **What it does** (`quality/cards.py`, ADR 0052): finds rows of letters that stand still, measures the card's exact frames, proves that it is laid over the picture, and gives every letter the middle value over the card. The echo stripes beside the letters are taken off dark surroundings. The picture behind stays the frame's own.
+- **Where:** after the repairs of CP338, before the color cleanup. `work/cards-*.mkv` holds three small pictures for each card. The report has a row and a list, with the places that were left alone and why.
+- **Checked** on S01E17 (40 cards), S04E05 (11) and S02E05 (17), and for false hits on about 40,000 frames of nine episodes: two in the first version, refused since.
+- **Costs:** the kept scan of an earlier version is not used once more (`SCAN_VERSION` 3). About two minutes for an episode.
+- Not yet run on a whole episode.
+- **README** (owner): a section with moving and still "Original / Fixed" credits, line and dot repairs, stacking, a filled sound gap and the film cadence, in `docs/images/`. Real material: S01E17 through this version of the step, four captures of S01E16 (12,299 dropouts up to field 160,000, none in the same place in all four), the 24 ms gap at 1630.6 s of S01E15.
+- Full suite on Linux: 2015 passed, 2 skipped; ruff passed.

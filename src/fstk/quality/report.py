@@ -104,6 +104,9 @@ def _video_rows(v: dict) -> list[dict]:
     if (dots := v.get("dots") or {}).get("frames"):
         rows.append(_row("Dropouts", "dark dots in bright letters and windows", "NOTE",
                          f"{dots['dots']:,} pixels mended in {dots['frames']:,} frames, from the frames and lines around"))
+    if (cards := v.get("cards") or {}).get("count"):
+        rows.append(_row("Dropouts", "letters of credits and titles", "NOTE",
+                         f"{cards['count']} cards in {cards['frames']:,} frames: each letter from all frames of its card"))
     gr = v.get("grain", {})
     if gr:
         rows.append(_row("Grain", "grain texture (residual std, flat areas)", "NOTE",

@@ -360,7 +360,7 @@ Draws each video-shot scene at even moments (RIFE) and renders one side-by-side 
 
 ## `video-quality` — Picture quality: measure, conceal dropouts, crop/aspect lock, chroma cleanup
 
-One sequential pass over the chain: levels, grain, chroma noise, dropouts, active area. Builds the finishing script (LD-only dropout concealment, locked crop, MVTools chroma cleanup, ADR 0025) and measures color noise and flicker before and after. Never alters luma grain; the DVD is only a measuring reference.
+One sequential pass over the chain: levels, grain, chroma noise, dropouts, active area. Builds the finishing script (LD-only dropout concealment, letters of credits cleaned from their whole card, locked crop, MVTools chroma cleanup, ADR 0025) and measures color noise and flicker before and after. Never alters luma grain; the DVD is only a measuring reference.
 
 - tools: ffmpeg, vapoursynth
 - resource: compute

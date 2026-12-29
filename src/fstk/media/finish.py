@@ -2,7 +2,8 @@
 concealment.
 
 Stacked on that chain's text (``# fstk-finish-base-sha256`` guards staleness). Order is fixed and
-deliberate: chain → dots mended (ADR 0051) → dropout concealment (needs the real neighbors) →
+deliberate: chain → dots mended (ADR 0051) → dropout concealment (needs the real neighbors) → letters of credits and
+titles from their whole card (ADR 0052) →
 chroma cleanup (luma, i.e. grain, is never touched) → crop.
 
 The chroma cleanup (CP223, ADR 0025, owner 2026-12-15) is MVTools' motion-compensated Degrain2 on Cb/Cr of the
@@ -17,6 +18,8 @@ from fstk.media.frame_replace import base_sha
 TAIL = "out.set_output()"
 DOTS_BEGIN = "# --- dark dots in bright lettering and windows, from the frames and lines around (fstk.quality.mend, ADR 0051) ---"
 DOTS_END = "# --- end of the dots ---"
+CARDS_BEGIN = "# --- letters of credits and titles, from all frames of their card (fstk.quality.cards, ADR 0052) ---"
+CARDS_END = "# --- end of the letters ---"
 
 
 def finish_matches_base(finish_text: str, base_text: str) -> bool:
@@ -29,9 +32,11 @@ CHROMA_CLEANUP = {"method": "mvtools-degrain2", "blksize": 16, "overlap": 8, "th
 
 def finish_script(base_text: str, *, expected_frames: int, crop: dict | None = None,
                   chroma_cleanup: dict | None = None, dropout_fixes: list[tuple] | None = None,
-                  dots: tuple[str, list[tuple[int, int]]] | None = None) -> str:
+                  dots: tuple[str, list[tuple[int, int]]] | None = None,
+                  cards: tuple[str, list[tuple[int, int, int]]] | None = None) -> str:
     """``dots``: (clip of the places to mend, [(frame, checksum)]), a picture of the clip for each frame
     (``fstk.quality.mend.marks``). ``dropout_fixes``: (frame, src, dx, dy, x, y, w, h). ``chroma_cleanup``: ``CHROMA_CLEANUP`` (or None: off).
+    ``cards``: (clip with three pictures for each card, ``fstk.quality.cards.pictures``, [(first frame, last frame, checksum)]).
 
     ``crop``: {"left","top","right","bottom"} (all even). Every option off → the script equals the base.
     """
@@ -110,6 +115,35 @@ def finish_script(base_text: str, *, expected_frames: int, crop: dict | None = N
                 "for _p in _pieces[1:]:",
                 "    out = out + _p",
                 f"assert out.num_frames == {expected_frames}, ('dropout concealment changed the frame count', out.num_frames)"]
+    if cards and cards[1]:
+        at = -1
+        for a, b, _crc in cards[1]:
+            if not at < a <= b < expected_frames:
+                raise ArtifactError(f"the card {a} to {b} overlaps another or lies outside the clip")
+            at = b
+        out += [CARDS_BEGIN,
+                f"CARD_FRAMES = {[tuple(x) for x in cards[1]]!r}",
+                f"_cards = core.bs.VideoSource({str(cards[0])!r})",
+                "assert _cards.num_frames == 3 * len(CARD_FRAMES), ('cards', _cards.num_frames)",
+                "_under = out",
+                "_top = (1 << _under.format.bits_per_sample) - 1",
+                "_zero = 1 << (_under.format.bits_per_sample - 1)",
+                "def _lettered(i, a, b):",
+                "    card, share, echo = (core.std.Loop(_cards[3 * i + k], b - a + 1) for k in range(3))",
+                "    frames = _under[a:b + 1]",
+                "    return core.std.CopyFrameProps(core.std.Expr([frames, card, share, echo], "
+                "f'z y * {_top} z - x a {_zero} - - * + {_top} /'), frames)",
+                "_pieces, _at = [], 0",
+                "for _i, (_a, _b, _crc) in enumerate(CARD_FRAMES):",
+                "    if _a > _at:",
+                "        _pieces.append(_under[_at:_a])",
+                "    _pieces.append(_lettered(_i, _a, _b))",
+                "    _at = _b + 1",
+                "if _at < _under.num_frames:",
+                "    _pieces.append(_under[_at:])",
+                "out = core.std.Splice(_pieces)",
+                f"assert out.num_frames == {expected_frames}, ('the letters changed the frame count', out.num_frames)",
+                CARDS_END]
     if chroma_cleanup:
         c = dict(chroma_cleanup)
         if c.get("method") != "mvtools-degrain2":

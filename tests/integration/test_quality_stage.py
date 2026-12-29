@@ -137,6 +137,7 @@ def test_an_interrupted_scan_continues_where_it_stopped_with_the_same_result(env
 
     prof, ws = env
     monkeypatch.setattr(q, "CHECKPOINT_EVERY", 20)
+    monkeypatch.setattr(q, "REPLAY_FRAMES", 8)
     script = prof.root("scripts", EP) / "ivtc-encode.vpy"
     d = {"frames": FRAMES, "conceal": True, "chroma": "422"}
     info = FakeVS().info(script)

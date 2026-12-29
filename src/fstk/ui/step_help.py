@@ -272,7 +272,8 @@ STEP_HELP: dict[str, tuple[str, str, str]] = {
     "video-quality": (
         "One pass over every picture: levels, grain, chroma noise, dropouts and the active picture area. Builds "
         "the finishing script: dropouts and thin lines repaired with picture from the frame before or after, dark dots in "
-        "bright letters and windows filled from the frames around, crop, and color noise reduced. Everywhere else the "
+        "bright letters and windows filled from the frames around, the letters of credits and titles cleaned from all frames "
+        "they stand still in, crop, and color noise reduced. Everywhere else the "
         "brightness, and with it the grain, stays exactly as it is.",
         "The finishing script and the picture-quality measurements.",
         ""),

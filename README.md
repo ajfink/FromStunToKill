@@ -26,6 +26,41 @@ releases yet.
 If you try it on something in the second or third row, please [open an issue](https://github.com/ajfink/FromStunToKill/issues)
 and say how it went.
 
+## See the difference
+
+All pictures and sounds here come from real *Deep Space Nine* LaserDisc captures that went through the app. Nothing in them is
+redrawn: every repair uses picture or sound from the same disc.
+
+### Credits and titles
+
+LaserDisc captures can leave dark dots, notches and colored stripes on bright lettering. A credit stands still for seconds while
+the picture behind it moves. So the app builds each letter from every frame of its card and leaves the moving picture as it is.
+
+![Moving comparison of three credits: the original with flickering dots on the left, the fixed one on the right](docs/images/credits.webp)
+
+![The same credits as still frames, original and fixed](docs/images/credits.jpg)
+
+### Lines and dots
+
+Thin lines where the player lost the signal are repaired along their whole length, also while the camera moves. Dots in bright,
+still parts of the picture are filled from the frames around them.
+
+![Four frames with broken lines or dots, original and fixed](docs/images/repairs.jpg)
+
+### Stacking: several copies, one clean picture
+
+Each copy of a disc is damaged in other places. Combined, they fill each other's gaps, and the noise goes down.
+
+![One frame in four captures, one of them with a line through it, and the clean stacked frame; below, how often damage is in the same place in several copies](docs/images/stacking.jpg)
+
+### Sound: gaps filled from another copy
+
+![Three waveforms: a capture with a 24 ms gap, another capture that is intact there, and the filled result](docs/images/sound.png)
+
+### The original film frames
+
+![Ten video fields on the disc become four film frames](docs/images/cadence.png)
+
 ## What it does
 
 - **Sources.** Downloads *Star Trek* LaserDisc captures from the Internet Archive's
@@ -39,7 +74,8 @@ and say how it went.
   sound has gaps, they are filled from the other captures of the disc. Analog sound can be used too. With a DVD, its
   5.1 track and subtitles are retimed to the LaserDisc picture. An optional lossy 5.1 compatibility track can be added.
 - **Picture.** The app measures the film cadence and restores the original film frames. Combed frames are repaired,
-  as are the blank frames of CLV discs. Motion-compensated chroma cleanup removes color noise. The picture is
+  as are the blank frames of CLV discs. Dropouts, thin lines and dots are repaired from the frames around them, and the
+  letters of credits from their whole card. Motion-compensated chroma cleanup removes color noise. The picture is
   cropped to the measured image area.
 - **Color.** For *Deep Space Nine* and *Voyager*, colors are converted from the 1953 NTSC standard (BT.470M) to
   BT.709 by default; untick it for an episode to keep the disc's own colors. Other discs keep theirs. No other color

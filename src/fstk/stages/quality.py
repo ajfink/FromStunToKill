@@ -26,7 +26,7 @@ from fstk.core.fsio import atomic_write_bytes, atomic_write_json, read_json
 from fstk.core.timeutil import utc_now_iso, utc_stamp
 from fstk.media import remake
 from fstk.media.finish import CHROMA_CLEANUP, finish_script
-from fstk.quality import conceal, geometry, measure, mend
+from fstk.quality import cards, conceal, geometry, measure, mend
 
 from .base import ArtifactExists, SpaceNeed, Stage, StepOutput, StepPlan, ValueSet, register
 
@@ -77,10 +77,11 @@ def spread(items: list, limit: int) -> list:
 #: The scan saves where it is every this many frames (a few minutes of work at 4–50 frames a second), so an
 #: interrupted run continues there instead of reading a three-hour episode again from frame 0.
 CHECKPOINT_EVERY = 3000
-#: Frames re-read before the resume point: a decision looks at three frames on either side (``_Window``).
-REPLAY_FRAMES = 8
-#: part of the scan's key: another number and a scan kept by an earlier version is not used (2: ADR 0051)
-SCAN_VERSION = 2
+#: Frames re-read before the resume point: a decision looks at three frames on either side (``_Window``), and still lettering
+#: (``cards.Finder``) is seen only after a while.
+REPLAY_FRAMES = 240
+#: part of the scan's key: another number and a scan kept by an earlier version is not used (2: ADR 0051, 3: ADR 0052)
+SCAN_VERSION = 3
 
 
 def _plain(obj):
@@ -123,15 +124,16 @@ class ScanCheckpoint:
             with np.load(self.folder / doc["samples"]) as z:
                 samples = {int(k[1:]): z[k] for k in z.files if k[0] == "f"}
                 spots = {int(k[1:]): z[k] for k in z.files if k[0] == "d"}
+                places = [cards.Place(**p, mask=z[f"m{i}"]) for i, p in enumerate(doc["places"])]
             return {"next": int(doc["next"]), "samples_y": samples, "found": int(doc["found"]),
                     "metrics": {k: list(v) for k, v in doc["metrics"].items()}, "flagged": list(doc["flagged"]),
                     "fixes": [conceal.Fix(**f) for f in doc["fixes"]], "residual": list(doc["residual"]),
-                    "dots": spots, "more": dict(doc.get("more") or {})}
+                    "dots": spots, "places": places, "more": dict(doc.get("more") or {})}
         except Exception:                      # missing, damaged or from another chain: scan from the start
             return None
 
     def save(self, nxt: int, samples_y, metrics, found, flagged, fixes, residual, dots: dict | None = None,
-             more: dict | None = None) -> None:
+             places: list | None = None, more: dict | None = None) -> None:
         import contextlib
         import dataclasses
         import io
@@ -139,7 +141,8 @@ class ScanCheckpoint:
         self.folder.mkdir(parents=True, exist_ok=True)
         name = f"samples-{nxt}.npz"
         buf = io.BytesIO()
-        np.savez(buf, **{f"f{i}": y for i, y in samples_y.items()}, **{f"d{i}": v for i, v in (dots or {}).items()})
+        np.savez(buf, **{f"f{i}": y for i, y in samples_y.items()}, **{f"d{i}": v for i, v in (dots or {}).items()},
+                 **{f"m{i}": p.mask for i, p in enumerate(places or [])})
         atomic_write_bytes(self.folder / name, buf.getvalue())
         old = None
         with contextlib.suppress(Exception):
@@ -147,6 +150,8 @@ class ScanCheckpoint:
         atomic_write_json(self.doc, _plain({"key": self.key, "next": nxt, "samples": name, "found": found,
                                             "metrics": metrics, "flagged": flagged,
                                             "fixes": [dataclasses.asdict(f) for f in fixes], "residual": residual,
+                                            "places": [{"first": p.first, "last": p.last, "letters": p.letters, "area": p.area}
+                                                       for p in places or []],
                                             "more": more or {}, "saved_utc": utc_now_iso()}))
         if old and old != name:
             with contextlib.suppress(OSError):
@@ -164,7 +169,7 @@ class VideoQuality(Stage):
     tools = ("ffmpeg", "vapoursynth")
     title = "Picture quality: measure, conceal dropouts, crop/aspect lock, chroma cleanup"
     description = ("One sequential pass over the chain: levels, grain, chroma noise, dropouts, active "
-                   "area. Builds the finishing script (LD-only dropout concealment, locked crop, MVTools chroma "
+                   "area. Builds the finishing script (LD-only dropout concealment, letters of credits cleaned from their whole card, locked crop, MVTools chroma "
                    "cleanup, ADR 0025) and measures color noise and flicker before and after. Never alters luma "
                    "grain; the DVD is only a measuring reference.")
     requires = (ValueSet("video.frames"), ArtifactExists("encode_script"))
@@ -196,7 +201,7 @@ class VideoQuality(Stage):
         outs = {"script": ctx.root("scripts") / f"ivtc-finish-{slug}-{run}.vpy",
                 "fixes": ctx.root("reports") / f"quality-fixes-{slug}-{run}.tsv",
                 "report": ctx.root("reports") / f"quality-video-{run}.json",
-                "dots": ctx.root("work") / f"dots-{slug}-{run}.mkv"}
+                "dots": ctx.root("work") / f"dots-{slug}-{run}.mkv", "cards": ctx.root("work") / f"cards-{slug}-{run}.mkv"}
         lossless = m.get("mode.lossless_intermediate") is True
         space = None
         if lossless:
@@ -215,7 +220,7 @@ class VideoQuality(Stage):
         # The lossless intermediate is a speed-up for the encode: when the frames written before an interruption
         # cannot be proven complete, the encode reads the chain instead (same pictures) and the step must not fail
         # for the missing file (Legion 2026-12-03, S02E15: a restart mid-scan failed a finished 38-minute pass).
-        optional = [outs[k] for k in ("dots", "lossless", "lossless_script", "patch") if k in outs]
+        optional = [outs[k] for k in ("dots", "cards", "lossless", "lossless_script", "patch") if k in outs]
         letterbox_file = ctx.root("reports") / LETTERBOX_FILE
         extra = [letterbox_file] if letterbox_file.is_file() else []      # a changed choice redoes this step
         data = {"base": str(base), **{k: str(v) for k, v in outs.items()},
@@ -248,6 +253,7 @@ class VideoQuality(Stage):
         fixes: list[conceal.Fix] = []
         residual: list[dict] = []
         dots: dict[int, np.ndarray] = {}     # frame -> places of its dots in the picture, flattened
+        finder = cards.Finder()
         resume_at = 0
         saved = checkpoint.load() if checkpoint is not None else None
         if saved is not None:
@@ -257,6 +263,7 @@ class VideoQuality(Stage):
             for k in METRICS:                                # and before CP335: without the places it is not reused
                 metrics.setdefault(f"{k}_at", [])
             flagged_frames, fixes, residual, dots = saved["flagged"], saved["fixes"], saved["residual"], saved["dots"]
+            finder.places = saved["places"]
             ctx.resume_from(resume_at / max(frames, 1) * 0.8,
                             f"continuing the scan at frame {resume_at}/{frames} (frames before it were scanned by "
                             "the interrupted run; re-reading the last few to rebuild the dropout window)")
@@ -268,7 +275,7 @@ class VideoQuality(Stage):
             vs.iter_planes(script, cancel=ctx.cancel, **kw)
         try:
             result = self._scan_frames(ctx, planes, first, resume_at, frames, want, samples_y, metrics, found,
-                                       flagged_frames, fixes, residual, dots, d, checkpoint)
+                                       flagged_frames, fixes, residual, dots, finder, d, checkpoint)
         except BaseException:
             if writer is not None:
                 writer.abort()
@@ -321,18 +328,20 @@ class VideoQuality(Stage):
             return None
 
     def _scan_frames(self, ctx, planes, first, resume_at, frames, want, samples_y, metrics, found, flagged_frames,
-                     fixes, residual, dots, d, checkpoint):
+                     fixes, residual, dots, finder, d, checkpoint):
         last = first - 1
         # a decision about frame n is made when frame n + 3 was read: those before resume_at - 3 were made
         window = _Window(self, first, frames, metrics, d["conceal"], (fixes, residual, flagged_frames), dots,
                          wanted=lambda n: n >= resume_at - AROUND)
         for i, p in enumerate(planes, start=first):
             last = i
+            if d["conceal"]:
+                finder.take(i, p.y)
             if i < resume_at:
                 window.take(i, p.y)
                 continue
             if checkpoint is not None and i > resume_at and i % CHECKPOINT_EVERY == 0:
-                checkpoint.save(i, samples_y, metrics, found + window.found, flagged_frames, fixes, residual, dots)
+                checkpoint.save(i, samples_y, metrics, found + window.found, flagged_frames, fixes, residual, dots, finder.places)
             if i % 240 == 0:
                 ctx.report(i / max(frames, 1) * 0.8, f"scanning frame {i}/{frames}")
             if i in want:
@@ -346,7 +355,7 @@ class VideoQuality(Stage):
         if last != frames - 1:
             # the chain ended early: the scan is not of the whole episode, so nothing is decided from it
             raise ArtifactError(f"the scan read frames up to {last}, the chain has {frames}: run video-quality again")
-        return samples_y, metrics, found + window.found, fixes, residual, flagged_frames, dots
+        return samples_y, metrics, found + window.found, fixes, residual, flagged_frames, dots, finder.places
 
     @staticmethod
     def _decide(jc, frames, y, mask, both_off, grain, fixes, residual, flagged) -> int:
@@ -507,7 +516,7 @@ class VideoQuality(Stage):
             return x.frame if isinstance(x, conceal.Fix) else x["frame"]
 
         fixes, residual, flagged = sorted(fixes, key=order), sorted(residual, key=order), sorted(flagged, key=order)
-        return samples_y, metrics, 0, fixes, residual, flagged, dots
+        return samples_y, metrics, 0, fixes, residual, flagged, dots, saved["places"]
 
     def run(self, ctx, plan):
         d = plan.data
@@ -542,7 +551,8 @@ class VideoQuality(Stage):
             if lossless is not None:
                 source_text, lossless_report = self._finish_lossless(ctx, base, d, lossless)
             self._keep_scan(store, base, d, result, lossless_report)
-        samples_y, metrics, found, fixes, residual, flagged, dots = result
+        samples_y, metrics, found, fixes, residual, flagged, dots, places = result
+        lettering, refused = self._lettering(ctx, vs, base, d, places, info, source_text, again["changed"] if again else [])
         ctx.report(0.82, "levels, geometry, decisions")
 
         main = set(sample_indices(info["frames"]))
@@ -629,14 +639,20 @@ class VideoQuality(Stage):
         residual = [r for r in residual if seen(r["x"], r["y"], r["w"], r["h"])]
         cut_off = everything - _spots(fixes) - len(residual)
         found -= cut_off
+        # what was left in the letters of a card is gone with the card's own letters
+        before = len(residual)
+        residual = [r for r in residual if not _in_letters(r, lettering)]
+        in_letters = before - len(residual)
         fix_tuples = [(f.frame, f.src, f.dx, f.dy, f.x, f.y, f.w, f.h) for f in fixes]
         dots = _dots_seen(dots, lock["crop"], int(info["width"]), int(info["height"]))
         dot_frames = _write_dots(ff, Path(d["dots"]), dots, int(info["width"]), int(info["height"]), ctx.cancel)
+        card_rows = _write_cards(ff, Path(d["cards"]), lettering, info, ctx.cancel)
         text = finish_script(source_text, expected_frames=int(info["frames"]), dots=(d["dots"], dot_frames),
+                             cards=(d["cards"], card_rows),
                              crop=lock["crop"], chroma_cleanup=denoise, dropout_fixes=fix_tuples)
         script_out = Path(d["script"])
         atomic_write_bytes(script_out, text.encode("utf-8"))
-        proof = self._prove(ctx, vs, base, script_out, info, fixes, lock, bool(denoise), dots)
+        proof = self._prove(ctx, vs, base, script_out, info, fixes, lock, bool(denoise), dots, lettering)
         report["proof"] = proof
         report["chroma_decision"]["effect"] = proof.get("chroma_effect")
         if lossless_report is not None:
@@ -647,7 +663,10 @@ class VideoQuality(Stage):
         report["dots"] = {"frames": len(dots), "dots": int(sum(v.size for v in dots.values())),
                           "most": [{"frame": n, "dots": int(v.size)} for n, v in
                                    sorted(dots.items(), key=lambda x: (-x[1].size, x[0]))[:40]]}
-        report["dropouts"] |= {"found": found, "concealed": _spots(fixes), "likely_count": len(likely),
+        report["cards"] = {"count": len(lettering), "frames": sum(c.last - c.first + 1 for c in lettering),
+                           "list": [{"first": c.first, "last": c.last, "pixels": int(c.letters.sum()),
+                                     "edges": round(c.crisp, 2)} for c in lettering], "left_alone": refused[:200]}
+        report["dropouts"] |= {"found": found, "concealed": _spots(fixes) + in_letters, "in_letters": in_letters, "likely_count": len(likely),
                               "residual": plain + spread([r for r in residual if not r.get("strength")], 500 - len(plain)),
                               "residual_count": len(residual), "flash_frames_skipped": flagged[:200]}
         tsv = "frame\tsrc\tdx\tdy\tx\ty\tw\th\tcost\n" + "".join(f.tsv() + "\n" for f in fixes)
@@ -667,7 +686,7 @@ class VideoQuality(Stage):
         out.measure("quality.sar", lock["sar"])
         out.measure("quality.dar", lock["dar"])
         out.measure("quality.dropouts_found", int(found))
-        out.measure("quality.dropouts_fixed", _spots(fixes))
+        out.measure("quality.dropouts_fixed", _spots(fixes) + in_letters)
         out.measure("quality.chroma_denoise", "off" if not denoise else
                     f"{denoise['method']} thsadc {denoise['thsadc']}")
         out.artifacts["finish_script"] = {"root": "scripts", "name": script_out.name}
@@ -684,18 +703,48 @@ class VideoQuality(Stage):
         return out
 
     @staticmethod
+    def _lettering(ctx, vs, base: Path, d: dict, places: list, info: dict, source_text: str, changed: list) -> tuple[list, list]:
+        """The cards of credits and titles, from a second look at the frames around the places the scan noted (ADR 0052).
+        ``changed``: frames made again since that scan; the places near them are looked for again as well."""
+        lossless = Path(d["lossless_script"]) if d.get("lossless_script") else None
+        script = lossless if lossless is not None and lossless.is_file() and lossless.read_text(encoding="utf-8") == source_text else base
+        near = [p for p in places if any(p.first - cards.BEFORE <= n <= p.last + cards.AFTER for n in changed)]
+        if near:
+            places = [p for p in places if not any(p is q for q in near)]
+            for a, b in remake.ranges({n for p in near for n in range(max(0, p.first - REPLAY_FRAMES), min(
+                    int(info["frames"]), p.last + 4 * cards.STEP + 1))}):
+                finder = cards.Finder()
+                for n, p in enumerate(vs.iter_planes(script, a, b, cancel=ctx.cancel), start=a):
+                    finder.take(n, p.y)
+                places += [p for p in finder.places if any(p.first <= q.last and q.first <= p.last for q in near)]
+            places.sort(key=lambda p: (p.first, p.last))
+        look = cards.Collector(places, int(info["frames"]), (int(info["height"]), int(info["width"])))
+        runs = remake.ranges(look.wanted())
+        if not runs:
+            return [], look.refused
+        done, total = 0, sum(b - a + 1 for a, b in runs)
+        for a, b in runs:
+            for n, p in enumerate(vs.iter_planes(script, a, b, cancel=ctx.cancel), start=a):
+                look.take(n, p)
+                done += 1
+                if done % 120 == 0:
+                    ctx.check_cancel()
+                    ctx.report(0.81 + 0.01 * done / total, f"credits and titles: frame {done} of {total}")
+        return look.cards, look.refused
+
+    @staticmethod
     def _keep_scan(store: ScanCheckpoint, base: Path, d: dict, result: tuple, lossless_report: dict | None) -> None:
         """Keep a whole scan for the next time only a few frames change. A convenience: never the step's failure."""
         parts = remake.fixed_frames(base.read_text(encoding="utf-8"))
         if parts is None or not store.key:
             return
-        samples_y, metrics, found, fixes, residual, flagged, dots = result
+        samples_y, metrics, found, fixes, residual, flagged, dots, places = result
         kept = None
         try:
             if lossless_report and lossless_report.get("used"):
                 st = Path(d["lossless"]).stat()
                 kept = {"file": d["lossless"], "bytes": st.st_size, "mtime_ns": st.st_mtime_ns}
-            store.save(int(d["frames"]), samples_y, metrics, found, flagged, fixes, residual, dots,
+            store.save(int(d["frames"]), samples_y, metrics, found, flagged, fixes, residual, dots, places,
                        more={"fixed": sorted(parts[1]), "lossless": kept})
         except OSError as exc:
             LOG.warning("the scan was not kept for a later remake: %s", exc)
@@ -809,7 +858,7 @@ class VideoQuality(Stage):
         return out, sar, skipped
 
     def _prove(self, ctx, vs, base: Path, finish: Path, info: dict, fixes, lock: dict, denoised: bool,
-               dots: dict[int, np.ndarray] | None = None) -> dict:
+               dots: dict[int, np.ndarray] | None = None, lettering: list | None = None) -> dict:
         """The finishing script reports the right frame count and size, leaves luma untouched outside the
         concealed rectangles, and each concealed patch keeps the surrounding grain strength."""
         issues: list[str] = []
@@ -825,9 +874,14 @@ class VideoQuality(Stage):
         fix_frames = sorted({f.frame for f in fixes})
         dotted = sorted(sorted(dots, key=lambda n: -dots[n].size)[:4])     # the frames with the most dots mended
         quiet = [n for n in (info["frames"] // 3, info["frames"] // 2, 2 * info["frames"] // 3) if n not in fix_frames and n not in dots]
-        quiet = [n for n in quiet if n >= 1]
+        lettering = lettering or []
+
+        def card_at(n: int):
+            return next((k for k in lettering if k.first <= n <= k.last), None)
+        quiet = [n for n in quiet if n >= 1 and card_at(n) is None]
+        shown = [(k.first + k.last) // 2 for k in spread(lettering, 3)]
         effect = {"before": [], "after": []}            # color noise and still-area flicker, chain vs finished
-        for n in sorted({*fix_frames[:6], *dotted}) + quiet:
+        for n in sorted({*fix_frames[:6], *dotted, *shown}) + quiet:
             if n in quiet:
                 pa = list(vs.iter_planes(base, n - 1, n))
                 pb = list(vs.iter_planes(finish, n - 1, n))
@@ -848,6 +902,15 @@ class VideoQuality(Stage):
                 want = mend.undot(*three, mend.marks(_as_mask(dots[n], info)))[c["top"]:info["height"] - c["bottom"],
                                                                                c["left"]:info["width"] - c["right"]]
                 ya = np.where(np.abs(want - b.y) <= 0.26, b.y, want)       # the middle of two codes is rounded there
+            card = card_at(n)
+            if card is not None:
+                # outside the card the frame is as it was, and its letters are the card's
+                share, own, off = (k[c["top"]:info["height"] - c["bottom"], c["left"]:info["width"] - c["right"]]
+                                   for k in (card.share, card.planes[0], card.echo[0]))
+                wrong = int((np.abs(b.y - own)[share > 0.9995] > 0.6).sum())
+                if wrong:
+                    issues.append(f"frame {n}: {wrong} px of the letters are not those of the card {card.first} to {card.last}")
+                mask |= (share > 0) | (off > 0)
             luma_diff_px += int(((ya != b.y) & ~mask).sum())
             if n in quiet:                     # grain retention is read on frames without a concealed defect
                 r = measure.grain_retention(ya, b.y)
@@ -954,6 +1017,50 @@ def _write_dots(ff, path: Path, dots: dict[int, np.ndarray], w: int, h: int, can
     if code != 0 or ff.count_packets(path) != len(rows):
         raise ArtifactError(f"the list of places to mend could not be written (FFmpeg exit {code})")
     return rows
+
+
+def _in_letters(r: dict, lettering: list) -> bool:
+    """Whether a left-over spot lies in the letters of the card on its frame."""
+    card = next((c for c in lettering if c.first <= r["frame"] <= c.last), None)
+    return card is not None and float(card.share[r["y"]:r["y"] + r["h"], r["x"]:r["x"] + r["w"]].mean()) > 0.5
+
+
+def _write_cards(ff, path: Path, lettering: list, info: dict, cancel) -> list[tuple[int, int, int]]:
+    """The cards as a small lossless clip of the chain's format, three pictures each (``cards.pictures``); [(first frame, last
+    frame, checksum)]."""
+    if not lettering:
+        return []
+    from fstk.quality.frames import FORMATS
+    from fstk.tools import process
+
+    fmt, w, h = _pix_fmt(info), int(info["width"]), int(info["height"])
+    size, cw, ch = FORMATS[fmt]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    out = process.Stream([str(ff.ffmpeg), "-y", "-hide_banner", "-nostdin", "-v", "error", "-f", "rawvideo", "-pix_fmt", fmt,
+                          "-s", f"{w}x{h}", "-r", "24000/1001", "-i", "-", "-c:v", "ffv1", "-level", "3", "-g", "1", "-pix_fmt",
+                          fmt, str(path)], write=True, cancel=cancel)
+    rows = []
+    try:
+        for c in lettering:
+            data = b"".join(plane.astype("<u2" if size == 2 else np.uint8).tobytes()
+                            for picture in cards.pictures(c, 10 if size == 2 else 8, (h // ch, w // cw)) for plane in picture)
+            out.write(data)
+            rows.append((c.first, c.last, zlib.crc32(data)))
+        code = out.finish()
+    except BaseException:
+        out.finish(5.0)
+        raise
+    if code != 0 or ff.count_packets(path) != 3 * len(rows):
+        raise ArtifactError(f"the pictures of the credits could not be written (FFmpeg exit {code})")
+    return rows
+
+
+def _pix_fmt(info: dict) -> str:
+    got = {"YUV422P10": "yuv422p10le", "YUV420P10": "yuv420p10le", "YUV422P8": "yuv422p", "YUV420P8": "yuv420p"}.get(
+        str(info.get("format") or ""))
+    if got is None:
+        raise ArtifactError(f"the chain's picture format {info.get('format')!r} is not one the credits can be written in")
+    return got
 
 
 class _Window:

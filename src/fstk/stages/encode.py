@@ -165,20 +165,24 @@ class EncodeFinal(Stage):
             tail = f" (the previous attempt's file will be kept as {_set_aside_path(out).name})"
         else:
             tail = ""
+        data = {"reuse": reuse, "encode_gib": encode_gib, "script": str(script), "master": str(master), "out": str(out), "tmp": str(tmp), "root": root,
+                "report": str(report), "frames": m.require("video.frames"),
+                "duration": m.require("video.duration_s"), "capture": m.require("audio.capture"),
+                "locked_dar": m.get("quality.dar"), "keyframes": keyframes, "convert_470m": convert,
+                "rates": {"system": m.get("video.system"), "picture": m.get("mode.picture")},
+                "field_order": m.get("video.field_order"),
+                "chroma": video["chroma"], "settings": settings.to_dict(),
+                "description": describe_video(settings),
+                # anything but the settings' preset is a recorded override (smoke runs only)
+                "preset": str(video["preset"]),
+                "recipe_override": "preset" in params}
+        from . import splicing
+
+        data["splice"] = None if reuse else splicing.basis(report, script, data)
+        if data["splice"] is not None:
+            tail += f" ({len(data['splice']['frames'])} frame(s) differ from {Path(data['splice']['file']).name}: only they are encoded)"
         return StepPlan(self.id, params, inputs=[script, master, *extra_inputs], outputs=[out, report],
-                        space=SpaceNeed(root, planned, basis),
-                        summary=head + tail,
-                        data={"reuse": reuse, "encode_gib": encode_gib, "script": str(script), "master": str(master), "out": str(out), "tmp": str(tmp), "root": root,
-                              "report": str(report), "frames": m.require("video.frames"),
-                              "duration": m.require("video.duration_s"), "capture": m.require("audio.capture"),
-                              "locked_dar": m.get("quality.dar"), "keyframes": keyframes, "convert_470m": convert,
-                              "rates": {"system": m.get("video.system"), "picture": m.get("mode.picture")},
-                              "field_order": m.get("video.field_order"),
-                              "chroma": video["chroma"], "settings": settings.to_dict(),
-                              "description": describe_video(settings),
-                              # anything but the settings' preset is a recorded override (smoke runs only)
-                              "preset": str(video["preset"]),
-                              "recipe_override": "preset" in params})
+                        space=SpaceNeed(root, planned, basis), summary=head + tail, data=data)
 
     def run(self, ctx, plan):
         d = plan.data
@@ -243,13 +247,14 @@ class EncodeFinal(Stage):
         def _encode():
             return self._encode_passes(ctx, vs, d, settings, common, served, watched)
 
-        reused = None
+        reused = spliced = None
         if d.get("reuse") and tmp.is_file():
             reused = d["reuse"]
             ctx.resume_from(0.88, f"checking the finished encode kept from {reused}")
             res = None
         else:
-            res = encode()
+            spliced = self._splice(ctx, vs, ff, d, common, rates, tmp, out_path) if d.get("splice") else None
+            res = None if spliced else encode()
         expected = expected_video(settings)
         if d.get("convert_470m"):
             expected["colour"] = convert470m.TAGS[0]
@@ -283,8 +288,34 @@ class EncodeFinal(Stage):
                                                          int(info.get("height", src.raw["height"]))),
                                         chroma=d["chroma"], expected=expected, rate=rates.output_text)
 
-        issues = check_stream()
+        def check_spliced():
+            """Every packet was just proven to be the earlier file's or a frame decoded and compared; the final check of the
+            finished file still decodes all of it."""
+            info_out = ff.probe(tmp)
+            stream = info_out.only("video")
+            return check_encoded_stream(stream.raw, probe_frames=d["frames"], decoded_frames=d["frames"], decode_errors=[],
+                                        duration_s=info_out.duration_s, expected_frames=d["frames"],
+                                        expected_duration_s=d["duration"],
+                                        expected_raster=(int(info.get("width", src.raw["width"])),
+                                                         int(info.get("height", src.raw["height"]))),
+                                        chroma=d["chroma"], expected=expected, rate=rates.output_text)
+
         notes: list[str] = []
+        if spliced:
+            issues = check_spliced()
+            if issues:
+                notes.append(f"the file put together from the earlier one failed its checks ({'; '.join(issues)[:200]}); "
+                             "encoded as a whole")
+                tmp.unlink(missing_ok=True)
+                spliced, res = None, encode()
+                issues = check_stream()
+            else:
+                n = len(spliced["frames"])
+                notes.append(f"{n} frame(s) differ from {spliced['from']}: they were encoded, the other {spliced['copied']} "
+                             "copied from it and compared frame by frame" if n else
+                             f"the picture is that of {spliced['from']}: copied and compared frame by frame")
+        else:
+            issues = check_stream()
         if reused and issues:
             # the kept file was not a complete, correct encode after all: set it aside and encode as usual
             notes.append(f"the kept encode from {reused} failed its checks ({'; '.join(issues)[:200]}); re-encoded")
@@ -294,8 +325,8 @@ class EncodeFinal(Stage):
         elif reused:
             notes.append(f"reused the finished encode from {reused} (stream verified again: frame count, duration, "
                          f"raster, full decode)")
-        fidelity = None
-        if not issues:
+        fidelity = spliced["fidelity"] if spliced else None
+        if not issues and not spliced:
             ctx.report(0.99, "comparing sampled frames of the encode with its source")
             fidelity = encode_fidelity(vs, ff, Path(d["script"]), tmp, int(d["frames"]), cancel=ctx.cancel,
                                        convert_470m=bool(d.get("convert_470m")), encoded_y=sampled.get("luma"))
@@ -309,6 +340,11 @@ class EncodeFinal(Stage):
                              f"served all {d['frames']} frames; FFmpeg finished cleanly and the stream verified above")
             else:
                 issues.append(f"encode pipeline exit codes {[s.returncode for s in res.stages]}")
+        if not issues:
+            os.replace(tmp, d["out"])
+            _attempt_record(tmp).unlink(missing_ok=True)
+        from . import splicing
+
         atomic_write_json(d["report"], {"schema": "fstk-encode-final-v1", "created_utc": utc_now_iso(),
                                         "episode": str(ctx.episode), "aspect": aspect, "chroma": d["chroma"], "preset": d["preset"],
                                         "settings": d["settings"], "description": d["description"],
@@ -317,11 +353,10 @@ class EncodeFinal(Stage):
                                         "fidelity": fidelity.to_dict() if fidelity is not None else None,
                                         "recipe_override": d["recipe_override"], "issues": issues, "notes": notes,
                                         "reused_attempt": reused,
+                                        "spliced": {k: spliced[k] for k in ("from", "frames", "copied")} if spliced else None,
+                                        "made_from": splicing.made_from(Path(d["script"]), out_path, d) if not issues else None,
                                         "status": "PASS" if not issues else "FAIL",
                                         "encoded": str(d["out"]) if not issues else str(tmp)})
-        if not issues:
-            os.replace(tmp, d["out"])
-            _attempt_record(tmp).unlink(missing_ok=True)
         out = StepOutput(report=Path(d["report"]), notes=list(notes))
         out.data["issues"] = issues
         out.artifacts["padfixed_video"] = {"root": d["root"], "name": Path(d["out"]).name}
@@ -332,6 +367,23 @@ class EncodeFinal(Stage):
                         note=d["description"])
         return out
 
+
+    @staticmethod
+    def _splice(ctx, vs, ff, d, common, rates, tmp: Path, out_path: Path) -> dict | None:
+        """The encode put together from an earlier one and the changed frames, or None when it has to be made as a whole."""
+        from . import splicing
+
+        if tmp.exists():
+            _set_aside(tmp, out_path)
+        try:
+            return splicing.splice(ctx, vs, ff, d, d["splice"], common, rates.output, args_for=final_encode_args,
+                                   report=ctx.report)
+        except WorkflowError:
+            raise                                        # canceled
+        except (FstkError, OSError, ValueError) as exc:
+            splicing.LOG.warning("not put together from the earlier encode, encoded as a whole: %s", exc)
+            tmp.unlink(missing_ok=True)
+            return None
 
     @staticmethod
     def _encode_passes(ctx, vs, d, settings, common, served, watched):

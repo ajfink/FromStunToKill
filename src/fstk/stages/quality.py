@@ -12,6 +12,8 @@ chosen from measurements and gated by grain retention — original grain is para
 """
 from __future__ import annotations
 
+import logging
+import shutil
 from collections import deque
 from fractions import Fraction
 from pathlib import Path
@@ -22,10 +24,13 @@ import numpy as np
 from fstk.core.errors import ArtifactError, GateError, ToolError
 from fstk.core.fsio import atomic_write_bytes, atomic_write_json, read_json
 from fstk.core.timeutil import utc_now_iso, utc_stamp
+from fstk.media import remake
 from fstk.media.finish import CHROMA_CLEANUP, finish_script
 from fstk.quality import conceal, geometry, measure
 
 from .base import ArtifactExists, SpaceNeed, Stage, StepOutput, StepPlan, ValueSet, register
+
+LOG = logging.getLogger("fstk.quality")
 
 SCHEMA = "fstk-video-quality-v1"
 #: Chroma cleanup modes (ADR 0025): "auto" and "on" both clean every episode (the chroma test found it helped on
@@ -37,6 +42,8 @@ MAX_DEFECT_HEIGHT = 14
 SAMPLE_COUNT = 36
 GEOMETRY_SAMPLE_COUNT = 120   # frames kept for the crop measurement (top band, side edges); cheap: every frame is read
 METRIC_STRIDE = 24
+METRICS = ("grain", "chroma", "cross", "cross_excess")
+FULL_SCAN = "video-quality-kept"        # the last whole scan, kept for a remake with a few other frames (ADR 0049)
 #: the person's letterbox choice (Episode › Crop the letterbox bars), an input so a change redoes the measurement
 LETTERBOX_FILE = "letterbox-choice.json"
 GRAIN_SAMPLE_FLOOR = 4
@@ -94,8 +101,11 @@ class ScanCheckpoint:
 
         self.folder = Path(folder)
         text = Path(script).read_bytes() if Path(script).is_file() else b""
-        self.key = hashlib.sha256(text + f"|{d['frames']}|{d['conceal']}|{d['chroma']}|{bool(d.get('lossless_on'))}"
-                                  .encode()).hexdigest()
+        self.key = hashlib.sha256(text + self.settings(d).encode()).hexdigest()
+
+    @staticmethod
+    def settings(d: dict) -> str:
+        return f"|{d['frames']}|{d['conceal']}|{d['chroma']}|{bool(d.get('lossless_on'))}"
 
     @property
     def doc(self) -> Path:
@@ -110,11 +120,12 @@ class ScanCheckpoint:
                 samples = {int(k[1:]): z[k] for k in z.files}
             return {"next": int(doc["next"]), "samples_y": samples, "found": int(doc["found"]),
                     "metrics": {k: list(v) for k, v in doc["metrics"].items()}, "flagged": list(doc["flagged"]),
-                    "fixes": [conceal.Fix(**f) for f in doc["fixes"]], "residual": list(doc["residual"])}
+                    "fixes": [conceal.Fix(**f) for f in doc["fixes"]], "residual": list(doc["residual"]),
+                    "more": dict(doc.get("more") or {})}
         except Exception:                      # missing, damaged or from another chain: scan from the start
             return None
 
-    def save(self, nxt: int, samples_y, metrics, found, flagged, fixes, residual) -> None:
+    def save(self, nxt: int, samples_y, metrics, found, flagged, fixes, residual, more: dict | None = None) -> None:
         import contextlib
         import dataclasses
         import io
@@ -130,7 +141,7 @@ class ScanCheckpoint:
         atomic_write_json(self.doc, _plain({"key": self.key, "next": nxt, "samples": name, "found": found,
                                             "metrics": metrics, "flagged": flagged,
                                             "fixes": [dataclasses.asdict(f) for f in fixes], "residual": residual,
-                                            "saved_utc": utc_now_iso()}))
+                                            "more": more or {}, "saved_utc": utc_now_iso()}))
         if old and old != name:
             with contextlib.suppress(OSError):
                 (self.folder / old).unlink()
@@ -184,6 +195,7 @@ class VideoQuality(Stage):
         if lossless:
             outs["lossless"] = ctx.root("work") / f"chain-lossless-{slug}-{run}.mkv"
             outs["lossless_script"] = ctx.root("scripts") / f"lossless-source-{slug}-{run}.vpy"
+            outs["patch"] = ctx.root("work") / f"chain-patch-{slug}-{run}.mkv"
             frames = int(m.require("video.frames"))
             from fstk.workflow.plans import MASTER_BYTES_PER_STACK_FRAME
 
@@ -196,19 +208,24 @@ class VideoQuality(Stage):
         # The lossless intermediate is a speed-up for the encode: when the frames written before an interruption
         # cannot be proven complete, the encode reads the chain instead (same pictures) and the step must not fail
         # for the missing file (Legion 2026-12-03, S02E15: a restart mid-scan failed a finished 38-minute pass).
-        optional = [outs[k] for k in ("lossless", "lossless_script") if k in outs]
+        optional = [outs[k] for k in ("lossless", "lossless_script", "patch") if k in outs]
         letterbox_file = ctx.root("reports") / LETTERBOX_FILE
         extra = [letterbox_file] if letterbox_file.is_file() else []      # a changed choice redoes this step
+        data = {"base": str(base), **{k: str(v) for k, v in outs.items()},
+                "frames": m.require("video.frames"), "chroma": m.get("mode.chroma_output") or "422",
+                "dvd": bool(m.get("mode.dvd_reference_available") is True and m.get("video.dvd_alignment")
+                                          and m.artifact("dvd")),
+                "chroma_mode": _chroma_mode(params),
+                "lossless_on": lossless, "letterbox": m.get("mode.letterbox_crop") is True,
+                "conceal": bool(params.get("conceal", True))}
+        _store, again = self._full_scan(ctx, base, data) if (ctx.root("work") / FULL_SCAN / "scan.json").is_file() else (None, None)
+        if again is not None:                            # nothing large is written: a few frames and the scripts
+            data["reserved"], space = False, None
+        what = (f"look again at {len(again['changed'])} changed frame(s) + finish script" if again is not None else
+                "measure + finish script" + (" + lossless intermediate" if lossless else ""))
         return StepPlan(self.id, params, inputs=[base, *extra], space=space,
                         outputs=[p for p in outs.values() if p not in optional], optional_outputs=optional,
-                        summary="measure + finish script" + (" + lossless intermediate" if lossless else ""),
-                        data={"base": str(base), **{k: str(v) for k, v in outs.items()},
-                              "frames": m.require("video.frames"), "chroma": m.get("mode.chroma_output") or "422",
-                              "dvd": bool(m.get("mode.dvd_reference_available") is True and m.get("video.dvd_alignment")
-                                          and m.artifact("dvd")),
-                              "chroma_mode": _chroma_mode(params),
-                              "lossless_on": lossless, "letterbox": m.get("mode.letterbox_crop") is True,
-                              "conceal": bool(params.get("conceal", True))})
+                        summary=what, data=data)
 
     # ------------------------------------------------------------------ the pass
     def _scan(self, ctx, vs, script: Path, d: dict, info: dict, checkpoint: ScanCheckpoint | None = None,
@@ -218,7 +235,7 @@ class VideoQuality(Stage):
         frames = int(info["frames"])
         want = set(sample_indices(frames)) | set(sample_indices(frames, GEOMETRY_SAMPLE_COUNT))
         samples_y: dict[int, np.ndarray] = {}
-        metrics = {"grain": [], "chroma": [], "cross": [], "cross_excess": []}
+        metrics = {"grain": [], "chroma": [], "cross": [], "cross_excess": [], **{f"{k}_at": [] for k in METRICS}}
         found = 0
         flagged_frames: list[dict] = []
         fixes: list[conceal.Fix] = []
@@ -232,6 +249,8 @@ class VideoQuality(Stage):
             resume_at = saved["next"]
             samples_y, metrics, found = saved["samples_y"], saved["metrics"], saved["found"]
             metrics.setdefault("cross_excess", [])           # a scan saved before CP217
+            for k in METRICS:                                # and before CP335: without the places it is not reused
+                metrics.setdefault(f"{k}_at", [])
             flagged_frames, fixes, residual = saved["flagged"], saved["fixes"], saved["residual"]
             ctx.resume_from(resume_at / max(frames, 1) * 0.8,
                             f"continuing the scan at frame {resume_at}/{frames} (frames before it were scanned by "
@@ -314,12 +333,9 @@ class VideoQuality(Stage):
             if i in want:
                 samples_y[i] = p.y.copy()
             if i % METRIC_STRIDE == 0:
-                cross = measure.cross_colour(p)
-                for key, v in (("grain", measure.grain_power(p.y)), ("chroma", measure.chroma_noise(p)),
-                               ("cross", None if cross is None else cross["ratio"]),
-                               ("cross_excess", None if cross is None else cross["excess"])):
-                    if v is not None:
-                        metrics[key].append(v)
+                for key, v in _metrics_of(p).items():
+                    metrics[key].append(v)
+                    metrics[f"{key}_at"].append(i)
             pending.append((i, p.y))
             mask = None
             if len(pending) == 3:
@@ -329,29 +345,165 @@ class VideoQuality(Stage):
             if len(win) == 5 and d["conceal"]:
                 # window = frames j-2..j+2 (indices contiguous); plan for the middle one
                 (_, _y0, _m0), (_, ym, mm), (jc, yc, mc), (_, yn, mn), _last = win
-                if mc.any():
-                    boxes = _boxes(mc)
-                    boxes = [b for b in boxes if b.h <= MAX_DEFECT_HEIGHT]
-                    found += len(boxes)
-                    if mc.mean() > FRAME_DEFECT_CAP:
-                        flagged_frames.append({"frame": jc, "reason": "flash/scene event (defect area cap)"})
-                        continue
-                    grain = (metrics["grain"][-1]["std"] if metrics["grain"] else grain_default)
-                    resid = measure._residual(yc) if boxes else None      # once per frame, not once per defect
-                    for b in boxes:
-                        fix, why = conceal.plan_fix(jc, yc, {-1: (ym, mm), 1: (yn, mn)}, b,
-                                                    max_cost=conceal.expected_cost(grain), cur_mask=mc,
-                                                    cur_residual=resid)
-                        if fix is not None and 1 <= jc < frames - 1:
-                            fixes.append(fix)
-                        else:
-                            residual.append({"frame": jc, "x": b.x, "y": b.y, "w": b.w, "h": b.h, "reason": why,
-                                             "strength": measure.dropout_strength(ym, yc, yn, mc, b)})
+                grain = (metrics["grain"][-1]["std"] if metrics["grain"] else grain_default)
+                found += self._decide(jc, frames, (ym, mm), (yc, mc), (yn, mn), grain, fixes, residual, flagged_frames)
         ctx.check_cancel()
         if last != frames - 1:
             # the chain ended early: the scan is not of the whole episode, so nothing is decided from it
             raise ArtifactError(f"the scan read frames up to {last}, the chain has {frames}: run video-quality again")
         return samples_y, metrics, found, fixes, residual, flagged_frames
+
+    @staticmethod
+    def _decide(jc, frames, before, here, after, grain, fixes, residual, flagged) -> int:
+        """What is done about the spots of frame ``jc`` (each argument: its luma and mask); how many spots there were."""
+        (ym, mm), (yc, mc), (yn, mn) = before, here, after
+        if not mc.any():
+            return 0
+        boxes = [b for b in _boxes(mc) if b.h <= MAX_DEFECT_HEIGHT]
+        if mc.mean() > FRAME_DEFECT_CAP:
+            flagged.append({"frame": jc, "reason": "flash/scene event (defect area cap)", "spots": len(boxes)})
+            return len(boxes)
+        resid = measure._residual(yc) if boxes else None      # once per frame, not once per defect
+        for b in boxes:
+            fix, why = conceal.plan_fix(jc, yc, {-1: (ym, mm), 1: (yn, mn)}, b, max_cost=conceal.expected_cost(grain),
+                                        cur_mask=mc, cur_residual=resid)
+            if fix is not None and 1 <= jc < frames - 1:
+                fixes.append(fix)
+            else:
+                residual.append({"frame": jc, "x": b.x, "y": b.y, "w": b.w, "h": b.h, "reason": why,
+                                 "strength": measure.dropout_strength(ym, yc, yn, mc, b)})
+        return len(boxes)
+
+    # ------------------------------------------------------------------ a few frames made again (ADR 0049)
+    @staticmethod
+    def _full_scan(ctx, base: Path, d: dict) -> tuple[ScanCheckpoint, dict | None]:
+        """Where the last whole scan is kept, and what it holds when only the operator's frame fixes differ now: its scan,
+        its lossless picture and the frames that are different."""
+        store = ScanCheckpoint(ctx.root("work") / FULL_SCAN, base, d)
+        text = base.read_text(encoding="utf-8")
+        parts = remake.fixed_frames(text)
+        if parts is None:
+            store.key = ""
+            return store, None
+        store.key = f"{store.settings(d)}|{parts[0]}"
+        saved = store.load()
+        if saved is None or saved["next"] != int(d["frames"]) or any(f"{k}_at" not in saved["metrics"] or
+                len(saved["metrics"][f"{k}_at"]) != len(saved["metrics"][k]) for k in METRICS):
+            return store, None
+        changed = parts[1] | set(saved["more"].get("fixed") or [])
+        if not remake.few(changed, int(d["frames"])):
+            return store, None
+        kept = saved["more"].get("lossless") or {}
+        if d.get("lossless_on"):
+            try:
+                st = Path(kept["file"]).stat()
+                if (st.st_size, st.st_mtime_ns) != (kept["bytes"], kept["mtime_ns"]):
+                    return store, None
+            except (KeyError, OSError, TypeError):
+                return store, None
+        return store, {"scan": saved, "changed": sorted(changed), "lossless": kept.get("file") if d.get("lossless_on") else None}
+
+    def _rescan(self, ctx, vs, ff, base: Path, d: dict, info: dict, again: dict):
+        """The whole scan's result with the changed frames, and the decisions that look at them, made anew. None when a
+        frame that should be the same is not: then nothing of the old scan is used. Also the lossless picture's patch."""
+        frames, saved, changed = int(info["frames"]), again["scan"], set(again["changed"])
+        metrics, samples_y = {k: list(v) for k, v in saved["metrics"].items()}, dict(saved["samples_y"])
+        redo = remake.spread(changed, remake.REACH, frames)
+        for n in changed:                                # a changed frame whose grain was measured sets the limit for a while
+            if n % METRIC_STRIDE == 0:
+                redo |= set(range(max(0, n - 3), min(frames, n + METRIC_STRIDE)))
+        writer = None
+        if again["lossless"]:
+            from fstk.tools import lossless as ll
+        if again["lossless"] and changed:
+            Path(d["patch"]).parent.mkdir(parents=True, exist_ok=True)
+            writer = ll.SegmentWriter(getattr(ff, "ffmpeg", "ffmpeg"), Path(d["patch"]), first_index=0, write_from=0)
+        fixes = [f for f in saved["fixes"] if f.frame not in redo]
+        residual = [r for r in saved["residual"] if r["frame"] not in redo]
+        flagged = [f for f in saved["flagged"] if f["frame"] not in redo]
+        runs = remake.ranges(remake.spread(redo, remake.REACH, frames))
+        read: dict[int, dict] = {}
+        old_script = None
+        if again["lossless"]:
+            old_script = Path(d["lossless_script"]).with_suffix(".check.vpy")
+            atomic_write_bytes(old_script, ll.source_script(Path(again["lossless"]), "").encode("utf-8"))
+        try:
+            for r, (lo, hi) in enumerate(runs):
+                ctx.check_cancel()
+                ctx.report(0.05 + 0.7 * r / len(runs), f"the frames around fix {r + 1} of {len(runs)}")
+                at = {"n": lo}
+
+                def keep(kind, data, at=at):
+                    if kind == "header":
+                        if writer.header is None:
+                            writer("header", data)
+                        return
+                    if at["n"] in changed:
+                        writer("frame", data)
+                    at["n"] += 1
+
+                planes = {}
+                for n, p in enumerate(vs.iter_planes(base, lo, hi, cancel=ctx.cancel, **({"tee": keep} if writer else {})),
+                                      start=lo):
+                    planes[n] = p
+                if len(planes) != hi - lo + 1:
+                    raise ArtifactError(f"the chain gave {len(planes)} of the frames {lo}..{hi}")
+                if old_script is not None:               # the frames around them must be the very ones that were kept
+                    for n, q in enumerate(vs.iter_planes(old_script, lo, hi, cancel=ctx.cancel), start=lo):
+                        p = planes[n]
+                        if n not in changed and not (np.array_equal(p.y, q.y) and np.array_equal(p.u, q.u)
+                                                     and np.array_equal(p.v, q.v)):
+                            if writer is not None:
+                                writer.abort()
+                            return None
+                for n in range(lo, hi + 1):
+                    if n in changed and n in samples_y:
+                        samples_y[n] = planes[n].y.copy()
+                    if n in changed and n % METRIC_STRIDE == 0:
+                        _replace_metrics(metrics, n, _metrics_of(planes[n]))
+                read[lo] = {"hi": hi, "y": {n: p.y for n, p in planes.items()}}
+                self._decide_again(read.pop(lo), lo, redo, frames, metrics, d, fixes, residual, flagged)
+        except BaseException:
+            if writer is not None:
+                writer.abort()
+            raise
+        finally:
+            if old_script is not None:
+                old_script.unlink(missing_ok=True)
+        if writer is not None:
+            code = writer.close()
+            if code != 0 or writer.written != len(changed) or ll.frame_count(ff, Path(d["patch"]),
+                                                                             expected=len(changed)) != len(changed):
+                return None
+
+        def order(x):
+            return x.frame if isinstance(x, conceal.Fix) else x["frame"]
+
+        fixes, residual, flagged = sorted(fixes, key=order), sorted(residual, key=order), sorted(flagged, key=order)
+        found = len(fixes) + len(residual) + sum(int(f.get("spots") or 0) for f in flagged)
+        return samples_y, metrics, found, fixes, residual, flagged
+
+    def _decide_again(self, part: dict, lo: int, redo: set, frames: int, metrics: dict, d: dict, fixes, residual, flagged):
+        """``_scan_frames``' decisions for the frames of one stretch that are in ``redo``."""
+        if not d["conceal"]:
+            return
+        y, hi, masks = part["y"], part["hi"], {}
+
+        def mask(n):
+            if n not in masks:
+                masks[n] = measure.dropout_mask(y[n - 1], y[n], y[n + 1])
+            return masks[n]
+
+        for n in range(max(lo + 2, 3), min(hi - 2, frames - 4) + 1):
+            if n not in redo:
+                continue
+            grain = 3.0
+            for at, v in zip(metrics["grain_at"], metrics["grain"], strict=True):
+                if at > n + 3:                           # what the scan had measured when it came to this frame
+                    break
+                grain = v["std"]
+            self._decide(n, frames, (y[n - 1], mask(n - 1)), (y[n], mask(n)), (y[n + 1], mask(n + 1)), grain,
+                         fixes, residual, flagged)
 
     def run(self, ctx, plan):
         d = plan.data
@@ -365,11 +517,28 @@ class VideoQuality(Stage):
         lossless = ({"folder": checkpoint.folder / "lossless", "ffmpeg": getattr(ff, "ffmpeg", "ffmpeg"), "ff": ff,
                      "done": checkpoint.folder / "lossless-done.json", "key": checkpoint.key}
                     if d.get("lossless_on") else None)
-        samples_y, metrics, found, fixes, residual, flagged = self._scan(ctx, vs, base, d, info, checkpoint,
-                                                                         lossless)
-        source_text, lossless_report = base.read_text(encoding="utf-8"), None
-        if lossless is not None:
-            source_text, lossless_report = self._finish_lossless(ctx, base, d, lossless)
+        store, again = self._full_scan(ctx, base, d)
+        result, source_text, lossless_report = None, base.read_text(encoding="utf-8"), None
+        if again is not None:
+            result = self._rescan(ctx, vs, ff, base, d, info, again)
+            if result is not None and again["lossless"]:
+                source_text, lossless_report = self._patched_lossless(source_text, d, again)
+            elif result is None:
+                again = None
+                if d.get("patch"):
+                    Path(d["patch"]).unlink(missing_ok=True)
+                LOG.info("frames that should be as before are not: the whole episode is scanned again")
+        if result is None:
+            if lossless is not None and d.get("reserved") is False:
+                need = int(d["frames"]) * _lossless_bytes()
+                if shutil.disk_usage(ctx.root("work")).free < need:
+                    raise ArtifactError(f"the whole episode has to be scanned again, which writes about {need / 2**30:.0f} GiB, "
+                                        "and the working drive does not have that much free")
+            result = self._scan(ctx, vs, base, d, info, checkpoint, lossless)
+            if lossless is not None:
+                source_text, lossless_report = self._finish_lossless(ctx, base, d, lossless)
+            self._keep_scan(store, base, d, result, lossless_report)
+        samples_y, metrics, found, fixes, residual, flagged = result
         ctx.report(0.82, "levels, geometry, decisions")
 
         main = set(sample_indices(info["frames"]))
@@ -450,6 +619,7 @@ class VideoQuality(Stage):
             return measure.in_picture(x, y, w, h, lock["crop"], int(info["width"]), int(info["height"]))
 
         everything = len(fixes) + len(residual)
+        report["made_again"] = {"frames": again["changed"]} if again is not None else None
         fixes = [f for f in fixes if seen(f.x, f.y, f.w, f.h)]
         residual = [r for r in residual if seen(r["x"], r["y"], r["w"], r["h"])]
         cut_off = everything - len(fixes) - len(residual)
@@ -475,6 +645,9 @@ class VideoQuality(Stage):
         atomic_write_json(d["report"], report)
 
         out = StepOutput(report=Path(d["report"]))
+        if again is not None:
+            out.notes.append(f"only {len(again['changed'])} frame(s) had changed: they and their neighbors were looked at "
+                             "again, the rest is kept from the last whole scan")
         out.data["issues"] = proof["issues"]
         for flag in (report.get("geometry_dvd") or {}).get("flags") or []:
             out.notes.append(f"crop against the DVD: {flag}")
@@ -491,14 +664,46 @@ class VideoQuality(Stage):
         out.artifacts["quality_fixes"] = {"root": "reports", "name": Path(d["fixes"]).name}
         out.artifacts["quality_video_report"] = {"root": "reports", "name": Path(d["report"]).name}
         if lossless_report is not None and lossless_report.get("used"):
-            out.artifacts["lossless_intermediate"] = {"root": "work", "name": Path(d["lossless"]).name}
+            out.artifacts["lossless_intermediate"] = {"root": "work", "name": lossless_report["file"]}
             out.artifacts["lossless_script"] = {"root": "scripts", "name": Path(d["lossless_script"]).name}
-            out.notes.append(f"lossless intermediate {Path(d['lossless']).name}: the encode reads it instead of the "
+            out.notes.append(f"lossless intermediate {lossless_report['file']}: the encode reads it instead of the "
                              "chain")
         elif lossless_report is not None:
             out.notes.append(f"lossless intermediate not used: {lossless_report.get('note')}")
         checkpoint.clear()                          # the scan is done: its saved progress is no longer needed
         return out
+
+    @staticmethod
+    def _keep_scan(store: ScanCheckpoint, base: Path, d: dict, result: tuple, lossless_report: dict | None) -> None:
+        """Keep a whole scan for the next time only a few frames change. A convenience: never the step's failure."""
+        parts = remake.fixed_frames(base.read_text(encoding="utf-8"))
+        if parts is None or not store.key:
+            return
+        samples_y, metrics, found, fixes, residual, flagged = result
+        kept = None
+        try:
+            if lossless_report and lossless_report.get("used"):
+                st = Path(d["lossless"]).stat()
+                kept = {"file": d["lossless"], "bytes": st.st_size, "mtime_ns": st.st_mtime_ns}
+            store.save(int(d["frames"]), samples_y, metrics, found, flagged, fixes, residual,
+                       more={"fixed": sorted(parts[1]), "lossless": kept})
+        except OSError as exc:
+            LOG.warning("the scan was not kept for a later remake: %s", exc)
+
+    @staticmethod
+    def _patched_lossless(chain_text: str, d: dict, again: dict) -> tuple[str, dict]:
+        from fstk.media.frame_replace import base_sha
+
+        sha = base_sha(chain_text)
+        text = remake.patched_source(again["lossless"], d["patch"], again["changed"], sha) if again["changed"] else None
+        if text is None:
+            from fstk.tools import lossless as ll
+
+            text = ll.source_script(Path(again["lossless"]), sha)
+        atomic_write_bytes(Path(d["lossless_script"]), text.encode("utf-8"))
+        return text, {"used": True, "file": Path(again["lossless"]).name, "bytes": Path(again["lossless"]).stat().st_size,
+                      "frames": int(d["frames"]), "chain_sha256": sha, "kept_from_before": True,
+                      "patch": Path(d["patch"]).name if again["changed"] else None}
 
     def _finish_lossless(self, ctx, base: Path, d: dict, lossless: dict) -> tuple[str, dict]:
         """Join the FFV1 segments, prove the frame count, and return (the script the finishing builds on, report).
@@ -682,6 +887,30 @@ def _chroma_effect(effect: dict) -> dict | None:
     out["little_effect"] = bool(out["noise_change_pct"] is not None
                                 and out["noise_change_pct"] > -100 * CHROMA_LITTLE_EFFECT)
     return out
+
+
+def _lossless_bytes() -> int:
+    from fstk.workflow.plans import MASTER_BYTES_PER_STACK_FRAME
+
+    return MASTER_BYTES_PER_STACK_FRAME
+
+
+def _metrics_of(p) -> dict:
+    """The sampled measurements of one frame that could be made."""
+    cross = measure.cross_colour(p)
+    got = {"grain": measure.grain_power(p.y), "chroma": measure.chroma_noise(p),
+           "cross": None if cross is None else cross["ratio"], "cross_excess": None if cross is None else cross["excess"]}
+    return {k: v for k, v in got.items() if v is not None}
+
+
+def _replace_metrics(metrics: dict, n: int, now: dict) -> None:
+    """Frame ``n``'s measurements in place of the ones it had."""
+    for key in METRICS:
+        rows = [(at, v) for at, v in zip(metrics[f"{key}_at"], metrics[key], strict=True) if at != n]
+        if key in now:
+            rows.append((n, now[key]))
+        rows.sort(key=lambda r: r[0])
+        metrics[f"{key}_at"], metrics[key] = [r[0] for r in rows], [r[1] for r in rows]
 
 
 def _boxes(mask: np.ndarray):

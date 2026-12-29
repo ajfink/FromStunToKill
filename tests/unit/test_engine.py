@@ -333,7 +333,7 @@ def test_every_stage_module_is_registered_by_the_package_import():
 
     modules = {m.name for m in pkgutil.iter_modules(pkg.__path__)} - {"base", "ldaudio_build", "dvdborrow", "frame_probe",
                                                                    "early", "framemaps", "missingpictures",
-                                                                   "redrawnpictures"}   # helpers
+                                                                   "redrawnpictures", "splicing"}   # helpers
     owners = {cls.__module__.rsplit(".", 1)[-1] for cls in REGISTRY.values()}
     assert modules <= owners, modules - owners
 

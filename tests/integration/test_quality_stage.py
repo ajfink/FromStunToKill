@@ -353,6 +353,6 @@ def test_a_finished_lossless_intermediate_is_kept_when_the_proof_after_it_fails(
     assert st["status"] == "passed", st.get("issues")
     kept = list(prof.root("work", EP).glob("chain-lossless-*.mkv"))
     assert [p.name for p in kept] == [ws.store.load().artifact("lossless_intermediate")["name"]]   # one file, in use
-    assert kept[0].read_bytes() == data and "051611" in kept[0].name
+    assert kept[0].read_bytes() == data and kept[0] == first[0]      # not scanned or written again
     report = json.loads(next(prof.root("reports", EP).glob("quality-video-*.json")).read_text())
     assert report["lossless_intermediate"]["used"] is True

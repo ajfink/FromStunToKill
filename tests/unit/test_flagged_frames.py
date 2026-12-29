@@ -38,6 +38,19 @@ def test_the_frames_asked_for_are_the_frames_shown(tmp_path):
         look.grab("ffmpeg", tmp_path / "gone.mkv", 1, 1, FPS)
 
 
+@needs_ffmpeg
+def test_sound_that_starts_before_the_picture_moves_no_frame(tmp_path):
+    """The owner saw one damaged frame under two numbers (S01E17, 28784 and 28785): the file's AAC sound starts at -23 ms."""
+    film, both = _film(tmp_path / "x.mkv"), tmp_path / "both.mkv"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(film), "-f", "lavfi", "-i", "sine=r=48000:d=2.5", "-c:v", "copy", "-c:a",
+                    "aac", str(both)], check=True)
+    starts = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=start_time", "-of", "csv=p=0", str(both)],
+                            capture_output=True, text=True, check=True).stdout.split()
+    assert min(float(s) for s in starts) < -.02
+    for first in range(0, 55):
+        assert [int(f[0, 0, 0]) for f in look.grab("ffmpeg", both, first, 5, FPS)] == [40 + 2 * n for n in range(first, first + 5)]
+
+
 def test_which_frames_are_shown():
     assert look.shown(10, 10, 100) == [8, 9, 10, 11, 12]
     assert look.shown(0, 1, 100) == [0, 1, 2, 3] and look.shown(99, 99, 100) == [97, 98, 99]

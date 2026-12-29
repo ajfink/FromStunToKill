@@ -36,11 +36,16 @@ def ppm_frames(data: bytes) -> list[np.ndarray]:
 
 
 def grab(ffmpeg: str, video: Path, first: int, count: int, fps: float, *, cancel=None) -> list[np.ndarray]:
-    """``count`` frames of the file from frame ``first`` on (fewer at its end)."""
+    """``count`` frames of the file from frame ``first`` on (fewer at its end).
+
+    The sound of a finished file starts 23 ms before its picture, half a frame. Two things follow (S01E17, 2026-12-29):
+    ``-ss`` counts from the start of the file, which the sound sets, so an older FFmpeg gave every frame one too early:
+    ``-seek_timestamp`` goes by the picture's own times. And FFmpeg 9 filled the gap by giving one frame twice, so the owner
+    saw a damaged frame under two numbers: ``passthrough`` gives each frame once."""
     if not Path(video).is_file():
         raise ToolError(f"the finished file cannot be reached from this computer: {video}")
-    res = process.run([ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-ss", f"{max(0.0, (first - 0.5) / fps):.6f}",
-                       "-i", str(video), "-map", "0:v:0", "-frames:v", str(count), "-c:v", "ppm", "-pix_fmt", "rgb24",
+    res = process.run([ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-seek_timestamp", "1", "-ss",
+                       f"{max(0.0, (first - 0.5) / fps):.6f}", "-i", str(video), "-map", "0:v:0", "-fps_mode", "passthrough", "-frames:v", str(count), "-c:v", "ppm", "-pix_fmt", "rgb24",
                        "-f", "image2pipe", "-"], capture_stdout=True, timeout=READ_TIMEOUT_S, cancel=cancel)
     if res.returncode != 0 or not res.stdout:
         raise ToolError(f"the frames could not be read from the finished file: {res.describe()}")

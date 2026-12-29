@@ -42,14 +42,16 @@ from PySide6.QtWidgets import (
 )
 
 from fstk.core.errors import FstkError
+from fstk.media.manual_fix import MAX_INTERPOLATE
 from fstk.quality.look import grab, plainly
 from fstk.tools.orc_efm import PARETO_METRICS
 from fstk.ui.colours import quiet_css, readable
-from fstk.ui.flagged import Flip, Look, Row, cells_for, flip_cells, image, read
+from fstk.ui.flagged import FLAG, Flip, Look, Row, cells_for, flip_cells, image, read
 from fstk.ui.redrawn import RedrawnFrames
 from fstk.ui.visual import DetailsToggle, TimelineBar, headline_html
 
 STATUS_COLOURS = {"PASS": "#2e7d32", "WARN": "#ef6c00", "FAIL": "#c62828", "ERROR": "#6a1b9a", "SKIP": "#616161"}
+VIEW_MORE = 8                # frames read at a time when the large view goes on beyond those it has
 BY_EYE = "chosen by eye in the final review"            # the reason recorded when a person gives none
 EFM_COLUMNS = (("capture", "Capture"), ("assessment", "Assessment"), ("post_c2_data_loss_pct", "Post-C2 %"),
                ("c2_uncorrectable_pct", "C2 unc %"), ("c1_uncorrectable_pct", "C1 unc %"),
@@ -633,6 +635,11 @@ class DeliveryReview(QDialog):
         self.look = Look(self)
         self.look.ready.connect(self._looked)
         self.tabs = QTabWidget()
+        self.look_button = QPushButton("Look at this frame…")
+        self.look_button.setToolTip("Pause and show the frame the player stands at, large. From there you can go through the frames "
+                                    "one by one and have any of them redrawn.")
+        self.look_button.clicked.connect(self.look_at_shown_frame)
+        self.media.layout_.addWidget(self.look_button, 0, Qt.AlignmentFlag.AlignLeft)
         self.tabs.addTab(self.media, "1. Playback")
         self.tabs.addTab(self._fix_tab(), "2. Flagged frames (optional)")
         self.tabs.addTab(self._stretch_tab(), "3. Video-shot scenes (optional)")
@@ -725,7 +732,7 @@ class DeliveryReview(QDialog):
         lay.addWidget(self.why)
         self.around = Row(170)
         self.around.setToolTip("The flagged frame (red) between the frames around it. The small red box is the spot the check "
-                               "marked. Click a frame to see it large and flip through them.")
+                               "marked. Click a frame to see it large, flip through the frames and have any of them redrawn.")
         self.around.clicked.connect(self._flip)
         lay.addWidget(self.around, 3)
         self.near = Row(200)
@@ -879,7 +886,9 @@ class DeliveryReview(QDialog):
             text = ("<b>Look at each flagged frame and choose.</b> Leave it if it looks fine: movement or sparkle can still look "
                     "like a defect to the check.")
         else:
-            text = "Nothing to look at: no frame of this episode was flagged. One you noticed yourself can be fixed under “More”."
+            text = "Nothing to look at: no frame of this episode was flagged."
+        text += (" You noticed another frame? Click any picture, or press “Look at this frame” in Playback: every frame you can see "
+                 "there can be redrawn.")
         if out:
             text += (f" {out} place{'s' if out > 1 else ''} that an older version listed {'are' if out > 1 else 'is'} left out: the "
                      "check had only seen movement, or something in the rows that are cut off.")
@@ -946,6 +955,12 @@ class DeliveryReview(QDialog):
         frame = self.place["first"]
         r = self._row_for(frame)
         note = str(self.place["reason"] or BY_EYE)[:160]
+        if key == "interpolate" and self.place["last"] == frame:
+            why = "" if self._choice_for(frame) == key else self.redraw_frame(frame, note)
+            self._show_choice()                          # the button stays as the frame's choice is
+            if why:
+                self.fix_note.setText(why)
+            return
         self._filling = True
         try:
             if r is not None:
@@ -1079,6 +1094,12 @@ class DeliveryReview(QDialog):
             self._ask(n, n, None, soon=False)
 
     def _looked(self, key: tuple, answer: dict) -> None:
+        if key[0] == "view":
+            self._view_ready(answer)
+            return
+        if key == getattr(self, "_view_fix", None):
+            self._view_fix = None
+            self._view_fixed(answer)
         if key[0] == "stretch":
             if key[2] == self.result.get("deliverable_path", "") and key[1] < len(self.stretch_strips):
                 self.stretch_strips[key[1]].show_cells(
@@ -1141,14 +1162,171 @@ class DeliveryReview(QDialog):
         if i < len(cells):
             self.open_flip(cells[i]["frame"], fixed=cells[i]["label"].endswith("with the fix"))
 
+    # -- the large view: any frame of the episode, flagged or not, can be looked at and redrawn
     def open_flip(self, frame: int, *, fixed: bool = False) -> Flip | None:
-        cells = flip_cells(self._answer, self.place["first"], self.place["last"])
-        at = next((i for i, c in enumerate(cells) if c["frame"] == frame and ("with the fix" in c["label"]) == fixed), 0)
-        if not cells:
+        if not self.result.get("deliverable_path"):
             return None
-        dlg = Flip(cells, at, self.fix_ctx["aspect"], self)
+        answer = self._answer if frame in (self._answer.get("pictures") or {}) else {}
+        self._view = {"pictures": dict(answer.get("pictures") or {}), "fixed": dict(answer.get("fixed") or {})}
+        frames = int(self.fix_ctx.get("frames") or 0)
+        dlg = self._flip_window = Flip([], 0, self.fix_ctx["aspect"], self, frames=frames,
+                                       chosen=lambda n: self._choice_for(n) == "interpolate")
+        dlg.more.connect(self._view_more)
+        dlg.redraw.connect(lambda n: self.redraw_frame(n))
+        dlg.finished.connect(lambda _r: setattr(self, "_flip_window", None))
+        if self._view["pictures"]:
+            dlg.show_cells(self._view_cells(), frame, fixed=fixed)
+        else:
+            dlg._wanted = frame
+            self._view_more(frame)
         dlg.open()
         return dlg
+
+    def _view_cells(self) -> list[dict]:
+        moments = {self.moments.item(i).data(Qt.ItemDataRole.UserRole)["frame"] for i in range(self.moments.count())}
+        cells = flip_cells(self._view, 1, 0)
+        for c in cells:
+            if c["frame"] in moments and not c.get("fixed"):
+                c.update(color=FLAG, label=f"Frame {c['frame']}, flagged")
+        return cells
+
+    def _view_more(self, n: int) -> None:
+        """Frames the large view has not got yet: ``n`` and the ones after it on the side it lies."""
+        have, total = self._view["pictures"], int(self.fix_ctx.get("frames") or 0) or 10**9
+        before = bool(have) and n < min(have)
+        first = max(0, n - VIEW_MORE + 1) if before else max(0, n if have else n - 2)
+        count = (n - first + 1) if before else min(VIEW_MORE, total - first)
+        video, fps = self.result.get("deliverable_path", ""), self.fix_ctx["fps"]
+        self.look.ask(("view", video, first, count), lambda: {
+            "pictures": {first + i: a for i, a in enumerate(grab(self.services.ffmpeg_exe(), Path(video), first, count, fps,
+                                                                 cancel=self.look.cancel))},
+            "fixed": {}, "made": "", "problem": ""})
+        answer = self.look.get(("view", video, first, count))
+        if answer:                                       # read before: it is not sent again
+            self._view_ready(answer)
+
+    def _view_ready(self, answer: dict) -> None:
+        dlg = getattr(self, "_flip_window", None)
+        if dlg is None:
+            return
+        if answer["problem"]:
+            dlg.note.setText(f"Not shown: {answer['problem']}")
+            return
+        self._view["pictures"].update(answer["pictures"])
+        self._view["fixed"].update(answer["fixed"])
+        dlg.show_cells(self._view_cells())
+
+    def redraw_frame(self, n: int, note: str = BY_EYE) -> str:
+        """Choose this frame to be redrawn, or take the choice back. Frames next to each other are redrawn as one, from the
+        frames around all of them. Returns why not, or \"\"."""
+        why = self._toggle_redraw(n, note)
+        dlg = getattr(self, "_flip_window", None)
+        if why:
+            if dlg is not None:
+                dlg.note.setText(why)
+            return why
+        self._update_fix_buttons()
+        if self.place:
+            r = self._row_for(self.place["first"])
+            if r is not None:
+                self.place["first"], self.place["last"] = (int(self.fix_table.item(r, c).text()) for c in (0, 1))
+            elif self.place["last"] > self.place["first"]:
+                self.place["last"] = self.place["first"]
+        self._show_place()
+        if dlg is None:
+            return ""
+        rows = [f for f in self.fix_rows() if f["action"] == "interpolate"]
+        held = {k for f in rows for k in range(f["first"], f["last"] + 1)}
+        self._view["fixed"] = {k: v for k, v in self._view["fixed"].items() if k in held and abs(k - n) > 3}
+        dlg.show_cells(self._view_cells(), n)
+        for f in rows:
+            if f["first"] - 3 <= n <= f["last"] + 3:
+                key = self._look_key(f["first"], f["last"], f)
+                self._view_fix = key
+                self._ask(f["first"], f["last"], f)
+                if known := self.look.get(key):
+                    self._view_fixed(known, n)
+        dlg.note.setText("Drawing it…" if n in held and n not in self._view["fixed"] else dlg.note.text() if n in held else
+                         "It stays as it is.")
+        return ""
+
+    def _view_fixed(self, answer: dict, n: int | None = None) -> None:
+        dlg = getattr(self, "_flip_window", None)
+        if dlg is None:
+            return
+        if answer.get("problem"):
+            dlg.note.setText(f"No picture of it: {answer['problem']}.")
+            return
+        self._view["fixed"].update(answer["fixed"])
+        at = dlg.frame if n is None and dlg.cells else n
+        dlg.show_cells(self._view_cells(), at, fixed=at in answer["fixed"])
+        dlg.note.setText("Chosen. This is how it will look; the arrow keys go back to the frame as it is. When you have chosen "
+                         "everything, close this view and press “Make the episode again with these fixes…” in “Flagged frames”.")
+
+    def _toggle_redraw(self, n: int, note: str) -> str:
+        total = int(self.fix_ctx.get("frames") or 0)
+        if n < 1 or (total and n > total - 2):
+            return "The first and the last frame of the episode cannot be redrawn: there is no frame on one side."
+        try:
+            rows = self.fix_rows()
+        except FstkError as exc:
+            return f"The list of fixes has a mistake: {exc}"
+        drawn = {k: f["note"] for f in rows if f["action"] == "interpolate" for k in range(f["first"], f["last"] + 1)}
+        others = [f for f in rows if f["action"] not in ("interpolate", "leave")]
+        if n in drawn:
+            del drawn[n]
+        else:
+            if any(f["first"] <= n <= f["last"] and f["last"] > f["first"] for f in others):
+                return "This frame is part of a longer range with another fix. Take that range out of the list first."
+            others = [f for f in others if not f["first"] <= n <= f["last"]]
+            drawn[n] = note
+        near = [k for k in range(n - MAX_INTERPOLATE, n + MAX_INTERPOLATE + 1) if k in drawn]
+        runs: list[list[int]] = []
+        for k in sorted(drawn):
+            if runs and k == runs[-1][-1] + 1:
+                runs[-1].append(k)
+            else:
+                runs.append([k])
+        for run in runs:
+            if set(run) & set(near) and len(run) > MAX_INTERPOLATE:
+                return (f"At most {MAX_INTERPOLATE} frames in a row can be redrawn: with more, nothing shows how the picture "
+                        "moved between.")
+            if any(f["first"] - 1 <= run[-1] and run[0] <= f["last"] + 1 for f in others):
+                return "The frame next to it has another fix. Give both the same one, or take the other out of the list first."
+        self._filling = True
+        try:
+            for r in reversed(range(self.fix_table.rowCount())):
+                f = rows[r]
+                if f["action"] == "interpolate" or f not in others:
+                    self.fix_table.removeRow(r)
+            for run in runs:
+                self.add_fix(run[0], run[-1], "interpolate", None, None, drawn[run[0]])
+        finally:
+            self._filling = False
+        return ""
+
+    def shown_frame(self) -> int | None:
+        """The frame of the episode that the player stands at; None for a clip that is no part of it."""
+        if self.media.player is None or not self.media.source:
+            return None
+        start = None
+        if self.media.source == self.result.get("deliverable_path"):
+            start = 0.0
+        for c in self._chunks():
+            if start is None and c.get("proxy") == self.media.source:
+                start = float(c["start_s"])
+        if start is None:
+            return None
+        return int((start + self.media.player.position() / 1000) * self.fix_ctx["fps"] + 0.05)
+
+    def look_at_shown_frame(self) -> None:
+        n = self.shown_frame()
+        if n is None:
+            QMessageBox.information(self, "No frame", "Play the episode or one of its chunks first, and pause where you want to "
+                                    "look.")
+            return
+        self.media.pause()
+        self.open_flip(n)
 
     def _add_fix_from_moment(self, item: QListWidgetItem) -> None:
         """Redraw this flagged frame."""
@@ -1407,7 +1585,9 @@ class DeliveryReview(QDialog):
                 left.setToolTip("Interpolating it would also change the film pictures under the effect, which are right as they are.")
                 row.addWidget(left)
             strip = Row(110)
-            strip.setToolTip("Pictures from the start to the end of this scene, as in the finished file.")
+            strip.setToolTip("Pictures from the start to the end of this scene, as in the finished file. Click one to see it large, go "
+                             "through the frames around it and have any of them redrawn.")
+            strip.clicked.connect(lambda i, s=strip: i < len(s._cells) and self.open_flip(s._cells[i]["frame"]))
             strip.setMinimumHeight(100)
             strip.show_cells([], 1.0, "Reading the pictures…")
             outer.addWidget(strip)

@@ -2,7 +2,7 @@
 concealment.
 
 Stacked on that chain's text (``# fstk-finish-base-sha256`` guards staleness). Order is fixed and
-deliberate: chain → dropout concealment (needs the real neighbors) →
+deliberate: chain → dots mended (ADR 0051) → dropout concealment (needs the real neighbors) →
 chroma cleanup (luma, i.e. grain, is never touched) → crop.
 
 The chroma cleanup (CP223, ADR 0025, owner 2026-12-15) is MVTools' motion-compensated Degrain2 on Cb/Cr of the
@@ -15,6 +15,8 @@ from fstk.core.errors import ArtifactError
 from fstk.media.frame_replace import base_sha
 
 TAIL = "out.set_output()"
+DOTS_BEGIN = "# --- dark dots in bright lettering and windows, from the frames and lines around (fstk.quality.mend, ADR 0051) ---"
+DOTS_END = "# --- end of the dots ---"
 
 
 def finish_matches_base(finish_text: str, base_text: str) -> bool:
@@ -26,8 +28,10 @@ CHROMA_CLEANUP = {"method": "mvtools-degrain2", "blksize": 16, "overlap": 8, "th
 
 
 def finish_script(base_text: str, *, expected_frames: int, crop: dict | None = None,
-                  chroma_cleanup: dict | None = None, dropout_fixes: list[tuple] | None = None) -> str:
-    """``dropout_fixes``: (frame, src, dx, dy, x, y, w, h). ``chroma_cleanup``: ``CHROMA_CLEANUP`` (or None: off).
+                  chroma_cleanup: dict | None = None, dropout_fixes: list[tuple] | None = None,
+                  dots: tuple[str, list[tuple[int, int]]] | None = None) -> str:
+    """``dots``: (clip of the places to mend, [(frame, checksum)]), a picture of the clip for each frame
+    (``fstk.quality.mend.marks``). ``dropout_fixes``: (frame, src, dx, dy, x, y, w, h). ``chroma_cleanup``: ``CHROMA_CLEANUP`` (or None: off).
 
     ``crop``: {"left","top","right","bottom"} (all even). Every option off → the script equals the base.
     """
@@ -35,6 +39,39 @@ def finish_script(base_text: str, *, expected_frames: int, crop: dict | None = N
     if not stripped.endswith(TAIL) or stripped.count(TAIL) != 1:
         raise ArtifactError("base script does not end with exactly one out.set_output(); refusing to patch")
     out = [f"# fstk-finish-base-sha256: {base_sha(base_text)}", stripped[: -len(TAIL)].rstrip() + "\n"]
+    if dots and dots[1]:
+        if any(not 1 <= n < expected_frames - 1 for n, _c in dots[1]):
+            raise ArtifactError("dots to mend at the clip boundary")
+        out += [DOTS_BEGIN,
+                f"DOT_FRAMES = {[tuple(x) for x in dots[1]]!r}",
+                f"_dots = core.bs.VideoSource({str(dots[0])!r})",
+                "assert _dots.num_frames == len(DOT_FRAMES), ('dots', _dots.num_frames)",
+                "_dotted = out",
+                "def _plane(c, p):",
+                "    return core.std.ShufflePlanes(c, p, vs.GRAY)",
+                "def _mended(i, n):",
+                "    three, mark = [_dotted[n - 1], _dotted[n], _dotted[n + 1]], _dots[i]",
+                "    a, b, c = (_plane(x, 0) for x in three)",
+                "    up = core.std.StackVertical([core.std.Crop(b, bottom=b.height - 1), core.std.Crop(b, bottom=1)])",
+                "    down = core.std.StackVertical([core.std.Crop(b, top=1), core.std.Crop(b, top=b.height - 1)])",
+                "    y = core.std.Expr([a, b, c, up, down, mark], 'c 200 > x z min x z max a b + 2 / min max "
+                "c 100 > x y min x y max z min max y ? ?', format=b.format.id)",
+                "    color = []",
+                "    for p in (1, 2):",
+                "        a, b, c = (_plane(x, p) for x in three)",
+                "        m = core.resize.Point(mark, b.width, b.height)",
+                "        color.append(core.std.Expr([a, b, c, m], 'a 50 > x y min x y max z min max y ?', format=b.format.id))",
+                "    return core.std.CopyFrameProps(core.std.ShufflePlanes([y, *color], [0, 0, 0], vs.YUV), _dotted[n])",
+                "_pieces, _at = [], 0",
+                "for _i, (_n, _crc) in enumerate(DOT_FRAMES):",
+                "    if _n > _at:",
+                "        _pieces.append(_dotted[_at:_n])",
+                "    _pieces.append(_mended(_i, _n))",
+                "    _at = _n + 1",
+                "_pieces.append(_dotted[_at:])",
+                "out = core.std.Splice(_pieces)",
+                f"assert out.num_frames == {expected_frames}, ('mending dots changed the frame count', out.num_frames)",
+                DOTS_END]
     fixes = sorted(dropout_fixes or [])
     if fixes:
         for f in fixes:

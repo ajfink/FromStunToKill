@@ -101,6 +101,9 @@ def _video_rows(v: dict) -> list[dict]:
                          f"a neighboring frame, {resid:,} left as they are{likely}"
                          + (f"; {dr['cut_off']:,} more lie in the rows and columns that are cut off (the disc's caption "
                             "signal), and do not count" if dr.get("cut_off") else "")))
+    if (dots := v.get("dots") or {}).get("frames"):
+        rows.append(_row("Dropouts", "dark dots in bright letters and windows", "NOTE",
+                         f"{dots['dots']:,} pixels mended in {dots['frames']:,} frames, from the frames and lines around"))
     gr = v.get("grain", {})
     if gr:
         rows.append(_row("Grain", "grain texture (residual std, flat areas)", "NOTE",

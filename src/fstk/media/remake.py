@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 
+from fstk.media.finish import DOTS_BEGIN, DOTS_END
 from fstk.media.frame_replace import base_sha
 from fstk.media.scenes import frames_of
 
@@ -101,9 +102,13 @@ def patch_file(text: str) -> str | None:
     return None
 
 
-def _split(text: str) -> tuple[list[str], set[int], dict[tuple, None]] | None:
-    """(the lines every finishing of one picture shares, frames from a patch, dropout repairs)."""
+def _split(text: str) -> tuple[list[str], set[int], dict[tuple, None], set[tuple[int, int]], list[str]] | None:
+    """(the lines every finishing of one picture shares, frames from a patch, dropout repairs, (frame, checksum) of the frames
+    with dots mended, how they are mended)."""
     lines, inside, shared = text.splitlines(), False, []
+    mending = lines[lines.index(DOTS_BEGIN):lines.index(DOTS_END)] if DOTS_BEGIN in lines and DOTS_END in lines else []
+    if mending:
+        lines = [*lines[:lines.index(DOTS_BEGIN)], *lines[lines.index(DOTS_END) + 1:]]
     if not any(line.startswith("# fstk-lossless-of-chain-sha256:") for line in lines):
         return None                                     # built on the chain itself: what it reads cannot be compared
     for line in lines:
@@ -118,18 +123,22 @@ def _split(text: str) -> tuple[list[str], set[int], dict[tuple, None]] | None:
         return None
     patch = _value(text, "PATCH_FRAMES") if PATCH_BEGIN in lines else []
     repairs = _value(text, "DROPOUT_FIXES") if "\nDROPOUT_FIXES = " in text else []
-    if patch is None or repairs is None:
+    dots = _value(text, "DOT_FRAMES") if mending else []
+    if patch is None or repairs is None or dots is None:
         return None
-    return shared, set(patch), dict.fromkeys(tuple(r) for r in repairs)
+    return (shared, set(patch), dict.fromkeys(tuple(r) for r in repairs), {tuple(x) for x in dots},
+            [x for x in mending if not x.startswith(("DOT_FRAMES = ", "_dots = "))])
 
 
 def changed_frames(before: str, now: str, total: int) -> list[int] | None:
     """The frames in which the pictures of two finishing scripts can differ; None when that cannot be told. ``[]``: the same
     picture. Both must read the same whole lossless picture and be alike in everything but frames made again and repairs."""
     a, b = _split(before), _split(now)
-    if a is None or b is None or a[0] != b[0]:
+    if a is None or b is None or a[0] != b[0] or (a[4] and b[4] and a[4] != b[4]):
         return None
     made = a[1] | b[1]
+    # dots are mended from the frames on either side, and a repair copies from a frame with its dots mended
+    made |= {n for n, _crc in a[3] ^ b[3]} | {n for n, _crc in a[3] | b[3] if {n - 1, n + 1} & made}
     differ = made | {r[0] for r in a[2].keys() ^ b[2].keys()}
     differ |= {r[0] for r in (*a[2], *b[2]) if r[0] + r[1] in made}      # a repair that copies from a frame made again
     if any("mv.Degrain2" in line for line in b[0]):

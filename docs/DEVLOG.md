@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP337 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP338 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP336 (CP335 and CP336 pushed 2026-12-29 at the owner's request, CI green on all three systems; CP333 and CP334 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP330–332 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP327–329 pushed 2026-12-28 at the owner's request; CP318–326 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP338 (Claude): thin lines, dotted lettering and damage in two frames in a row are mended; any frame can be redrawn from the viewer (ADR 0051).
 - CP337 (Claude): the review window no longer shows one frame under two numbers.
 - CP336 (Claude): video-shot scenes can be interpolated with RIFE, chosen one by one in the final review (ADR 0050).
 - CP335 (Claude): a file made again for a few frame fixes makes only those frames again (ADR 0049).
@@ -6018,3 +6019,14 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Fix** (`quality/look.py` `grab`): `-seek_timestamp 1` and `-fps_mode passthrough`. On the owner's file eight places gave exactly the frames asked for, with FFmpeg 4.4 and 9.0. The new test fails without the fix in both ways, with 6.1 and 9.0.
 - Other findings from the same frames (lines the app refuses to repair, torn credits it does not see, false flags at a star) are open: the project's `FINDING-LINES-AND-TORN-CREDITS.md`.
 - Full suite on Linux: 1990 passed, 2 skipped; ruff passed.
+
+## CP338 — lines, dotted letters and two bad frames in a row are mended; any frame can be redrawn (2026-12-29)
+
+- **Owner:** "Also proceed with these": the four points of `FINDING-LINES-AND-TORN-CREDITS.md`, and "make it so any frame viewed in the review can be regenerated (so in the individual frame viewer, have that option), not just the 'Spot' determined."
+- **Repairs** (`quality/mend.py`, ADR 0051): dark dots in bright, still picture (credits, lit windows); dropout lines along their whole length, also in moving shots; the same spot damaged in two frames in a row. All from real picture of the same LaserDisc. The places of the dots reach the finishing script as a small lossless clip `work/dots-*.mkv` with checksums; the step's proof covers them and the quick remake (ADR 0049) reads them.
+- **No longer flagged:** stars that come in at the edge, stars that flicker among others, lines that slope (a screen on the set), a clean frame between two damaged ones (the owner's 6447 on S01E18).
+- **Found on the way:** random windows of six other episodes showed the first version erasing real stars (S01E13, 31990 to 32013), smearing a glittering surface (S01E13, 9765) and wiping half-drawn text on a screen (S01E18, 10978). Each has a rule and the first and last a test.
+- **Viewer** ("Flip through the frames"): "Redraw this frame" for any frame, flagged or not, up to three in a row, with the result shown there; the arrow keys go on past the first pictures; "Look at this frame…" in the playback part opens it at the player's place; the pictures of a scene open it too.
+- **Costs:** a kept scan from an earlier version is not used, so the first remake of an episode after this scans it all once. The scan takes some 6 ms more for each frame here, about six minutes for an episode.
+- **Not done:** dots in a moving shot stay (parts of S01E18, 60838). Not yet run on a whole episode.
+- Full suite on Linux: 2003 passed, 2 skipped; ruff passed.

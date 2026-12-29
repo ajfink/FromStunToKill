@@ -190,6 +190,10 @@ OVER_TEXTURE = 1.5           # ... and more than the picture around it varies fr
 OVER_CHANGE = 2.0            # ... and more than the picture around it changes from frame to frame
 NOT_MOVED = 0.5              # the same shape is not found a little to the side in the frame before or after
 MIN_LENGTH = 8               # pixels; shorter ones are too small to see for one frame
+SLOPE_WIDTH, SLOPE_ROWS, SLOPE_FIT = 60, 4.0, 0.7   # a spot this wide that rises or falls this much along a line
+STAR_LENGTH, STAR_DARK = 30, 50.0        # a short bright spot on dark sky is a star when the frame before or after has one ...
+STAR_REACH = (48, 14)                    # ... this near: a moving one, or one that comes in at the edge of the picture
+STAR_FIELD, STAR_FAINT, STAR_HEIGHT, STARS = (150, 50), 14, 5, 5   # other small points around it, and how many make a star field
 
 
 def in_picture(x: int, y: int, w: int, h: int, crop: dict, width: int, height: int) -> bool:
@@ -230,7 +234,43 @@ def dropout_strength(prev: np.ndarray, cur: np.ndarray, nxt: np.ndarray, mask: n
         area = other[max(0, ty0 - 5):ty1 + 5, max(0, tx0 - 28):tx1 + 28].astype(np.float32)
         best = min(best, float(cv2.matchTemplate(area, shape, cv2.TM_SQDIFF).min()))
         here = min(here, float(((other[ty0:ty1, tx0:tx1].astype(np.float32) - shape) ** 2).sum()))
-    return 0.0 if best < NOT_MOVED * max(here, 1.0) else round(diff * length, 1)
+    if best < NOT_MOVED * max(here, 1.0) or _slopes(spot) or _a_star(prev, cur, nxt, spot, y0, x0, length):
+        return 0.0
+    return round(diff * length, 1)
+
+
+def _slopes(spot: np.ndarray) -> bool:
+    """Whether the marked pixels follow a sloping line. A dropout runs along the disc's lines exactly; lines that slope are in
+    the picture (S01E18, 10978: a half-drawn screen on the set, for one frame)."""
+    ys, xs = np.nonzero(spot)
+    wide = float(xs.max() - xs.min())
+    if wide < SLOPE_WIDTH:
+        return False
+    slope = float(np.polyfit(xs, ys, 1)[0])
+    return abs(slope) * wide >= SLOPE_ROWS and float(np.abs(np.corrcoef(xs, ys)[0, 1])) > SLOPE_FIT
+
+
+def _a_star(prev, cur, nxt, spot, y0, x0, length) -> bool:
+    """Whether a marked spot is one of the bright points that travel over a dark sky (S01E17, 63807: the flag was a star coming
+    in at the right edge). Its shape changes from frame to frame, so only a point about as bright is looked for. A star thinner
+    than a line shows in one frame and not in the next (S01E13, 31990): among other points it is taken for a star as well."""
+    if length > STAR_LENGTH:
+        return False
+    ys, xs = np.nonzero(spot)
+    cy, cx, (rx, ry) = y0 + int(ys.mean()), x0 + int(xs.mean()), STAR_REACH
+    area = np.s_[max(0, cy - ry):cy + ry + 1, max(0, cx - rx):cx + rx + 1]
+    dark = float(np.median(cur[area]))
+    peak = float(cur[y0:y0 + spot.shape[0], x0:x0 + spot.shape[1]][spot].max()) - dark
+    if dark > STAR_DARK or peak < 28:
+        return False
+    if max(float(o[area].max()) - float(np.median(o[area])) for o in (prev, nxt)) > 0.5 * peak:
+        return True
+    rx, ry = STAR_FIELD
+    top, left = max(0, cy - ry), max(0, cx - rx)
+    points = (cur[top:cy + ry + 1, left:cx + rx + 1] - dark > STAR_FAINT).astype(np.uint8)
+    n, _labels, stats, _ = cv2.connectedComponentsWithStats(points, connectivity=8)
+    small = (stats[1:n, 2] <= STAR_LENGTH) & (stats[1:n, 2] >= 3) & (stats[1:n, 3] <= STAR_HEIGHT)
+    return int(small.sum()) > STARS and small.mean() > 0.6
 
 
 def dropouts(prev: np.ndarray, cur: np.ndarray, nxt: np.ndarray, **kw) -> list[Dropout]:

@@ -261,3 +261,89 @@ def test_a_video_shot_scene_shows_pictures_from_its_start_to_its_end(tmp_path, q
     qtbot.waitUntil(lambda: bool(dlg.stretch_strips[0]._cells), timeout=20000)
     assert len(dlg.stretch_strips[0]._cells) == 5
     dlg.close()
+
+
+@needs_ffmpeg
+@pytest.mark.gui
+def test_any_frame_seen_in_the_review_can_be_redrawn(window, qtbot, monkeypatch):
+    """The owner (2026-12-29): "make it so any frame viewed in the review can be regenerated", not only the one the check marked."""
+    from fstk.media import rife
+
+    drawn = []
+
+    def between(before, after, count, **_kw):
+        drawn.append((int(before[0, 0, 0]) // 257, int(after[0, 0, 0]) // 257, count))
+        return np.full((count, H, W, 3), 200 * 257, np.uint16)
+
+    monkeypatch.setattr(rife, "between", between)
+    dlg = window()
+    dlg.tabs.setCurrentWidget(dlg.fix_page)
+    qtbot.waitUntil(lambda: bool(dlg.around._cells), timeout=20000)
+    big = dlg.open_flip(24)
+    big.step(1)
+    assert big.frame == 25 and big.redraw_button.text() == "Redraw this frame"
+    big.redraw_button.click()                                       # the frame after the flagged one
+    qtbot.waitUntil(lambda: big.cells[big.at].get("fixed", False), timeout=20000)
+    assert drawn == [(40 + 2 * 24, 40 + 2 * 26, 1)] and big.frame == 25 and "Chosen" in big.note.text()
+    assert [(f["first"], f["last"], f["action"]) for f in dlg.fix_rows()] == [(25, 25, "interpolate")]
+    assert big.redraw_button.text() == "Do not redraw it"
+
+    # the one before it as well: two in a row are drawn together, from the frames around both
+    big.step(-1)
+    big.step(-1)
+    assert big.frame == 24
+    big.redraw_button.click()
+    qtbot.waitUntil(lambda: len(drawn) == 2 and big.cells[big.at].get("fixed", False), timeout=20000)
+    assert drawn[1] == (40 + 2 * 23, 40 + 2 * 26, 2)
+    assert [(f["first"], f["last"]) for f in dlg.fix_rows()] == [(24, 25)] and "redraw" in dlg.moments.item(0).text()
+
+    # on beyond the frames that were read, and at most three in a row
+    while big.frame < 27:
+        seen = big.frame, big.at
+        big.step(1)
+        qtbot.waitUntil(lambda seen=seen: (big.frame, big.at) != seen, timeout=20000)
+    assert not dlg.redraw_frame(26) and "At most 3" in dlg.redraw_frame(27) and "At most 3" in big.note.text()
+    assert [(f["first"], f["last"]) for f in dlg.fix_rows()] == [(24, 26)]
+    assert "first and the last" in dlg.redraw_frame(0) and "first and the last" in dlg.redraw_frame(59)
+
+    # taken back in the middle: the two others stay, each by itself
+    assert not dlg.redraw_frame(25)
+    assert [(f["first"], f["last"]) for f in dlg.fix_rows()] == [(24, 24), (26, 26)]
+    big.close()
+    assert dlg._flip_window is None and dlg.apply_fixes_button.isEnabled()
+    dlg.close()
+
+
+@needs_ffmpeg
+@pytest.mark.gui
+def test_the_frame_the_player_stands_at_can_be_looked_at_and_redrawn(window, qtbot, monkeypatch):
+    dlg = window()
+    said = []
+    monkeypatch.setattr("fstk.ui.reviews.QMessageBox.information", lambda *a: said.append(a[2]))
+    dlg.look_button.click()
+    assert said and dlg.shown_frame() is None
+    monkeypatch.setattr(dlg, "shown_frame", lambda: 40)
+    dlg.look_button.click()
+    big = dlg._flip_window
+    qtbot.waitUntil(lambda: bool(big.cells), timeout=20000)
+    assert big.frame == 40 and [c["frame"] for c in big.cells] == list(range(38, 46))
+    # a frame next to one that has another fix: said, and nothing changes
+    dlg.add_fix(41, 41, "ld-patch", (56, 52, 24, 8), -1, "a visible defect")
+    big.redraw_button.click()
+    assert "another fix" in big.note.text() and [f["action"] for f in dlg.fix_rows()] == ["ld-patch"]
+    big.close()
+    dlg.close()
+
+
+def test_the_player_position_is_a_frame_of_the_episode():
+    from types import SimpleNamespace as NS
+
+    from fstk.ui.reviews import DeliveryReview as R
+
+    def at(source, ms):
+        chunks = [{"proxy": "a.mp4", "start_s": 0.0}, {"proxy": "b.mp4", "start_s": 600.0}]
+        return R.shown_frame(NS(media=NS(player=NS(position=lambda: ms), source=source), result={"deliverable_path": "x.mkv"},
+                                fix_ctx={"fps": FPS}, _chunks=lambda: chunks))
+
+    assert at("x.mkv", 1000 * 100 / FPS) == 100 and at("x.mkv", 1000 * 100.9 / FPS) == 100
+    assert at("b.mp4", 0) == int(600 * FPS + .05) and at("a preview.mkv", 0) is None

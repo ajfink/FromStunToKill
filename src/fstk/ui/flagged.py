@@ -180,12 +180,17 @@ class Row(QWidget):
 
 
 class Flip(QDialog):
-    """One picture at a time, large. The arrow keys flip through them in place, which shows a bad frame at once."""
+    """One picture at a time, large. The arrow keys flip through them in place, which shows a bad frame at once. Any frame can
+    be chosen to be redrawn here, flagged or not (owner, 2026-12-29), and the frames go on in both directions."""
 
-    def __init__(self, cells: list[dict], at: int, aspect: float, parent=None):
+    redraw = Signal(int)         # the button was pressed for this frame
+    more = Signal(int)           # this frame is wanted and not among the pictures yet
+
+    def __init__(self, cells: list[dict], at: int, aspect: float, parent=None, *, frames: int = 0, chosen=lambda _n: False):
         super().__init__(parent)
         self.setWindowTitle("Flip through the frames")
-        self.cells, self.at = cells, at
+        self.cells, self.at, self.frames, self._chosen = cells, at, frames, chosen
+        self._wanted: int | None = None
         self.picture = Row(560)
         self.picture.setToolTip("The frame at the largest size that fits. Use the arrow keys to flip through the frames.")
         self._aspect = aspect
@@ -194,28 +199,66 @@ class Flip(QDialog):
         self.forward.setToolTip("Show the frame after this one (right arrow key).")
         self.back.clicked.connect(lambda: self.step(-1))
         self.forward.clicked.connect(lambda: self.step(1))
+        self.redraw_button = QPushButton("Redraw this frame")
+        self.redraw_button.setToolTip("Draw this whole frame anew from the good frames on either side (RIFE), whether it was flagged "
+                                      "or not. Up to three frames in a row. The result appears here after the frame.")
+        self.redraw_button.clicked.connect(lambda: self.cells and self.redraw.emit(self.frame))
+        self.redraw_button.setVisible(frames > 0)
+        self.note = QLabel("")
+        self.note.setWordWrap(True)
         close = QPushButton("Close")
         close.setToolTip("Close this view.")
         close.clicked.connect(self.accept)
-        for b in (self.back, self.forward, close):
+        for b in (self.back, self.forward, self.redraw_button, close):
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)          # the arrow keys belong to the pictures
         bar = QHBoxLayout()
         bar.addWidget(self.back)
         bar.addWidget(self.forward)
+        bar.addWidget(self.redraw_button)
         bar.addWidget(QLabel("Arrow keys: flip through the frames"))
         bar.addStretch(1)
         bar.addWidget(close)
         lay = QVBoxLayout(self)
         lay.addWidget(self.picture, 1)
+        lay.addWidget(self.note)
         lay.addLayout(bar)
         self.resize(900, 720)
         self.step(0)
 
+    @property
+    def frame(self) -> int:
+        return self.cells[self.at]["frame"]
+
+    def show_cells(self, cells: list[dict], frame: int | None = None, *, fixed: bool = False) -> None:
+        """Other pictures (more frames, or a fix that was made): stays at the frame shown, or goes to ``frame``."""
+        if self._wanted is not None and any(c["frame"] == self._wanted for c in cells):
+            frame, self._wanted = self._wanted, None
+        elif frame is None and self.cells:
+            frame, fixed = self.frame, self.cells[self.at].get("fixed", False)
+        self.cells = cells
+        here = [i for i, c in enumerate(cells) if c["frame"] == frame]
+        self.at = next((i for i in here if cells[i].get("fixed", False) == fixed), here[0] if here else 0)
+        self.step(0)
+
     def step(self, by: int) -> None:
-        self.at = min(max(self.at + by, 0), len(self.cells) - 1)
+        if not self.cells:
+            self.picture.show_cells([], self._aspect, "Reading the frames from the finished file…")
+            for b in (self.back, self.forward, self.redraw_button):
+                b.setEnabled(False)
+            return
+        to = self.at + by
+        if self.frames and not 0 <= to < len(self.cells):
+            beyond = self.cells[0]["frame"] - 1 if to < 0 else self.cells[-1]["frame"] + 1
+            if 0 <= beyond < self.frames:
+                self._wanted = beyond
+                self.more.emit(beyond)
+                return
+        self.at = min(max(to, 0), len(self.cells) - 1)
         self.picture.show_cells([{**self.cells[self.at], "marks": []}], self._aspect)
-        self.back.setEnabled(self.at > 0)
-        self.forward.setEnabled(self.at < len(self.cells) - 1)
+        self.back.setEnabled(self.at > 0 or (self.frames > 0 and self.cells[0]["frame"] > 0))
+        self.forward.setEnabled(self.at < len(self.cells) - 1 or self.cells[-1]["frame"] < self.frames - 1)
+        self.redraw_button.setEnabled(True)
+        self.redraw_button.setText("Do not redraw it" if self._chosen(self.frame) else "Redraw this frame")
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
@@ -266,5 +309,6 @@ def flip_cells(answer: dict, first: int, last: int) -> list[dict]:
         out.append({"image": image(answer["pictures"][n]), "frame": n, "color": FLAG if bad else None,
                     "label": f"Frame {n}, flagged" if bad else f"Frame {n}"})
         if n in answer["fixed"]:
-            out.append({"image": image(answer["fixed"][n]), "frame": n, "color": FIXED, "label": f"Frame {n}, with the fix"})
+            out.append({"image": image(answer["fixed"][n]), "frame": n, "color": FIXED, "fixed": True,
+                        "label": f"Frame {n}, with the fix"})
     return out

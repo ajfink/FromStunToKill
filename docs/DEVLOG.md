@@ -8,8 +8,8 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP340 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
-`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP336 (CP335 and CP336 pushed 2026-12-29 at the owner's request, CI green on all three systems; CP333 and CP334 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP330–332 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP327–329 pushed 2026-12-28 at the owner's request; CP318–326 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
+**HEAD:** CP341 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+`ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP340 (CP337 to CP340 pushed 2026-12-29 at the owner's request; one test failed on Windows and macOS, see CP341; CP335 and CP336 pushed 2026-12-29, CI green on all three systems; CP333 and CP334 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP330–332 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP327–329 pushed 2026-12-28 at the owner's request; CP318–326 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
 **Updated:** 2026-12-22 by Claude (CP284: optional BT.470M → BT.709 conversion; earlier: 2026-12-21 by Claude (CP265: borderline LaserDisc sound timing is now a review, not a dead end; earlier: 2026-12-18 by OpenCode (O21 real-episode check complete; CP260–261 pushed to GitHub at the owner's request; backup Z: remains at CP258).))
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP341 (Claude): a test reads the sound's packet times (ffprobe 9.1 reports another start). Test only.
 - CP340 (Claude): developer mode keeps a record of each finished episode in `episodes/`, for GitHub (ADR 0053).
 - CP339 (Claude): letters of credits and titles are cleaned from all frames of their card (ADR 0052).
 - CP338 (Claude): thin lines, dotted lettering and damage in two frames in a row are mended; any frame can be redrawn from the viewer (ADR 0051).
@@ -6052,3 +6053,9 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - The old `episodes/DS9/S02E02` on the shared drive (a failed preparation of 2026-11-23, never in Git) is moved out of the way.
 - **Ideas for new users** (told the owner, not built): compare a run with the record, show which captures and DVD it used, and offer its trims and scenes to confirm.
 - Full suite on Linux: 2019 passed, 2 skipped; ruff passed.
+
+## CP341 — a test for FFmpeg 9.1 (2026-12-30)
+
+- CI of CP340 on Windows and macOS (FFmpeg 9.1): `test_sound_that_starts_before_the_picture_moves_no_frame` failed in its own preparation. The file is the same as before (first AAC packet at -21 ms, picture at 0); ffprobe 9.1 now gives the stream's start as 0. The test reads the packets' times instead.
+- **The app** reads the right frames with 9.1 (all 55 places of that test), and nothing in it uses a sound stream's reported start. The picture chain passed on Windows and Linux in the same run.
+- Test only: not brought to the shared folder while the machines are working, because a new commit there offers them an update.

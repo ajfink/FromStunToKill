@@ -44,9 +44,10 @@ def test_sound_that_starts_before_the_picture_moves_no_frame(tmp_path):
     film, both = _film(tmp_path / "x.mkv"), tmp_path / "both.mkv"
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(film), "-f", "lavfi", "-i", "sine=r=48000:d=2.5", "-c:v", "copy", "-c:a",
                     "aac", str(both)], check=True)
-    starts = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=start_time", "-of", "csv=p=0", str(both)],
-                            capture_output=True, text=True, check=True).stdout.split()
-    assert min(float(s) for s in starts) < -.02
+    # the packets' own times: ffprobe 9.1 gives such a stream's start as 0 (it takes the AAC encoder's lead-in off)
+    times = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "packet=pts_time", "-of", "csv=p=0", str(both)],
+                           capture_output=True, text=True, check=True).stdout.replace(",", " ").split()
+    assert min(float(s) for s in times) < -.02
     for first in range(0, 55):
         assert [int(f[0, 0, 0]) for f in look.grab("ffmpeg", both, first, 5, FPS)] == [40 + 2 * n for n in range(first, first + 5)]
 

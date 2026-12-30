@@ -76,7 +76,7 @@ def test_a_copied_spot_is_tried_on_the_picture_with_the_crop_taken_off():
 def test_a_frame_beside_a_cut_is_not_redrawn():
     y, x = np.mgrid[0:H, 0:W]
     a, b = ((np.sin(v / 9) * 100 + 120).astype(np.uint8)[..., None].repeat(3, 2) for v in (x, y))
-    with pytest.raises(ToolError, match="different shots"):
+    with pytest.raises(look.NotPossible, match="different shots"):
         look.with_fix({9: a, 10: a, 11: b}, {"first": 10, "last": 10, "action": "interpolate"}, (0, 0))
 
 
@@ -323,12 +323,12 @@ def test_any_frame_seen_in_the_review_can_be_redrawn(window, qtbot, monkeypatch)
         seen = big.frame, big.at
         big.step(1)
         qtbot.waitUntil(lambda seen=seen: (big.frame, big.at) != seen, timeout=20000)
-    assert not dlg.redraw_frame(26) and "At most 3" in dlg.redraw_frame(27) and "At most 3" in big.note.text()
+    assert not dlg.decide_frame(26) and "At most 3" in dlg.decide_frame(27) and "At most 3" in big.note.text()
     assert [(f["first"], f["last"]) for f in dlg.fix_rows()] == [(24, 26)]
-    assert "first and the last" in dlg.redraw_frame(0) and "first and the last" in dlg.redraw_frame(59)
+    assert "first and the last" in dlg.decide_frame(0) and "first and the last" in dlg.decide_frame(59)
 
     # taken back in the middle: the two others stay, each by itself
-    assert not dlg.redraw_frame(25)
+    assert not dlg.decide_frame(25)
     assert [(f["first"], f["last"]) for f in dlg.fix_rows()] == [(24, 24), (26, 26)]
     big.close()
     assert dlg._flip_window is None and dlg.apply_fixes_button.isEnabled()
@@ -368,3 +368,87 @@ def test_the_player_position_is_a_frame_of_the_episode():
 
     assert at("x.mkv", 1000 * 100 / FPS) == 100 and at("x.mkv", 1000 * 100.9 / FPS) == 100
     assert at("b.mp4", 0) == int(600 * FPS + .05) and at("a preview.mkv", 0) is None
+
+
+@needs_ffmpeg
+@pytest.mark.gui
+def test_a_frame_at_a_cut_holds_up_no_other_and_the_dvd_has_it(window, qtbot, monkeypatch):
+    """The owner (S01E18, 2026-12-29): "it prevented me from choosing to redraw any other frames, i.e., that got stuck", and
+    "Use DVD frame" belongs wherever "Redraw frame" is."""
+    from types import SimpleNamespace as NS
+
+    from fstk.media import frame_replace, rife
+
+    monkeypatch.setattr(rife, "between", lambda _a, _b, n, **_kw: np.full((n, H, W, 3), 200 * 257, np.uint16))
+    monkeypatch.setattr(frame_replace, "same_shot", lambda _p, first, last: not first <= 26 <= last)       # 26 is at a cut
+    asked = []
+
+    def dvd(first, last, pictures, _crop):
+        asked.append((first, last, sorted(pictures)))
+        return (NS(images=[np.full((H, W, 3), 90 * 257, np.uint16)] * (last - first + 1)), "") if last < 30 else (None, "it is not there")
+
+    dlg = window()
+    dlg.fix_ctx["dvd"] = True
+    monkeypatch.setattr(dlg.services, "dvd_finder", lambda _e: dvd)
+    dlg.tabs.setCurrentWidget(dlg.fix_page)
+    qtbot.waitUntil(lambda: bool(dlg.around._cells), timeout=20000)
+
+    def fixes():
+        return [(f["first"], f["last"], f["action"]) for f in dlg.fix_rows()]
+
+    big = dlg.open_flip(26)
+    qtbot.waitUntil(lambda: bool(big.cells) and big.frame == 26, timeout=20000)
+    big.redraw_button.click()
+    qtbot.waitUntil(lambda: "cut" in big.note.text(), timeout=20000)
+    assert "Use the DVD frame" in big.note.text() and fixes() == [] and big.redraw_button.text() == "Redraw this frame"
+
+    # the ones beside it can be chosen, and nothing is said about the other frame there
+    big.step(-1)
+    assert big.frame == 25 and big.note.text() == ""
+    big.redraw_button.click()
+    qtbot.waitUntil(lambda: big.cells[big.at].get("fixed", False), timeout=20000)
+    assert fixes() == [(25, 25, "interpolate")] and "Chosen" in big.note.text()
+    # joined with the good one it is refused again: only the one too many goes, the good one keeps its picture
+    dlg.decide_frame(26)
+    qtbot.waitUntil(lambda: fixes() == [(25, 25, "interpolate")] and "cut" in big.note.text(), timeout=20000)
+    assert dlg.decide_frame(24) == "" and fixes() == [(24, 25, "interpolate")]
+    dlg.decide_frame(24)
+
+    # the DVD: beside a redrawn frame it is said what to do, by itself it is shown at once
+    assert "another fix" in dlg.decide_frame(26, "dvd")
+    dlg.decide_frame(25)
+    assert fixes() == []
+    big.show_cells(big.cells, 26)
+    big.dvd_button.click()
+    qtbot.waitUntil(lambda: big.cells[big.at].get("fixed", False) and big.frame == 26, timeout=20000)
+    assert fixes() == [(26, 26, "dvd")] and asked[-1][:2] == (26, 26) and {25, 26, 27} <= set(asked[-1][2])
+    assert big.dvd_button.text() == "Do not use the DVD frame" and big.redraw_button.text() == "Redraw this frame"
+    dlg.decide_frame(27, "dvd")
+    qtbot.waitUntil(lambda: asked[-1][:2] == (26, 27), timeout=20000)
+    # a frame the DVD does not have
+    dlg.decide_frame(40, "dvd")
+    qtbot.waitUntil(lambda: "cannot be taken from the DVD" in big.note.text(), timeout=20000)
+    assert fixes() == [(26, 27, "dvd")]
+    big.close()
+
+    # the same buttons in the tab
+    assert dlg.choice_buttons["dvd"].text() == "Use the DVD frame" and dlg.choice_buttons["dvd"].isEnabled()
+    dlg.choose_fix("dvd")
+    qtbot.waitUntil(lambda: any("with the fix" in c["label"] for c in dlg.near._cells), timeout=20000)
+    dlg.close()
+
+
+@needs_ffmpeg
+@pytest.mark.gui
+def test_a_choice_kept_from_before_that_cannot_be_made_is_taken_back(window, qtbot, monkeypatch):
+    from fstk.media import frame_replace
+
+    monkeypatch.setattr(frame_replace, "same_shot", lambda *_a: False)
+    dlg = window()
+    dlg.add_fix(24, 24, "interpolate", None, None, "a visible defect")
+    dlg.tabs.setCurrentWidget(dlg.fix_page)
+    qtbot.waitUntil(lambda: dlg.fix_table.rowCount() == 0, timeout=20000)
+    assert "cannot be redrawn" in dlg.fix_note.text() and "Copy the marked spot" in dlg.fix_note.text()     # no DVD here
+    assert not dlg.choice_buttons["dvd"].isEnabled() and "no DVD" in dlg.choice_buttons["dvd"].toolTip()
+    assert "no DVD" in dlg.decide_frame(24, "dvd")
+    dlg.close()

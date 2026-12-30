@@ -43,7 +43,7 @@ from PySide6.QtWidgets import (
 
 from fstk.core.errors import FstkError
 from fstk.media.manual_fix import MAX_INTERPOLATE
-from fstk.quality.look import grab, plainly
+from fstk.quality.look import MOST_BETWEEN, grab, plainly
 from fstk.tools.orc_efm import PARETO_METRICS
 from fstk.ui.colours import quiet_css, readable
 from fstk.ui.flagged import FLAG, Flip, Look, Row, as_made, cells_for, flip_cells, image, read
@@ -809,6 +809,10 @@ class DeliveryReview(QDialog):
                    ("dvd", "Use the DVD (whole frame, or region if a rectangle is given)"),
                    ("leave", "Leave as captured"))
 
+    DVD_TIP: ClassVar = ("The whole frame is taken from the DVD, laid on the LaserDisc's picture and matched in color. The way for a "
+                         "frame at a cut, which cannot be redrawn.")
+    NO_DVD: ClassVar = "This episode has no DVD that is lined up with it, so no frame can be taken from one."
+
     def _fix_tab(self) -> QWidget:
         from PySide6.QtWidgets import QButtonGroup
 
@@ -819,6 +823,9 @@ class DeliveryReview(QDialog):
         self.place: dict | None = None                   # what is shown: first, last, rects, reason
         self._seen: set[int] = set()
         self._answer: dict = {}
+        self._pressed: list[int] = []                    # frames chosen in this window, the latest last
+        self._cannot: dict[tuple[int, str], str] = {}    # (frame, way) that turned out to be impossible → why
+        self._view_fixes: set = set()
         self.fix_intro = QLabel("")
         self.fix_intro.setWordWrap(True)
         lay.addWidget(self.fix_intro)
@@ -857,7 +864,7 @@ class DeliveryReview(QDialog):
                                                                   "the frame before. Best for a small spot in a still place."),
                 ("after", "Copy it from the frame after", "Only the marked spot is replaced, with real picture from the frame "
                                                           "after."),
-                ("dvd", "Use the DVD", "The frame is taken from the DVD. Press Exact preview under “More” to see it.")):
+                ("dvd", "Use the DVD frame", self.DVD_TIP)):
             b = QPushButton(label)
             b.setCheckable(True)
             b.setToolTip(tip)
@@ -1009,7 +1016,6 @@ class DeliveryReview(QDialog):
         self._update_fix_buttons()
         for b in (self.prev_place, self.next_place, self.play_button, *self.choice_buttons.values()):
             b.setEnabled(bool(n))
-        self.choice_buttons["dvd"].setVisible(bool(ctx.get("dvd")))
         if n:
             at = next((i for i, mo in enumerate(ctx["moments"]) if self._choice_for(mo["frame"]) == ""), 0)
             self.moments.setCurrentRow(at)
@@ -1053,7 +1059,7 @@ class DeliveryReview(QDialog):
             return False
 
     CHOSEN: ClassVar = {"": "", "keep": "keep the new frame", "leave": "leave as it is", "interpolate": "redraw", "before": "copy the spot from the frame before",
-              "after": "copy the spot from the frame after", "dvd": "use the DVD"}
+              "after": "copy the spot from the frame after", "dvd": "use the DVD frame"}
 
     def _mark_moments(self) -> None:
         for i in range(self.moments.count()):
@@ -1092,8 +1098,8 @@ class DeliveryReview(QDialog):
         if made is not None:
             self._make_otherwise(made, key, note)
             return
-        if key == "interpolate" and self.place["last"] == frame:
-            why = "" if self._choice_for(frame) == key else self.redraw_frame(frame, note)
+        if key in self.WHOLE and self.place["last"] == frame:
+            why = "" if self._choice_for(frame) == key else self.decide_frame(frame, key, note)
             self._show_choice()                          # the button stays as the frame's choice is
             if why:
                 self.fix_note.setText(why)
@@ -1226,8 +1232,8 @@ class DeliveryReview(QDialog):
             self.play_moment(max(0.0, self.place["time_s"] - 2.0))
 
     def _place_fix(self) -> dict | None:
-        """The chosen fix for the frames that are shown, if its picture can be made here (the DVD's needs a job). None for
-        frames made again that way already: they are there to be seen."""
+        """The chosen fix for the frames that are shown, if its picture can be made here (a long range from the DVD needs a job).
+        None for frames made again that way already: they are there to be seen."""
         if self.place and (made := self._made_at(self.place["first"])) is not None and self._stands(made):
             return None
         r = self._row_for(self.place["first"]) if self.place else None
@@ -1237,7 +1243,14 @@ class DeliveryReview(QDialog):
             f = self.fix_rows()[r]
         except (FstkError, IndexError):
             return None
-        return f if f["action"] == "interpolate" or (f["action"] == "ld-patch" and f.get("rect") and f.get("src")) else None
+        return f if f["action"] == "interpolate" or self._from_dvd(f) or (f["action"] == "ld-patch" and f.get("rect") and f.get("src")) else None
+
+    def _from_dvd(self, f: dict) -> bool:
+        return f["action"] == "dvd" and bool(self.fix_ctx.get("dvd")) and f["last"] - f["first"] < MOST_BETWEEN
+
+    def _making(self, fix: dict) -> str:
+        return ("Looking for it on the DVD… The first time takes longer, up to a minute." if fix["action"] == "dvd" else
+                "Making a picture of the fix…")
 
     def _look_key(self, first: int, last: int, fix: dict | None) -> tuple:
         return ("place", self.result.get("deliverable_path", ""), first, last,
@@ -1248,7 +1261,9 @@ class DeliveryReview(QDialog):
         have = (self.look.get(self._look_key(first, last, None)) or {}).get("pictures")
         video, ctx, made = self.result.get("deliverable_path", ""), self.fix_ctx, self._captured(first, last)
         self.look.ask(key, lambda: read(self._reader(), video, first, last, int(ctx["frames"] or 0) or 10**9,
-                                        ctx["fps"], fix, ctx["crop"], have, cancel=self.look.cancel, made=made), soon=soon)
+                                        ctx["fps"], fix, ctx["crop"], have, cancel=self.look.cancel, made=made,
+                                        dvd=self.services.dvd_finder(self.episode) if fix and fix["action"] == "dvd" else None),
+                      soon=soon, keep=fix is not None)
         return key
 
     def _reader(self):
@@ -1283,13 +1298,15 @@ class DeliveryReview(QDialog):
         self._draw(plain or {"pictures": {}, "fixed": {}}, waiting="Reading the frames…" if self.frames else
                    "Reading the frames from the finished file…")
         known = self.look.get(self._look_key(first, last, fix))
-        if known:
+        if known and known.get("refused"):
+            self._refused(first, last, fix, known)
+        elif known:
             self._draw(known)
         else:
             if plain is None and fix is not None:
                 self._ask(first, last, None)             # the frames first, the fix after them
             elif fix is not None:
-                self.fix_note.setText("Making a picture of the fix…")
+                self.fix_note.setText(self._making(fix))
                 self._ask(first, last, fix)
             else:
                 self._ask(first, last, None)
@@ -1303,8 +1320,12 @@ class DeliveryReview(QDialog):
         if key[0] == "view":
             self._view_ready(answer)
             return
-        if key == getattr(self, "_view_fix", None):
-            self._view_fix = None
+        if answer.get("refused"):
+            first, last, (action, rect, src) = key[2:]
+            self._refused(first, last, {"action": action, "rect": rect, "src": src}, answer)
+            return
+        if key in self._view_fixes:
+            self._view_fixes.discard(key)
             self._view_fixed(answer)
         if key[0] == "stretch":
             if key[2] == self.result.get("deliverable_path", "") and key[1] < len(self.stretch_strips):
@@ -1320,7 +1341,7 @@ class DeliveryReview(QDialog):
         elif key == self._look_key(first, last, None):
             self._draw(answer)
             if fix is not None and answer["pictures"]:
-                self.fix_note.setText("Making a picture of the fix…")
+                self.fix_note.setText(self._making(fix))
                 self._ask(first, last, fix)
 
     def _draw(self, answer: dict, waiting: str = "") -> None:
@@ -1348,11 +1369,11 @@ class DeliveryReview(QDialog):
                                   if self.frames else "Tried on the finished file; the real one is made from the lossless picture."))
         elif stands:
             self.fix_note.setText("Red: as captured. Green: the new frame, as it is in the picture now. Click one to flip between them.")
-        elif self._choice_for(self.place["first"]) == "dvd":
-            self.fix_note.setText("The DVD's frame is looked up when the frames are made again; then you see it here." if self.frames
-                                  else "The DVD's frame has to be looked up first: press Exact preview under “More”.")
+        elif self._choice_for(self.place["first"]) == "dvd" and self._place_fix() is None:
+            self.fix_note.setText("The DVD's frames are looked up when the frames are made again; then you see them here." if self.frames
+                                  else "So many frames from the DVD are not shown here: press Exact preview under “More”.")
         else:
-            self.fix_note.setText("")
+            self.fix_note.setText(self._about(self.place["first"]))
         self._show_choice()
 
     def _show_choice(self) -> None:
@@ -1366,9 +1387,11 @@ class DeliveryReview(QDialog):
         if action == "ld-patch":
             action = "before" if made["made"].get("src") == -1 else "after"
         for key, b in self.choice_buttons.items():       # the way it was made already is "Keep the new frame"
-            b.setVisible((key == "keep") == (made is not None) if key == "keep" else
-                         key != action and (key != "dvd" or bool(self.fix_ctx.get("dvd"))))
+            b.setVisible(made is not None if key == "keep" else key != action)
         self.choice_buttons["leave"].setText("Go back to the captured frame" if made else "Leave it as it is")
+        dvd = bool(self.fix_ctx.get("dvd"))
+        self.choice_buttons["dvd"].setEnabled(dvd and self.place is not None)
+        self.choice_buttons["dvd"].setToolTip(self.DVD_TIP if dvd else self.NO_DVD)
         spot = self._spot() is not None
         self.choice_buttons["before"].setEnabled(spot)
         self.choice_buttons["after"].setEnabled(spot)
@@ -1390,10 +1413,10 @@ class DeliveryReview(QDialog):
         answer = self._answer if frame in (self._answer.get("pictures") or {}) else {}
         self._view = {"pictures": dict(answer.get("pictures") or {}), "fixed": dict(answer.get("fixed") or {})}
         frames = int(self.fix_ctx.get("frames") or 0)
-        dlg = self._flip_window = Flip([], 0, self.fix_ctx["aspect"], self, frames=frames,
-                                       chosen=self._is_redrawn)
+        dlg = self._flip_window = Flip([], 0, self.fix_ctx["aspect"], self, frames=frames, chosen=self._way,
+                                       about=self._about, no_dvd="" if self.fix_ctx.get("dvd") else self.NO_DVD)
         dlg.more.connect(self._view_more)
-        dlg.redraw.connect(lambda n: self.redraw_frame(n))
+        dlg.decide.connect(lambda n, way: self.decide_frame(n, way))
         dlg.finished.connect(lambda _r: setattr(self, "_flip_window", None))
         if self._view["pictures"]:
             dlg.show_cells(self._view_cells(), frame, fixed=fixed)
@@ -1403,15 +1426,71 @@ class DeliveryReview(QDialog):
         dlg.open()
         return dlg
 
-    def _is_redrawn(self, n: int) -> bool:
+    WHOLE: ClassVar = ("interpolate", "dvd")             # the ways that give a whole new frame
+
+    def _way(self, n: int) -> str:
+        """How this whole frame is to be made, or \"\"."""
         r = self._row_for(n)
-        return r is not None and self.fix_table.cellWidget(r, 2).currentData() == "interpolate"
+        way = self.fix_table.cellWidget(r, 2).currentData() if r is not None else ""
+        return way if way in self.WHOLE else ""
+
+    def _about(self, n: int) -> str:
+        """Why the frame cannot be made in a way that was tried, unless another one is chosen."""
+        return "" if self._way(n) else " ".join(self._why_not(n, way, self._cannot[n, way]) for way in self.WHOLE if (n, way) in self._cannot)
+
+    def _why_not(self, n: int, way: str, problem: str) -> str:
+        if way == "dvd":
+            return f"Frame {n} cannot be taken from the DVD: {problem}."
+        return f"Frame {n} cannot be redrawn: {problem}. " + (
+            "" if (n, "dvd") in self._cannot else "Press “Use the DVD frame” to take it from there." if self.fix_ctx.get("dvd")
+            else "Copy the marked spot from the frame before or after it, or leave it as it is.")
+
+    def _refused(self, first: int, last: int, fix: dict, answer: dict) -> None:
+        """It turned out that a frame cannot be made as chosen. The choice is taken back: it stayed until CP346, and every frame
+        near it was then refused with it (S01E18, owner 2026-12-29). In a run, the frame chosen last is the one too many."""
+        way = fix["action"]
+        r = next((r for r, f in enumerate(self._rows()) if (f["first"], f["last"], f["action"], tuple(f.get("rect") or ()))
+                  == (first, last, way, tuple(fix.get("rect") or ()))), None)
+        if r is None:
+            return                                       # taken back by the person in the meantime
+        mine = [n for n in self._pressed if first <= n <= last]
+        n = mine[-1] if mine else last
+        self._cannot[n, way] = answer["problem"]
+        filling, self._filling = self._filling, True
+        try:
+            if first == last or not mine or fix.get("rect"):
+                self.fix_table.removeRow(r)
+                self._pressed = [k for k in self._pressed if not first <= k <= last]
+                if (made := self._made_at(first)) is not None:       # it stays as it was made before
+                    f = made["made"]
+                    self.add_fix(f["first"], f["last"], f["action"], f.get("rect"), f.get("src"), f.get("note", ""))
+                if self.place and first <= self.place["first"] <= last:
+                    self.place["last"] = self.place["first"]
+                self._after_choice(n)
+            else:
+                self._toggle_way(n, way, "")
+                self._after_choice(n)
+        finally:
+            self._filling = filling
+        self._update_fix_buttons()
+        self._show_place()
+        dlg = getattr(self, "_flip_window", None)
+        if dlg is not None:
+            dlg.note.setText(self._about(n))
+        elif self.place and first <= self.place["first"] <= last:
+            self.fix_note.setText(self._about(n))
+
+    def _rows(self) -> list[dict]:
+        try:
+            return self.fix_rows()
+        except FstkError:
+            return []
 
     def _view_cells(self) -> list[dict]:
         moments = {self.moments.item(i).data(Qt.ItemDataRole.UserRole)["frame"] for i in range(self.moments.count())}
         old = self._replaced()
         cells = flip_cells({**self._view, "fixed": {n: a for n, a in self._view["fixed"].items() if old.get(n, True) or
-                                                    self._is_redrawn(n)}}, 1, 0)
+                                                    self._way(n)}}, 1, 0)
         for c in cells:
             if old.get(c["frame"]) and c["frame"] in self._view["fixed"]:
                 c["label"] = f"Frame {c['frame']}, {'new' if c.get('fixed') else 'as captured'}"
@@ -1449,39 +1528,55 @@ class DeliveryReview(QDialog):
         self._view["fixed"].update(answer["fixed"])
         dlg.show_cells(self._view_cells())
 
-    def redraw_frame(self, n: int, note: str = BY_EYE) -> str:
-        """Choose this frame to be redrawn, or take the choice back. Frames next to each other are redrawn as one, from the
-        frames around all of them. Returns why not, or \"\"."""
-        why = self._toggle_redraw(n, note)
+    def decide_frame(self, n: int, way: str = "interpolate", note: str = BY_EYE) -> str:
+        """Choose how this frame is made anew (redrawn, or taken from the DVD), or take that choice back. Frames next to each
+        other are made as one, from the frames around all of them. Returns why not, or \"\"."""
+        why = self.NO_DVD if way == "dvd" and not self.fix_ctx.get("dvd") else self._toggle_way(n, way, note)
         dlg = getattr(self, "_flip_window", None)
         if why:
             if dlg is not None:
                 dlg.note.setText(why)
             return why
+        self._pressed = [k for k in self._pressed if k != n] + ([n] if self._way(n) else [])
+        self._cannot.pop((n, way), None)
         self._update_fix_buttons()
+        self._after_choice(n)
+        self._show_place()
+        return self._about(n)
+
+    def _after_choice(self, n: int) -> None:
+        """Shows what the choices for and around frame ``n`` have become."""
         if self.place:
             r = self._row_for(self.place["first"])
             if r is not None:
                 self.place["first"], self.place["last"] = (int(self.fix_table.item(r, c).text()) for c in (0, 1))
             elif self.place["last"] > self.place["first"]:
                 self.place["last"] = self.place["first"]
-        self._show_place()
+        dlg = getattr(self, "_flip_window", None)
         if dlg is None:
-            return ""
-        rows = [f for f in self.fix_rows() if f["action"] == "interpolate"]
-        held = {k for f in rows for k in range(f["first"], f["last"] + 1)}
-        self._view["fixed"] = {k: v for k, v in self._view["fixed"].items() if k in held and abs(k - n) > 3}
+            return
+        rows = [f for f in self._rows() if f["action"] == "interpolate" or self._from_dvd(f)]
+        held = {k: self._look_key(f["first"], f["last"], f) for f in rows for k in range(f["first"], f["last"] + 1)}
+        old = self._view.get("of", {})                   # a run that grew or shrank is drawn from other frames
+        self._view["fixed"] = {k: v for k, v in self._view["fixed"].items() if k in held and old.get(k, held[k]) == held[k]}
+        self._view["of"] = held
         dlg.show_cells(self._view_cells(), n)
+        dlg.note.setText("" if n not in held else self._making({"action": self._way(n)}) if n not in self._view["fixed"] else
+                         dlg.note.text())
+        if n not in held:
+            dlg.note.setText("It stays as it is.")
         for f in rows:
-            if f["first"] - 3 <= n <= f["last"] + 3:
+            if f["first"] - 3 <= n <= f["last"] + 3 and any(k not in self._view["fixed"] for k in range(f["first"], f["last"] + 1)):
                 key = self._look_key(f["first"], f["last"], f)
-                self._view_fix = key
-                self._ask(f["first"], f["last"], f)
-                if known := self.look.get(key):
+                known = self.look.get(key)
+                if known and known.get("refused"):
+                    self._refused(f["first"], f["last"], f, known)
+                    return
+                if known:
                     self._view_fixed(known, n)
-        dlg.note.setText("Drawing it…" if n in held and n not in self._view["fixed"] else dlg.note.text() if n in held else
-                         "It stays as it is.")
-        return ""
+                else:
+                    self._view_fixes.add(key)
+                    self._ask(f["first"], f["last"], f)
 
     def _view_fixed(self, answer: dict, n: int | None = None) -> None:
         dlg = getattr(self, "_flip_window", None)
@@ -1493,50 +1588,52 @@ class DeliveryReview(QDialog):
         self._view["fixed"].update(answer["fixed"])
         at = dlg.frame if n is None and dlg.cells else n
         dlg.show_cells(self._view_cells(), at, fixed=at in answer["fixed"])
-        dlg.note.setText("Chosen. This is how it will look; the arrow keys go back to the frame as it is. When you have chosen "
-                         "everything, close this view and press " + ("“Make the chosen frames again”." if self.frames else
-                         "“Make the episode again with these fixes…” in “Flagged frames”."))
+        if at in answer["fixed"]:
+            dlg.note.setText("Chosen. This is how it will look; the arrow keys go back to the frame as it is. When you have chosen "
+                             "everything, close this view and press " + ("“Make the chosen frames again”." if self.frames else
+                             "“Make the episode again with these fixes…” in “Flagged frames”."))
 
-    def _toggle_redraw(self, n: int, note: str) -> str:
+    def _toggle_way(self, n: int, way: str, note: str) -> str:
         total = int(self.fix_ctx.get("frames") or 0)
         if n < 1 or (total and n > total - 2):
-            return "The first and the last frame of the episode cannot be redrawn: there is no frame on one side."
+            return "The first and the last frame of the episode cannot be made anew: there is no frame on one side."
         try:
             rows = self.fix_rows()
         except FstkError as exc:
             return f"The list of fixes has a mistake: {exc}"
-        drawn = {k: f["note"] for f in rows if f["action"] == "interpolate" for k in range(f["first"], f["last"] + 1)}
-        others = [f for f in rows if f["action"] not in ("interpolate", "leave")]
-        if n in drawn:
-            del drawn[n]
+        whole = [f for f in rows if f["action"] in self.WHOLE and not f.get("rect")]
+        new = {k: (f["action"], f["note"]) for f in whole for k in range(f["first"], f["last"] + 1)}
+        others = [f for f in rows if f not in whole and f["action"] != "leave"]
+        if new.get(n, ("",))[0] == way:
+            del new[n]
         else:
             if any(f["first"] <= n <= f["last"] and f["last"] > f["first"] for f in others):
                 return "This frame is part of a longer range with another fix. Take that range out of the list first."
             others = [f for f in others if not f["first"] <= n <= f["last"]]
-            drawn[n] = note
-        near = [k for k in range(n - MAX_INTERPOLATE, n + MAX_INTERPOLATE + 1) if k in drawn]
+            new[n] = (way, note)
         runs: list[list[int]] = []
-        for k in sorted(drawn):
-            if runs and k == runs[-1][-1] + 1:
+        for k in sorted(new):
+            if runs and k == runs[-1][-1] + 1 and new[k][0] == new[k - 1][0]:
                 runs[-1].append(k)
             else:
                 runs.append([k])
         for run in runs:
-            if set(run) & set(near) and len(run) > MAX_INTERPOLATE:
+            if not run[0] - 1 <= n <= run[-1] + 1:
+                continue
+            if new[run[0]][0] == "interpolate" and len(run) > MAX_INTERPOLATE:
                 return (f"At most {MAX_INTERPOLATE} frames in a row can be redrawn: with more, nothing shows how the picture "
-                        "moved between.")
-            if any(f["first"] - 1 <= run[-1] and run[0] <= f["last"] + 1 for f in others):
+                        "moved between." + (" Use the DVD frame for them." if self.fix_ctx.get("dvd") else ""))
+            if run[0] - 1 in new or run[-1] + 1 in new or any(f["first"] - 1 <= run[-1] and run[0] <= f["last"] + 1 for f in others):
                 return "The frame next to it has another fix. Give both the same one, or take the other out of the list first."
-        self._filling = True
+        filling, self._filling = self._filling, True
         try:
             for r in reversed(range(self.fix_table.rowCount())):
-                f = rows[r]
-                if f["action"] == "interpolate" or f not in others:
+                if rows[r] in whole or rows[r] not in others:
                     self.fix_table.removeRow(r)
             for run in runs:
-                self.add_fix(run[0], run[-1], "interpolate", None, None, drawn[run[0]])
+                self.add_fix(run[0], run[-1], new[run[0]][0], None, None, new[run[0]][1])
         finally:
-            self._filling = False
+            self._filling = filling
         return ""
 
     def shown_frame(self) -> int | None:

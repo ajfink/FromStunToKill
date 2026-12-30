@@ -15,62 +15,81 @@ def scene(seed: int, w=384, h=242) -> np.ndarray:
     return cv2.normalize(img, None, 40, 215, cv2.NORM_MINMAX)
 
 
-def shift(img: np.ndarray, dx: int) -> np.ndarray:
-    return np.roll(img, dx, axis=1)
+def shot(seed: int, n: int, w=384, h=242, step=3) -> np.ndarray:
+    """Frame ``n`` of a slow pan across one scene."""
+    wide = scene(seed, w + 200, h)
+    return wide[:, step * n: step * n + w].copy()
 
 
-def make_case(gain=(0.94, 0.98, 1.03)):
-    """LD flanks of a cut and a DVD window where the LD lost one frame of shot A (scaled, tinted)."""
-    a, b = scene(10), scene(20)
-    a_frames = [shift(a, 3 * k) for k in range(6)]
-    b_frames = [shift(b, 3 * k) for k in range(6)]
-    ld_prev, truth, ld_next = a_frames[3], a_frames[4], b_frames[0]
-    dvd_seq = a_frames[:5] + b_frames[:6]            # truth sits between the flanks
-    g = np.array(gain, np.float32)
-
-    def to_dvd(f):
-        small = cv2.resize(f, (360, 240), interpolation=cv2.INTER_AREA)
-        return np.clip(small.astype(np.float32) / g, 0, 255).astype(np.uint8)   # the DVD is tinted the other way
-
-    return ld_prev, truth, ld_next, np.stack([to_dvd(f) for f in dvd_seq]), a_frames, b_frames
+def dvd_of(frames: list[np.ndarray], *, turn=0.12) -> np.ndarray:
+    """The same frames as a player shows the DVD: 29.97 a second (every fifth is the one before again), another width with
+    other edges, and the hue turned."""
+    c, s = np.cos(turn), np.sin(turn)
+    hue = np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]], np.float32) @ np.diag([0.94, 0.98, 1.03]).astype(np.float32)
+    out = []
+    for k, f in enumerate(frames):
+        small = cv2.resize(cv2.copyMakeBorder(f[:, 8:-4], 0, 0, 10, 6, cv2.BORDER_CONSTANT), (360, 240), interpolation=cv2.INTER_AREA)
+        out += [np.clip((small.astype(np.float32) - 120) @ hue.T + 118, 0, 255).astype(np.uint8)] * (2 if k % 4 == 3 else 1)
+    return np.stack(out)
 
 
-def test_flank_match_requires_two_apart_and_uniqueness():
-    ld_prev, _, ld_next, dvd, *_ = make_case()
-    d = np.stack([pr.desc48(f) for f in dvd])
-    m = pr.match_flanks(pr.desc48(ld_prev), pr.desc48(ld_next), d)
-    assert m is not None and (m.p, m.q, m.candidate) == (3, 5, 4)
-    # an LD pair that are adjacent on the DVD (no missing frame between them) is refused
-    adjacent = pr.match_flanks(pr.desc48(dvd[2]), pr.desc48(dvd[3]), d)
-    assert adjacent is None
+CUT = 10
+FILM = [shot(10, n) if n < CUT else shot(20, n) for n in range(20)]
 
 
-def test_borrowed_frame_is_scaled_and_colour_matched_to_the_ld_neighbour():
-    ld_prev, truth, ld_next, dvd, *_ = make_case()
-    got = pr.borrow_dvd_frame(ld_prev, ld_next, dvd)
-    assert got is not None and got.reference == "prev"
-    assert got.image.shape == truth.shape
-    assert got.image.dtype == np.uint16
-    err = np.abs(got.image[10:-10, 10:-10].astype(float) / 257 - truth[10:-10, 10:-10].astype(float)).mean()
-    assert err < 6.0, err                       # tint corrected (uncorrected error is ≈ 10+)
-    raw = cv2.resize(dvd[4], (truth.shape[1], truth.shape[0]))
-    raw_err = np.abs(raw[10:-10, 10:-10].astype(int) - truth[10:-10, 10:-10].astype(int)).mean()
-    assert err < raw_err
-    assert got.post_ncc >= pr.MIN_POST_NCC
+def ld_around(n: int, last: int | None = None, damage: bool = True) -> dict[int, np.ndarray]:
+    last = n if last is None else last
+    ld = {k: FILM[k].copy() for k in range(n - 3, last + 4)}
+    if damage:
+        for k in range(n, last + 1):
+            ld[k][100:112] = 255
+    return ld
+
+
+@pytest.mark.parametrize("n", [5, CUT - 1, CUT, 14])
+def test_the_dvd_frame_is_the_very_frame_also_at_a_cut(n):
+    got, why = pr.borrow_dvd_frame(ld_around(n), n, n, dvd_of(FILM))
+    assert got is not None, why
+    img = got.image.astype(float) / 257
+    assert got.image.dtype == np.uint16 and img.shape == FILM[n].shape
+    inside = np.s_[20:-20, 30:-30]
+
+    def off(k):
+        return np.abs(img[inside] - FILM[k][inside].astype(float)).mean()
+
+    assert off(n) < 3.0 and off(n) == min(off(k) for k in range(n - 3, n + 4)), [off(k) for k in range(n - 3, n + 4)]
+    assert np.abs(img[98:114, 30:-30] - FILM[n][98:114, 30:-30].astype(float)).mean() < 4.0           # the damage is gone
+
+
+def test_two_frames_across_a_cut_come_each_from_their_shot():
+    got, why = pr.borrow_dvd_frame(ld_around(CUT - 1, CUT), CUT - 1, CUT, dvd_of(FILM))
+    assert got is not None, why
+    for img, n in zip(got.images, (CUT - 1, CUT), strict=True):
+        assert np.abs(img[20:-20, 30:-30] / 257 - FILM[n][20:-20, 30:-30].astype(float)).mean() < 3.0
+
+
+def test_a_still_shot_is_no_reason_to_give_up():
+    film = [scene(10)] * 10 + [scene(20)] * 10
+    ld = {k: film[k] for k in range(5, 12)}
+    got, why = pr.borrow_dvd_frame(ld, 8, 8, dvd_of(film))
+    assert got is not None and np.abs(got.image[20:-20, 30:-30] / 257 - film[8][20:-20, 30:-30].astype(float)).mean() < 3.0, why
 
 
 def test_borrow_declines_when_the_dvd_has_no_such_frame():
-    ld_prev, _, ld_next, dvd, *_ = make_case()
-    unrelated = np.stack([cv2.resize(scene(50 + i), (360, 240)) for i in range(12)])
-    assert pr.borrow_dvd_frame(ld_prev, ld_next, unrelated) is None
+    other = dvd_of([shot(50, n) for n in range(20)])
+    got, why = pr.borrow_dvd_frame(ld_around(5), 5, 5, other)
+    assert got is None and why
+    got, why = pr.borrow_dvd_frame({5: FILM[5], 6: FILM[6]}, 5, 5, dvd_of(FILM))
+    assert got is None and "one side" in why
 
 
-def test_a_gap_borrow_needs_the_flanks_gap_plus_one_apart():
-    ld_prev, _, ld_next, dvd, a_frames, b_frames = make_case()
-    seq2 = [to for to in dvd]                        # one missing frame in `dvd`
-    d = np.stack([pr.desc48(f) for f in seq2])
-    assert pr.match_flanks(pr.desc48(ld_prev), pr.desc48(ld_next), d, gap=1) is not None
-    assert pr.match_flanks(pr.desc48(ld_prev), pr.desc48(ld_next), d, gap=2) is None
+def test_frames_are_followed_in_their_order():
+    like = np.zeros((4, 9))
+    for i, j in enumerate((2, 3, 5, 6)):
+        like[i, j] = 0.9
+    like[1, 7] = 1.0                                     # alike, but out of order
+    assert pr.follow(like, [1.0] * 4)[0] == [2, 3, 5, 6]
+    assert pr.follow(like[:, :3], [1.0] * 4) == ([], 0.0)
 
 
 def test_av_proxy_is_h264_8bit_with_aac_and_atomic(tmp_path):

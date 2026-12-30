@@ -44,4 +44,4 @@ def test_encode_accepts_vspipe_interrupted_only_after_serving_every_frame():
 def test_dvd_window_honours_pulldown_flags_so_frames_match_the_alignment_grid():
     script = dvd_window_script(Path("dvd.mkv"), 100, 108)
     assert "core.bs.VideoSource('dvd.mkv', rff=True)" in script
-    assert "Trim(src, 100, 108)" in script
+    assert "Trim(src, 100, min(108, src.num_frames - 1))" in script

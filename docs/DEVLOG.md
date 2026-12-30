@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP345 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP346 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP340 (CP337 to CP340 pushed 2026-12-29 at the owner's request; one test failed on Windows and macOS, see CP341; CP335 and CP336 pushed 2026-12-29, CI green on all three systems; CP333 and CP334 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP330–332 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP327–329 pushed 2026-12-28 at the owner's request; CP318–326 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP346 (Claude): "Use the DVD frame" beside every "Redraw this frame", and it finds the frame (ADR 0055); a refused frame holds up no other.
 - CP345 (Claude): credits are cleaned to the last letter, and nothing of the scene is taken for one.
 - CP344 (Claude): the Redrawn frames tab lists the frames of the file that plays; a quick camera move is no longer taken for a cut.
 - CP343 (Claude): flagged frames can be looked at before the encode, and once more after they are made again (ADR 0054).
@@ -6100,3 +6101,12 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - A remake does not need a new scan for this: the cards' pictures have checksums, and changed ones are encoded again. "Restart from here" on "Finish the picture".
 - Owner on review: flagged frames are decided one by one; no "redraw all in this scene".
 - Unit tests of the cards and the real letter, mending and remake tests passed; the full suite was run after CP343, the unit tests after CP344.
+
+## CP346 — a frame at a cut (2026-12-30)
+
+- **Owner (S01E18, Mac, CP340):** after a frame at the edge of a scene was refused, no other frame could be chosen; and "Use DVD frame" belongs wherever "Redraw frame" is.
+- **Stuck:** the refused frame stayed in the list. A neighbor was joined with it and refused too; a frame up to three away got its message instead of its own picture. Now a choice that cannot be made is taken back with the reason (`reviews._refused`), also one kept from before; a message stays with its frame.
+- **"Use the DVD frame"** is in the large view and in the tab, for every frame, with the result shown there. Without a lined-up DVD the button is gray and says why.
+- **It hardly ever worked:** see ADR 0055. The old search found 2 of 54 frames beside a cut in S01E15, the new one 53.
+- `Look`: what a person chose is made even when he goes on to the next frame, and nothing is made twice at a time.
+- Tests: 1,602 unit tests passed, 2 skipped (Linux); new real-tools test `test_dvd_frame_fix.py` through a telecined MPEG-2 DVD; mending, letters and quick remake passed on CP345. Not yet tried on a whole episode.

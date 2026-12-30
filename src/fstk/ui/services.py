@@ -3223,6 +3223,23 @@ class Services:
 
         return ScriptFrames(VapourSynth.from_profile(self.profile))
 
+    def dvd_finder(self, episode: str | EpisodeId) -> Any:
+        """(first, last, pictures, crop) → the DVD's frames for that place, for a look at them before they are chosen."""
+        def find(first: int, last: int, pictures: dict, crop: tuple[int, int]) -> tuple[Any, str]:
+            import tempfile
+
+            from fstk.stages.dvdborrow import dvd_borrow
+
+            ctx = self._ctx(episode)
+            m = ctx.manifest
+            if not ctx.artifact_path("dvd", m).is_file():
+                raise FstkError("the DVD's file cannot be reached from this computer")
+            with tempfile.TemporaryDirectory(prefix="fstk-look-") as work:
+                return dvd_borrow(ctx, Path(work), first, last, pictures, head=int(m.require("video.head_trim")),
+                                  pad=int(m.require("audio.pad_frames")), origin=crop)
+
+        return find
+
     @staticmethod
     def _marked_spots(m, reports: Path) -> dict[int, list[tuple[int, int, int, int]]]:
         """Where the quality check saw something, per delivered frame (x, y, w, h in the full picture): only the likely

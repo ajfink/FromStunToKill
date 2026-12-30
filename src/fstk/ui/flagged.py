@@ -27,7 +27,8 @@ KEEP = 40                    # looks kept in memory: seven frames are about 8 MB
 
 class Look(QObject):
     """Reads what a person asks to see, newest wish first. ``ready`` brings (key, answer) back on the window's thread;
-    the answer has ``pictures`` {frame: array}, ``fixed`` {frame: array}, ``made`` and ``problem``."""
+    the answer has ``pictures`` {frame: array}, ``fixed`` {frame: array}, ``made``, ``problem`` and ``refused`` (the problem
+    stays however often it is tried)."""
 
     ready = Signal(object, object)
 
@@ -35,6 +36,7 @@ class Look(QObject):
         super().__init__(parent)
         self._known: OrderedDict = OrderedDict()
         self._wish: list = []
+        self._now: object = None                         # what is being read
         self._go = threading.Condition()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -42,13 +44,14 @@ class Look(QObject):
     def get(self, key):
         return self._known.get(key)
 
-    def ask(self, key, work, *, soon: bool = True) -> None:
-        """``work()`` gives the answer. ``soon`` False: only when nothing else is wanted (the next frame in the list)."""
+    def ask(self, key, work, *, soon: bool = True, keep: bool = False) -> None:
+        """``work()`` gives the answer. ``soon`` False: only when nothing else is wanted (the next frame in the list).
+        ``keep``: later wishes do not take its place (what a person chose is made, also when he goes on to the next frame)."""
         with self._go:
-            if self._stop.is_set() or key in self._known:
+            if self._stop.is_set() or key in self._known or key == self._now:
                 return
-            self._wish = [w for w in self._wish if w[0] != key and (not soon or not w[2])]
-            self._wish.insert(0 if soon else len(self._wish), (key, work, soon))
+            self._wish = [w for w in self._wish if w[0] != key and (not soon or not w[2] or w[3])]
+            self._wish.insert(0 if soon else len(self._wish), (key, work, soon, keep))
             if self._thread is None:
                 self._thread = threading.Thread(target=self._run, name="look-at-frames", daemon=True)
                 self._thread.start()
@@ -70,7 +73,8 @@ class Look(QObject):
                     self._go.wait()
                 if self._stop.is_set():
                     return
-                key, work, _soon = self._wish.pop(0)
+                key, work, _soon, _keep = self._wish.pop(0)
+                self._now = key
             try:
                 answer = work()
             except Exception as exc:                     # shown in the window, never raised in a thread
@@ -79,7 +83,8 @@ class Look(QObject):
             if self._stop.is_set():
                 return
             with self._go:
-                if not answer.get("problem"):
+                self._now = None
+                if not answer.get("problem") or answer.get("refused"):
                     self._known[key] = answer
                     while len(self._known) > KEEP:
                         self._known.popitem(last=False)
@@ -90,7 +95,7 @@ class Look(QObject):
 
 
 def read(ffmpeg, video: str, first: int, last: int, frames: int, fps: float, fix: dict | None, crop: tuple[int, int],
-         have: dict | None = None, cancel=None, made: dict | None = None) -> dict:
+         have: dict | None = None, cancel=None, made: dict | None = None, dvd=None) -> dict:
     """What ``Look`` runs: the frames around a range, and the range with ``fix``. ``have``: pictures already read. ``made``:
     what ``as_made`` needs, for frames that were made again already."""
     pictures = dict(have or {})
@@ -103,9 +108,9 @@ def read(ffmpeg, video: str, first: int, last: int, frames: int, fps: float, fix
     if fix:
         out["fixed"], out["made"] = {}, ""
         try:
-            out["fixed"], out["made"] = look.with_fix(pictures, fix, crop)
+            out["fixed"], out["made"] = look.with_fix(pictures, fix, crop, dvd)
         except Exception as exc:                         # the frames themselves are still worth seeing
-            out["problem"] = str(exc)
+            out["problem"], out["refused"] = str(exc), isinstance(exc, look.NotPossible)
     return out
 
 
@@ -206,15 +211,19 @@ class Row(QWidget):
 
 class Flip(QDialog):
     """One picture at a time, large. The arrow keys flip through them in place, which shows a bad frame at once. Any frame can
-    be chosen to be redrawn here, flagged or not (owner, 2026-12-29), and the frames go on in both directions."""
+    be chosen to be redrawn here or taken from the DVD, flagged or not (owner, 2026-12-29), and the frames go on in both
+    directions. ``chosen``: the way chosen for a frame, or "". ``about``: what there is to say about a frame.``no_dvd``: why
+    the DVD cannot be used, or ""."""
 
-    redraw = Signal(int)         # the button was pressed for this frame
+    decide = Signal(int, str)    # a button was pressed for this frame: "interpolate" or "dvd"
     more = Signal(int)           # this frame is wanted and not among the pictures yet
 
-    def __init__(self, cells: list[dict], at: int, aspect: float, parent=None, *, frames: int = 0, chosen=lambda _n: False):
+    def __init__(self, cells: list[dict], at: int, aspect: float, parent=None, *, frames: int = 0, chosen=lambda _n: "",
+                 about=lambda _n: "", no_dvd: str = ""):
         super().__init__(parent)
         self.setWindowTitle("Flip through the frames")
-        self.cells, self.at, self.frames, self._chosen = cells, at, frames, chosen
+        self.cells, self.at, self.frames, self._chosen, self._about = cells, at, frames, chosen, about
+        self._no_dvd = no_dvd
         self._wanted: int | None = None
         self._wanted_fixed = False
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
@@ -229,19 +238,24 @@ class Flip(QDialog):
         self.redraw_button = QPushButton("Redraw this frame")
         self.redraw_button.setToolTip("Draw this whole frame anew from the good frames on either side (RIFE), whether it was flagged "
                                       "or not. Up to three frames in a row. The result appears here after the frame.")
-        self.redraw_button.clicked.connect(lambda: self.cells and self.redraw.emit(self.frame))
-        self.redraw_button.setVisible(frames > 0)
+        self.dvd_button = QPushButton("Use the DVD frame")
+        self.dvd_button.setToolTip(no_dvd or "Take this whole frame from the DVD, laid on the LaserDisc's picture and matched in color. "
+                                   "The way for a frame at a cut, which cannot be redrawn. The result appears here after the frame.")
+        for b, way in ((self.redraw_button, "interpolate"), (self.dvd_button, "dvd")):
+            b.clicked.connect(lambda _c=False, way=way: self.cells and self.decide.emit(self.frame, way))
+            b.setVisible(frames > 0)
         self.note = QLabel("")
         self.note.setWordWrap(True)
         close = QPushButton("Close")
         close.setToolTip("Close this view.")
         close.clicked.connect(self.accept)
-        for b in (self.back, self.forward, self.redraw_button, close):
+        for b in (self.back, self.forward, self.redraw_button, self.dvd_button, close):
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)          # the arrow keys belong to the pictures
         bar = QHBoxLayout()
         bar.addWidget(self.back)
         bar.addWidget(self.forward)
         bar.addWidget(self.redraw_button)
+        bar.addWidget(self.dvd_button)
         bar.addWidget(QLabel("Arrow keys: flip through the frames"))
         bar.addStretch(1)
         bar.addWidget(close)
@@ -270,7 +284,7 @@ class Flip(QDialog):
     def step(self, by: int) -> None:
         if not self.cells:
             self.picture.show_cells([], self._aspect, "Reading the frames…")
-            for b in (self.back, self.forward, self.redraw_button):
+            for b in (self.back, self.forward, self.redraw_button, self.dvd_button):
                 b.setEnabled(False)
             return
         to = self.at + by
@@ -284,8 +298,13 @@ class Flip(QDialog):
         self.picture.show_cells([{**self.cells[self.at], "marks": []}], self._aspect)
         self.back.setEnabled(self.at > 0 or (self.frames > 0 and self.cells[0]["frame"] > 0))
         self.forward.setEnabled(self.at < len(self.cells) - 1 or self.cells[-1]["frame"] < self.frames - 1)
+        way = self._chosen(self.frame)
         self.redraw_button.setEnabled(True)
-        self.redraw_button.setText("Do not redraw it" if self._chosen(self.frame) else "Redraw this frame")
+        self.redraw_button.setText("Do not redraw it" if way == "interpolate" else "Redraw this frame")
+        self.dvd_button.setEnabled(not self._no_dvd)
+        self.dvd_button.setText("Do not use the DVD frame" if way == "dvd" else "Use the DVD frame")
+        if by:
+            self.note.setText(self._about(self.frame))   # what was said about another frame would be read as being about this one
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):

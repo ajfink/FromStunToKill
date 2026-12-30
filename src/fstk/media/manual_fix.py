@@ -9,9 +9,9 @@ nothing ever patches an encoded file. Actions, by how wide the defect is:
 ``ld-patch``      a rectangle of 1+ frames copied from the clean LD frame just outside the range (``src`` −1 =
                   the frame before, +1 = after). Real LD pixels; over several frames the patched area's grain
                   is frozen, which the review preview shows.
-``dvd``           whole frames, or only a rectangle, taken from the DVD: found by matching the LD frames either
-                  side in the aligned DVD window, registered to the LD raster and color-matched to the LD
-                  neighbor (v38's PAD-borrow method). Opt-in only, never automatic (owner decision 2026-11-22).
+``dvd``           whole frames, or only a rectangle, taken from the DVD: laid on the LD raster, found by following
+                  the LD frames on both sides through the DVD's, and matched in color. Works beside a cut, where
+                  nothing can be redrawn. Opt-in only, never automatic (owner decision 2026-11-22).
 ``leave``         reviewed and left as captured (recorded so the report says so).
 
 Frame numbers are those of the delivered episode (after trims); rectangles are in the chain's full raster

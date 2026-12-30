@@ -102,9 +102,14 @@ def spot(rects: list[tuple[int, int, int, int]], width: int, height: int) -> tup
     return x0, y0, x1 - x0, y1 - y0
 
 
-def with_fix(pictures: dict[int, np.ndarray], fix: dict, crop: tuple[int, int]) -> tuple[dict[int, np.ndarray], str]:
+class NotPossible(ToolError):
+    """This frame cannot be made this way, whatever is tried again."""
+
+
+def with_fix(pictures: dict[int, np.ndarray], fix: dict, crop: tuple[int, int], dvd=None) -> tuple[dict[int, np.ndarray], str]:
     """The fixed frames as they would look, tried on the finished file's frames, and what made them. ``crop``: columns and
-    rows cut from the left and top of the full picture, which a fix's rectangle is counted in."""
+    rows cut from the left and top of the full picture, which a fix's rectangle is counted in. ``dvd``: (first, last,
+    pictures, crop) → the DVD's frames for that place, or why not (``Services.dvd_finder``)."""
     f = mf.Fix.from_dict(fix)
     before, after = pictures.get(f.first - 1), pictures.get(f.last + 1)
     if f.action == mf.LD_PATCH and f.rect is not None:
@@ -119,6 +124,19 @@ def with_fix(pictures: dict[int, np.ndarray], fix: dict, crop: tuple[int, int]) 
                 out[n] = pictures[n].copy()
                 out[n][ys, xs] = source[ys, xs]
         return out, "copied from the frame " + ("before" if f.src == -1 else "after")
+    if f.action == mf.DVD and dvd is not None and f.length <= MOST_BETWEEN:
+        got, why = dvd(f.first, f.last, pictures, crop)
+        if got is None:
+            raise NotPossible(why)
+        out = {f.first + i: (img >> 8).astype(np.uint8) for i, img in enumerate(got.images)}
+        if f.rect is not None:
+            x, y = max(0, f.rect[0] - crop[0]), max(0, f.rect[1] - crop[1])
+            for n, img in out.items():
+                whole = pictures[n].copy()
+                part = slice(y, max(0, f.rect[1] - crop[1] + f.rect[3])), slice(x, max(0, f.rect[0] - crop[0] + f.rect[2]))
+                whole[part] = img[part]
+                out[n] = whole
+        return out, "taken from the DVD, its colors matched to the LaserDisc's"
     if f.action != mf.INTERPOLATE:
         return {}, ""
     from fstk.media import frame_replace, rife
@@ -128,7 +146,7 @@ def with_fix(pictures: dict[int, np.ndarray], fix: dict, crop: tuple[int, int]) 
     if f.length > mf.MAX_INTERPOLATE:
         raise ToolError(f"at most {mf.MAX_INTERPOLATE} frames in a row can be redrawn")
     if not frame_replace.same_shot(pictures, f.first, f.last):
-        raise ToolError("the frames on either side are from different shots, so this one cannot be redrawn from them")
+        raise NotPossible("it is at a cut, and the frames on either side are from different shots")
     with tempfile.TemporaryDirectory(prefix="fstk-look-") as work:
         drawn = rife.between(before.astype(np.uint16) * 257, after.astype(np.uint16) * 257, f.length, work=Path(work))
     return {f.first + i: (img >> 8).astype(np.uint8) for i, img in enumerate(drawn)}, f"redrawn by {rife.NAME}"

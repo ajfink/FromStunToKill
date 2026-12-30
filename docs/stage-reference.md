@@ -364,7 +364,7 @@ One sequential pass over the chain: levels, grain, chroma noise, dropouts, activ
 
 - tools: ffmpeg, vapoursynth
 - resource: compute
-- human review: —
+- human review: flagged-frames (only when frames look damaged, or when frames were made again as a person asked)
 - requires: value:video.frames, artifact:encode_script
 - writes: quality.crop, quality.sar, quality.dar, quality.dropouts_found, quality.dropouts_fixed, quality.chroma_denoise
 - artifacts: finish_script, quality_fixes, quality_video_report, lossless_intermediate, lossless_script

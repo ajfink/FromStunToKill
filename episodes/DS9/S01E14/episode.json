@@ -3,7 +3,7 @@
  "episode": "DS9:S01E14",
  "title": "The Storyteller",
  "app": "CP340",
- "written_utc": "2026-12-30T00:54:16.550227+00:00",
+ "written_utc": "2026-12-30T03:53:41.720057+00:00",
  "source": {
   "archive_item": "DS9-S01E14-LaserDisc-Copies",
   "archive_url": "https://archive.org/details/DS9-S01E14-LaserDisc-Copies",
@@ -113,7 +113,21 @@
  "choices": {
   "mode.copies": 6,
   "mode.dvd_reference_available": true,
-  "mode.lossless_intermediate": true
+  "mode.lossless_intermediate": true,
+  "video.manual_fixes": [
+   {
+    "action": "interpolate",
+    "first": 24874,
+    "last": 24874,
+    "note": "chosen by eye in the final review"
+   },
+   {
+    "action": "interpolate",
+    "first": 60769,
+    "last": 60769,
+    "note": "chosen by eye in the final review"
+   }
+  ]
  },
  "measured": {
   "audio.asetrate": 44100.246337695935,
@@ -339,13 +353,13 @@
   "qc.av_constant_ms": -3.3210209459596576,
   "qc.av_rms_ms": 7.49717765789312,
   "qc.av_slope_ppm": 2.2650844349710297,
-  "qc.delivered_bytes": 29216866212,
+  "qc.delivered_bytes": 29216806553,
   "qc.fiveone_md5": "ba1cd510e77073c5c4e82c77964b1e38",
   "qc.full_decode_errors": 0,
   "qc.ld_audio_md5": "b342c4f132ba9fd0aceb6251c51c44c3",
   "qc.srt_md5": "91660fc64c04b4e1829a846e6e91203f",
   "qc.track_offset_ms": 5.524526382641023,
-  "qc.video_md5": "1637f88420c434990923bb1bf1424626",
+  "qc.video_md5": "f7afbb2acaaef4fae867c5f0c6c84691",
   "quality.audio_events_found": 170658,
   "quality.audio_repaired": 4288,
   "quality.chroma_denoise": "mvtools-degrain2 thsadc 300",
@@ -357,7 +371,7 @@
   },
   "quality.dar": "406943:312480",
   "quality.dropouts_fixed": 13137,
-  "quality.dropouts_found": 315069,
+  "quality.dropouts_found": 315041,
   "quality.fiveone_lufs": -26.7,
   "quality.ld_lra": 13.0,
   "quality.ld_lufs": -22.6,
@@ -384,6 +398,20 @@
   "video.head_trim": 1225,
   "video.hybrid_seconds": 3.84,
   "video.inserts": 4,
+  "video.manual_fixes": [
+   {
+    "action": "interpolate",
+    "first": 24874,
+    "last": 24874,
+    "note": "chosen by eye in the final review"
+   },
+   {
+    "action": "interpolate",
+    "first": 60769,
+    "last": 60769,
+    "note": "chosen by eye in the final review"
+   }
+  ],
   "video.repair_frames": 1357,
   "video.repair_pct": 1.6309116038699598,
   "video.system": "NTSC",
@@ -427,22 +455,23 @@
    "step": "encode",
    "stage": "encode-final",
    "status": "passed",
-   "seconds": 900
+   "seconds": 54,
+   "note": "12 frame(s) differ from S01E14-23.976-padfixed-video-r2.mkv: they were encoded, the other 65327 copied from it and compared frame by frame"
   },
   {
    "job": "delivery",
    "step": "episode-report",
    "stage": "episode-report",
    "status": "passed",
-   "seconds": 10
+   "seconds": 3
   },
   {
    "job": "delivery",
    "step": "frame-fixes",
    "stage": "frame-fixes",
    "status": "passed",
-   "seconds": 0,
-   "note": "no frame fixes chosen in the final review: the picture is passed on unchanged"
+   "seconds": 68,
+   "note": "2 frame fix(es) applied"
   },
   {
    "job": "delivery",
@@ -456,14 +485,14 @@
    "step": "qc",
    "stage": "qc-report",
    "status": "passed",
-   "seconds": 605
+   "seconds": 496
   },
   {
    "job": "delivery",
    "step": "remux",
    "stage": "remux",
    "status": "passed",
-   "seconds": 166
+   "seconds": 158
   },
   {
    "job": "delivery",
@@ -491,8 +520,8 @@
    "step": "video-quality",
    "stage": "video-quality",
    "status": "passed",
-   "seconds": 2483,
-   "note": "lossless intermediate chain-lossless-ds9-s01e14-20261229t234450.mkv: the encode reads it instead of the chain"
+   "seconds": 157,
+   "note": "only 2 frame(s) had changed: they and their neighbors were looked at again, the rest is kept from the last whole scan; lossless intermediate chain-lossless-ds9-s01e14-20261229t234450.mkv: the encode reads it instead of the chain"
   },
   {
    "job": "delivery",

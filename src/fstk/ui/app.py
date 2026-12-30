@@ -1574,6 +1574,18 @@ class MainWindow(QMainWindow):
             self.review_spots.set_spots(None, [])
             self._show_picture(None)
             return
+        if p.review == self.services.FRAMES:
+            self.review_headline.setText(headline_html("LOOK", summary or "Look at the frames.", "info"))
+            self.review_detail.setPlainText(
+                "Each frame is shown among the frames around it. Keep it, or have it made again; what was made again is shown to "
+                "you before the episode is finished.\n\n" + self.review_detail.toPlainText())
+            self.approve.setText("Look at the frames…")
+            self.reject.setEnabled(False)
+            self.review_how.setText("")
+            self.review_timeline.setVisible(False)
+            self.review_spots.set_spots(None, [])
+            self._show_picture(None)
+            return
         if view:
             full = f"{name}: {without_verdict(view.get('headline', ''), view.get('verdict', ''))}"
             spots = [s for s in view.get("spots", []) if s.get("views")]
@@ -1675,6 +1687,9 @@ class MainWindow(QMainWindow):
             return
         if p.review == "delivery":   # delivery decisions go through the QC review window
             self.open_delivery_review()
+            return
+        if p.review == self.services.FRAMES:
+            self.open_frames_review()
             return
         name = self.REVIEW_NAMES.get(p.review, p.review)
         title, label, text = self.decision_prompt(p, decision)
@@ -2450,6 +2465,9 @@ class MainWindow(QMainWindow):
         if pending[0].review == "delivery":
             self.open_delivery_review()
             return
+        if pending[0].review == self.services.FRAMES:
+            self.open_frames_review()
+            return
         self.tabs.setCurrentWidget(self.review_page)
         self.reviews.setCurrentRow(0)
 
@@ -2908,6 +2926,46 @@ class MainWindow(QMainWindow):
         dlg.decided.connect(self.on_delivery_decided)
         dlg.open()
         return dlg
+
+    def open_frames_review(self):
+        """The look at the flagged frames, and at those made again, before the encode (ADR 0054)."""
+        from fstk.ui.reviews import DeliveryReview
+
+        pending = self.services.frames_review(self.episode) if self.episode else None
+        if pending is None:
+            return None
+        LOG.info("action look-at-frames episode=%s", self.episode)
+        dlg = DeliveryReview(self.services, self.episode, actor=self.actor, parent=self, frames=pending)
+        dlg.preview_ready.connect(self.run_preview)
+        dlg.decided.connect(lambda path, p=pending: self.on_frames_decided(path, p))
+        dlg.open()
+        return dlg
+
+    def on_frames_decided(self, path: str, p) -> None:
+        import json
+
+        self.append_log(f"decision on the frames recorded: {path}")
+        self.show_episode(self.episode)
+        self.raise_()
+        self.activateWindow()
+        good = json.loads(Path(path).read_text(encoding="utf-8")).get("decision") == "APPROVED"
+        if self._queue_runs_job(p.job):                  # the run sees it by itself
+            self.set_banner("The frames are approved; the run goes on with this picture." if good else
+                            "Your frames are being made again. When they are done, you can look at them here.", "good")
+        elif good and self._job_is_done(p.job):
+            self.set_banner("The frames are approved. Nothing runs again.", "good")
+        else:
+            self.continue_job(p.job, what="Frames approved" if good else "Your frames are made again", step=p.step if good else "")
+
+    def _queue_runs_job(self, job: str) -> bool:
+        from fstk.workflow.queue import RUNNING
+
+        try:
+            item = self.services.queue_item(self.episode)
+        except (FstkError, OSError, ValueError):
+            item = None
+        return (item is not None and item.status == RUNNING and str(item.job or "") == job) or \
+            (self.thread is not None and bool(self._running_plan) and Path(self._running_plan).parent.name == job)
 
     def run_from_window(self, path: str, what: str, dlg=None) -> None:
         """A review window decided something that needs work: close it, start (or queue) the work, show it."""

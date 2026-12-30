@@ -1,6 +1,6 @@
 # Quality report: DS9:S01E14 The Storyteller
 
-**Verdict: REVIEW**  (pass 17, note 10, flag 1, fail 0)
+**Verdict: REVIEW**  (pass 17, note 12, flag 1, fail 0)
 
 | Area | Check | Status | Detail |
 |---|---|---|---|
@@ -13,8 +13,8 @@
 | Geometry | active area / aspect lock | PASS | crop {'bottom': 0, 'left': 14, 'right': 8, 'top': 4}, SAR 1091:1302, DAR 406943:312480 |
 | Chroma | chroma cleanup | PASS | MVTools Degrain2 on chroma, luma untouched: color noise 1.033 → 0.597 (-42.2%), still-area color flicker 1.335 → 0.513 (-61.6%), on 2 frames |
 | Chroma | cross-color (color activity at luma detail, above the color noise) | NOTE | 0.316 codes above flat areas (ratio 1.241, which falls as color noise rises) |
-| Dropouts | one-frame defects (fstk's detector, finished frames) | NOTE | 315,069 found where a pixel differs from both neighboring frames while they agree (dropouts, film dirt, sparkle, some motion); 13,137 concealed from a neighboring frame, 275,387 left as they are; 19 of those look like real disc dropouts; 27,691 more lie in the rows and columns that are cut off (the disc's caption signal), and do not count |
-| Dropouts | dark dots in bright letters and windows | NOTE | 31,220 pixels mended in 1,859 frames, from the frames and lines around |
+| Dropouts | one-frame defects (fstk's detector, finished frames) | NOTE | 315,041 found where a pixel differs from both neighboring frames while they agree (dropouts, film dirt, sparkle, some motion); 13,137 concealed from a neighboring frame, 275,359 left as they are; 17 of those look like real disc dropouts; 27,694 more lie in the rows and columns that are cut off (the disc's caption signal), and do not count |
+| Dropouts | dark dots in bright letters and windows | NOTE | 31,216 pixels mended in 1,858 frames, from the frames and lines around |
 | Dropouts | letters of credits and titles | NOTE | 45 cards in 2,240 frames: each letter from all frames of its card |
 | Grain | grain texture (residual std, flat areas) | NOTE | fine_over_coarse 0.5777, samples 2723, std 1.7758 |
 | Grain | finishing proof (luma/grain preserved outside fixes) | PASS | luma bit-identical outside fixes; grain retained |
@@ -32,11 +32,13 @@
 | Delivered stream | sample_aspect_ratio | PASS | 13440:16039 (expected 1091:1302) |
 | Delivered stream | display_aspect_ratio | PASS | 56:43 (expected 406943:312480) |
 | Source chain | stack master is lossless (single lossy generation) | PASS | ffv1 (expected ffv1) |
+| Operator fixes | frames 24874..24874 | NOTE | redrawn from the LD frames either side by RIFE 4.25; grain 0.862 of the neighbor's: chosen by eye in the final review |
+| Operator fixes | frames 60769..60769 | NOTE | redrawn from the LD frames either side by RIFE 4.25; grain 0.871 of the neighbor's: chosen by eye in the final review |
 
 ## Moments worth a look
 
 - 1.0 s: audio click left as captured
-- 5.4 s: audio click left as captured
+- 5.6 s: audio click left as captured
 - 159.8 s: likely disc dropout left as captured (the lines around it are not found again well enough (10.8 codes))
 - 162.8 s: likely disc dropout left as captured (the lines around it are not found again well enough (8.5 codes))
 - 165.1 s: likely disc dropout left as captured (the lines around it are not found again well enough (7.9 codes))
@@ -45,12 +47,10 @@
 - 654.1 s: 23 ms of silence no capture could fill
 - 731.1 s: likely disc dropout left as captured (in two frames in a row; the lines around it are not found again well enough (5.7 codes))
 - 1026.8 s: likely disc dropout left as captured (the lines around it are not found again well enough (7.2 codes))
-- 1037.5 s: likely disc dropout left as captured (the lines around it are not found again well enough (8.5 codes))
 - 1856.1 s: likely disc dropout left as captured (the lines around it are not found again well enough (5.0 codes))
 - 1973.1 s: likely disc dropout left as captured (in two frames in a row; the lines around it are not found again well enough (4.3 codes))
 - 2491.5 s: likely disc dropout left as captured (the lines around it are not found again well enough (8.3 codes))
 - 2510.0 s: likely disc dropout left as captured (the lines around it are not found again well enough (9.6 codes))
-- 2534.6 s: likely disc dropout left as captured (the lines around it are not found again well enough (7.5 codes))
 - 2539.1 s: likely disc dropout left as captured (the lines around it are not found again well enough (18.2 codes))
 
-Contact sheet: episode-contact-20261230t005406.png
+Contact sheet: episode-contact-20261230t035338.png

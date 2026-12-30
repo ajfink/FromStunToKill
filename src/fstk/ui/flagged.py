@@ -89,20 +89,45 @@ class Look(QObject):
                 return
 
 
-def read(ffmpeg: str, video: str, first: int, last: int, frames: int, fps: float, fix: dict | None, crop: tuple[int, int],
-         have: dict | None = None, cancel=None) -> dict:
-    """What ``Look`` runs: the frames around a range, and the range with ``fix``. ``have``: pictures already read."""
+def read(ffmpeg, video: str, first: int, last: int, frames: int, fps: float, fix: dict | None, crop: tuple[int, int],
+         have: dict | None = None, cancel=None, made: dict | None = None) -> dict:
+    """What ``Look`` runs: the frames around a range, and the range with ``fix``. ``have``: pictures already read. ``made``:
+    what ``as_made`` needs, for frames that were made again already."""
     pictures = dict(have or {})
     if not pictures:
         for a, n in look.runs(look.shown(first, last, frames)):
             pictures.update({a + i: img for i, img in enumerate(look.grab(ffmpeg, Path(video), a, n, fps, cancel=cancel))})
     out = {"pictures": pictures, "fixed": {}, "made": "", "problem": ""}
+    if made and not have:
+        out = as_made(out, made["captured"], made["edges"])
     if fix:
+        out["fixed"], out["made"] = {}, ""
         try:
             out["fixed"], out["made"] = look.with_fix(pictures, fix, crop)
         except Exception as exc:                         # the frames themselves are still worth seeing
             out["problem"] = str(exc)
     return out
+
+
+def as_made(answer: dict, captured: dict[int, str], edges: tuple[int, int, int, int]) -> dict:
+    """Frames that were made again are in the picture already: they count as the fixed ones, and beside them goes the frame
+    as it was captured (``captured``: files of the whole picture; ``edges``: what is cut off left, top, right, bottom)."""
+    from PIL import Image
+
+    pictures, fixed = dict(answer["pictures"]), dict(answer["fixed"])
+    for n, path in captured.items():
+        if n not in pictures:
+            continue
+        try:
+            with Image.open(path) as im:
+                old = np.asarray(im.convert("RGB"))
+        except OSError:
+            continue
+        left, top, right, bottom = edges
+        old = old[top:old.shape[0] - bottom, left:old.shape[1] - right]
+        if old.shape == pictures[n].shape:
+            pictures[n], fixed[n] = old, pictures[n]
+    return {**answer, "pictures": pictures, "fixed": fixed}
 
 
 def image(a: np.ndarray) -> QImage:
@@ -191,6 +216,8 @@ class Flip(QDialog):
         self.setWindowTitle("Flip through the frames")
         self.cells, self.at, self.frames, self._chosen = cells, at, frames, chosen
         self._wanted: int | None = None
+        self._wanted_fixed = False
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
         self.picture = Row(560)
         self.picture.setToolTip("The frame at the largest size that fits. Use the arrow keys to flip through the frames.")
         self._aspect = aspect
@@ -232,7 +259,7 @@ class Flip(QDialog):
     def show_cells(self, cells: list[dict], frame: int | None = None, *, fixed: bool = False) -> None:
         """Other pictures (more frames, or a fix that was made): stays at the frame shown, or goes to ``frame``."""
         if self._wanted is not None and any(c["frame"] == self._wanted for c in cells):
-            frame, self._wanted = self._wanted, None
+            frame, fixed, self._wanted, self._wanted_fixed = self._wanted, self._wanted_fixed, None, False
         elif frame is None and self.cells:
             frame, fixed = self.frame, self.cells[self.at].get("fixed", False)
         self.cells = cells
@@ -242,7 +269,7 @@ class Flip(QDialog):
 
     def step(self, by: int) -> None:
         if not self.cells:
-            self.picture.show_cells([], self._aspect, "Reading the frames from the finished file…")
+            self.picture.show_cells([], self._aspect, "Reading the frames…")
             for b in (self.back, self.forward, self.redraw_button):
                 b.setEnabled(False)
             return
@@ -250,7 +277,7 @@ class Flip(QDialog):
         if self.frames and not 0 <= to < len(self.cells):
             beyond = self.cells[0]["frame"] - 1 if to < 0 else self.cells[-1]["frame"] + 1
             if 0 <= beyond < self.frames:
-                self._wanted = beyond
+                self._wanted, self._wanted_fixed = beyond, False
                 self.more.emit(beyond)
                 return
         self.at = min(max(to, 0), len(self.cells) - 1)
@@ -281,10 +308,25 @@ def close_up(rects: list[tuple[int, int, int, int]], width: int, height: int) ->
     return x, y, w, h
 
 
-def cells_for(answer: dict, first: int, last: int, rects: list[tuple[int, int, int, int]]) -> tuple[list[dict], list[dict]]:
-    """The two rows for one range: the frames around it, and the marked spot enlarged (before, flagged, after, fixed)."""
+def cells_for(answer: dict, first: int, last: int, rects: list[tuple[int, int, int, int]], *, again: bool = False
+              ) -> tuple[list[dict], list[dict]]:
+    """The two rows for one range: the frames around it, and the marked spot enlarged (before, flagged, after, fixed).
+    ``again``: the frames were made again already; the first row then has them as they are in the episode now."""
     pics, fixed = answer["pictures"], answer["fixed"]
     top = []
+    if again and fixed:
+        for n in sorted(pics):
+            new = n in fixed
+            top.append({"image": image(fixed.get(n, pics[n])), "frame": n, "color": FIXED if new else None, "marks": [],
+                        "label": f"{n}  new" if new else str(n)})
+        old_new = [(n, a, word, color) for n in sorted(fixed)[:2]
+                   for a, word, color in ((pics[n], "as captured", FLAG), (fixed[n], "new", FIXED))]
+        below = []
+        for n, a, word, color in old_new:
+            x, y, w, h = close_up(rects, a.shape[1], a.shape[0])
+            below.append({"image": image(a[y:y + h, x:x + w]), "frame": n, "color": color, "label": f"{n}  {word}",
+                          "fixed": word == "new"})
+        return top, below
     for n in sorted(pics):
         bad = first <= n <= last
         top.append({"image": image(pics[n]), "frame": n, "color": FLAG if bad else None, "marks": rects if bad else [],

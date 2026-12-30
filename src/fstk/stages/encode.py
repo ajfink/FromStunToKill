@@ -222,7 +222,7 @@ class EncodeFinal(Stage):
                 if free < float(d["encode_gib"]):
                     raise ArtifactError(f"the kept encode failed its checks and a new encode needs about "
                                         f"{d['encode_gib']} GiB, but {free:.1f} GiB is free on {tmp.parent}")
-            ctx.report(0.0, f"encoding {d['frames']} frames")
+            ctx.report(0.0, f"encoding {d['frames']} frames", way="")
             served.clear()
             res = _encode()
             ctx.check_cancel()

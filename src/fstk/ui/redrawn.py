@@ -36,7 +36,9 @@ def how(row: dict) -> str:
 
 
 class Picture(QLabel):
-    """One frame, scaled to the room there is, in the shape it is shown in."""
+    """One frame, scaled to the room there is, in the shape it is shown in. A click asks to see it large."""
+
+    clicked = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -59,6 +61,10 @@ class Picture(QLabel):
         self.setPixmap(self._pix.scaled(max(1, round(w * k)), max(1, round(h * k)),
                                         Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation))
 
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and not self._pix.isNull():
+            self.clicked.emit()
+
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         if not self._pix.isNull():
@@ -69,6 +75,7 @@ class RedrawnFrames(QWidget):
     """The list, the two pictures of the chosen frame, and a button that plays the moment in the finished file."""
 
     play = Signal(float)
+    large = Signal(int, bool)            # (frame, the new one rather than the captured one)
 
     def __init__(self, data: dict, parent=None):
         super().__init__(parent)
@@ -105,8 +112,12 @@ class RedrawnFrames(QWidget):
         lay.addWidget(self.table, 2)
         pair = QHBoxLayout()
         self.captured, self.redrawn = Picture(), Picture()
-        self.captured.setToolTip("The frame as it was captured, before the fix.")
-        self.redrawn.setToolTip("The frame that is in the finished episode.")
+        self.captured.setToolTip("The frame as it was captured, before the fix. Click it to see it large.")
+        self.redrawn.setToolTip("The frame that is in the finished episode. Click it to see it large.")
+        self.captured.clicked.connect(lambda: self._large(False))
+        self.redrawn.clicked.connect(lambda: self._large(True))
+        for pic in (self.captured, self.redrawn):
+            pic.setCursor(Qt.CursorShape.PointingHandCursor)
         self.captured_title, self.redrawn_title = QLabel("<b>As captured</b>"), QLabel("<b>Redrawn</b>")
         for title, pic in ((self.captured_title, self.captured), (self.redrawn_title, self.redrawn)):
             col = QVBoxLayout()
@@ -120,6 +131,10 @@ class RedrawnFrames(QWidget):
         self.back.setToolTip("Show the frame before this one.")
         self.forward.setToolTip("Show the frame after this one.")
         self.where = QLabel("")
+        self.large_button = QPushButton("See it large")
+        self.large_button.setToolTip("The frame as large as the screen allows. The arrow keys flip between captured and new, and go on "
+                                     "to the frames around it.")
+        self.large_button.clicked.connect(lambda: self._large(True))
         self.play_button = QPushButton("▶  Play this moment")
         self.play_button.setToolTip("Play the finished episode from two seconds before this place.")
         self.back.clicked.connect(lambda: self.step(-1))
@@ -128,10 +143,11 @@ class RedrawnFrames(QWidget):
         for w in (self.back, self.forward, self.where):
             bar.addWidget(w)
         bar.addStretch(1)
+        bar.addWidget(self.large_button)
         bar.addWidget(self.play_button)
         lay.addLayout(bar)
         self._shown = (self.table, self.captured, self.redrawn, self.captured_title, self.redrawn_title, self.back,
-                       self.forward, self.where, self.play_button)
+                       self.forward, self.where, self.large_button, self.play_button)
         for w in self._shown:
             w.setVisible(bool(self.rows))
         if self.rows:
@@ -179,6 +195,11 @@ class RedrawnFrames(QWidget):
         self.redrawn_title.setText("<b>Real frame, not changed</b>" if real else "<b>Redrawn</b>"
                                    if r["action"] == "interpolate" else "<b>With the fix</b>")
         self.where.setText(f"Frame {p['frame']}")
+
+    def _large(self, new: bool) -> None:
+        r = self.row()
+        if r:
+            self.large.emit(r["pictures"][self.at]["frame"] if r["pictures"] else r["first"], new)
 
     def _play(self) -> None:
         r = self.row()

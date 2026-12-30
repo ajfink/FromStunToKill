@@ -89,7 +89,7 @@ def splice(ctx, vs, ff, d: dict, plan: dict, common: dict, rate, *, args_for, re
     new, script = work / "changed.mkv", work / "changed.vpy"
     try:
         if frames:
-            report(0.02, f"encoding the {len(frames)} changed frame(s)")
+            report(0.02, f"encoding the {len(frames)} changed frame(s)", way="few")
             atomic_write_bytes(script, remake.selection_script(d["script"], frames).encode("utf-8"))
             args = args_for(**{**common, "frames": len(frames), "duration_s": float(len(frames) / rate), "out": str(new)})
             res = vs.encode(script, args, name="encode-changed", cancel=ctx.cancel)

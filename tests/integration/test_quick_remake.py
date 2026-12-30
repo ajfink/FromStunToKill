@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -149,6 +150,47 @@ def test_the_quick_way_gives_the_whole_ways_file(tmp_path, source):
     whole2 = Episode(tmp_path / "whole2", source)
     whole2.make("only", second)
     assert quick.pictures() == whole2.pictures() and quick.report() == whole2.report()
+
+
+def test_the_look_before_the_encode_with_the_real_picture(tmp_path, source):
+    """ADR 0054, with the real tools: the run waits before the encode, shows the picture, makes the chosen frame again, shows
+    that, and encodes what was approved."""
+    from fstk.quality.look import ScriptFrames, grab
+    from fstk.ui.services import Services
+    from fstk.workflow.engine import Engine
+
+    ep = Episode(tmp_path / "e", source)
+    ep.prof.ui = {"carry_on": False}
+    with ep.ws.store.transaction(by="op", reason="fixes") as m:
+        m.set("video.manual_fixes", [FIXES[1]], by="op")
+    plan = {"schema": PLAN_SCHEMA, "episode": str(EP), "job": "delivery-x", "steps": [
+        {"id": "f", "stage": "frame-fixes", "after": [], "params": {}},
+        {"id": "q", "stage": "video-quality", "after": ["f"], "params": {}},
+        {"id": "e", "stage": "encode-final", "after": ["q"], "params": {"planned_gib": 0.1, "estimate_basis": "test"}}]}
+    svc = Services(ep.prof)
+
+    def go():
+        return Engine(ep.prof, plan, actor="op", tool_overrides={"vapoursynth": ep.vs, "ffmpeg": ep.ff}).run()["steps"]
+
+    def look():
+        p = svc.frames_review(EP)
+        ctx, script = svc.fix_context(EP, p), next(x for x in p.evidence if x.endswith(".vpy"))
+        return p, ctx, grab(ScriptFrames(ep.vs), Path(script), 99, 3, 24000 / 1001)
+
+    st = go()
+    assert st["q"]["status"] == "awaiting-review" and st["e"]["status"] == "blocked"
+    p, ctx, before = look()
+    assert ctx["made"] == 1 and ctx["moments"][0]["frame"] == 150 and len(before) == 3
+    svc.change_frames(EP, p, fixes=[FIXES[1], FIXES[0]], scenes=None, kept=[FIXES[1]], actor="op")
+    st = go()
+    assert st["q"]["status"] == "awaiting-review" and "had changed" in st["q"]["result_note"]
+    p, ctx, after = look()
+    assert [mo["frame"] for mo in ctx["moments"] if mo.get("made")] == [100] and ctx["moments"][0]["captured"]
+    change = [int(np.abs(a.astype(int) - b.astype(int)).mean() * 1000) for a, b in zip(before, after, strict=True)]
+    assert 3 * max(change[0], change[2]) < change[1], change                  # the color cleanup looks at the frames around
+    svc.approve_frames(EP, p, actor="op", note="good")
+    st = go()
+    assert all(s["status"] == "passed" for s in st.values()) and svc.pending_reviews(EP) == []
 
 
 def test_with_the_color_conversion_too(tmp_path, source):

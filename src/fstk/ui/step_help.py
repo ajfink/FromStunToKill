@@ -42,7 +42,8 @@ FORMER_NAMES: dict[str, str] = {
 #: reviews by their person-facing name (ids unchanged)
 REVIEW_NAMES: dict[str, str] = {"dvd-alignment": "LaserDisc-to-DVD match", "cadence-review": "Film frames",
                                 "programme-start": "Program start", "retime-audio": "Moved DVD 5.1",
-                                "delivery": "Sync check and approval", "ld-clock": "LaserDisc sound timing"}
+                                "delivery": "Sync check and approval", "ld-clock": "LaserDisc sound timing",
+                                "flagged-frames": "Look at the frames"}
 
 #: the eight stages a person sees (UI plan): (name, overview.GROUPS group or "Delivered")
 STAGES: list[tuple[str, str]] = [("Download", "Download"), ("Combine", "Stack"), ("Line up", "Align"),
@@ -276,7 +277,8 @@ STEP_HELP: dict[str, tuple[str, str, str]] = {
         "they stand still in, crop, and color noise reduced. Everywhere else the "
         "brightness, and with it the grain, stays exactly as it is.",
         "The finishing script and the picture-quality measurements.",
-        ""),
+        "When frames look damaged, you can look at them here, before the encode, and have them made again. You then see how they "
+        "came out. Nothing waits when “Skip human reviews” is on."),
     "encode-final": (
         "The one final video encode, with the episode's output settings (default x265 10-bit 4:2:2), checked "
         "frame by frame before it is used.",

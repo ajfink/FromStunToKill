@@ -614,7 +614,24 @@ class Engine:
                 self.state["steps"][sid] = {**st, "status": "passed", "carried_from": st.get("carried_from") or donor}
             self._emit("steps-carried-over", donor=donor, steps=sorted(taken))
         if kind == "delivery":
+            self._carry_remakes(plans_dir)
             self._carry_master(plans_dir)
+
+    def _carry_remakes(self, plans_dir: Path) -> None:
+        """A delivery takes over what was made again since its earlier run (chosen frames or scenes, another encode). That
+        work has jobs of its own; without this, "Make the finished file" on such an episode made the approved file once
+        more, and asked for its review again (the Mac 2026-12-29, S01E14)."""
+        donors = [p for p in plans_dir.iterdir() if p.name.startswith(REMAKE_KINDS) and (p / "state.json").is_file()
+                  and (p / "plan.json").is_file()]
+        for donor_dir in sorted(donors, key=lambda p: p.name.rsplit("-", 1)[-1], reverse=True):       # the newest first
+            have = {sid for sid, st in self.state["steps"].items() if st["status"] == "passed"}
+            with contextlib.suppress(OSError, ValueError, KeyError, FstkError):
+                taken = self._adoptable(donor_dir.name, read_json(donor_dir / "plan.json"), read_json(donor_dir / "state.json"),
+                                        have=have)
+                for sid, st in taken.items():
+                    self.state["steps"][sid] = {**st, "status": "passed", "carried_from": st.get("carried_from") or donor_dir.name}
+                if taken:
+                    self._emit("steps-carried-over", donor=donor_dir.name, steps=sorted(taken))
 
     def _carry_master(self, plans_dir: Path) -> None:
         """A delivery takes over the master that intake made (ADR 0042) in place of reading all of it to check it."""
@@ -633,8 +650,12 @@ class Engine:
                     self._emit("steps-carried-over", donor=donor_dir.name, steps=[sid])
                 return                                       # the newest that combined: an older one is out of date
 
-    def _adoptable(self, donor: str, donor_plan: dict, donor_state: dict, only: str = "") -> dict[str, dict]:
-        """``only``: this one step of a run of another kind, whose params say the same in another way."""
+    def _adoptable(self, donor: str, donor_plan: dict, donor_state: dict, only: str = "",
+                   have: set[str] | None = None) -> dict[str, dict]:
+        """``only``: this one step of a run of another kind, whose params say the same in another way. ``have``: steps that
+        were taken over already."""
+        have = have or set()
+
         def same(a: dict, b: dict) -> bool:
             if only:
                 return a["id"] == only and a["stage"] == b["stage"]
@@ -651,9 +672,9 @@ class Engine:
             for s in self.plan["steps"]:
                 sid = s["id"]
                 st = (donor_state.get("steps") or {}).get(sid) or {}
-                if sid in taken or sid not in theirs or st.get("status") != "passed" or not same(s, theirs[sid]):
+                if sid in taken or sid in have or sid not in theirs or st.get("status") != "passed" or not same(s, theirs[sid]):
                     continue
-                if not all(dep in taken for dep in s.get("after", [])):
+                if not all(dep in taken or dep in have for dep in s.get("after", [])):
                     continue
                 if not st.get("outputs") and not st.get("inputs"):
                     continue                             # nothing to prove it by
@@ -671,7 +692,7 @@ class Engine:
                 if not stage.carry_over or stage.still_current(st) or stage.input_replaced(st, m):
                     continue
                 if stage.review and _review_was_needed(st) and not st.get("review_open"):
-                    outputs = [Path(fp["path"]) for fp in st.get("outputs", [])]
+                    outputs = _review_files(stage, st)
                     if not self.ws.approvals.status(stage.review, manifest=m, expected_evidence=outputs).satisfied:
                         continue
                 keys = st["committed"] if "committed" in st else [k for k in stage.writes if m.is_set(k)]
@@ -782,7 +803,7 @@ class Engine:
         stage = get_stage(self._step(sid)["stage"])
         if not stage.review:
             return True, ""
-        outputs = [Path(fp["path"]) for fp in self.state["steps"][sid].get("outputs", [])]
+        outputs = _review_files(stage, self.state["steps"][sid])
         status = self.ws.approvals.status(stage.review, manifest=self.ws.store.load(),
                                           expected_evidence=outputs)
         if stage.review == "delivery" and status.satisfied and (still := self._open_reviews()):
@@ -816,7 +837,7 @@ class Engine:
         stage = get_stage(self._step(sid)["stage"])
         if not stage.review or stage.review == "delivery" or not stage.goes_on or not carries_on(self.profile):
             return False
-        outputs = [Path(fp["path"]) for fp in self.state["steps"][sid].get("outputs", [])]
+        outputs = _review_files(stage, self.state["steps"][sid])
         status = self.ws.approvals.status(stage.review, manifest=self.ws.store.load(), expected_evidence=outputs)
         return status.state != "rejected" and stage.must_be_reviewed(outputs) is None
 
@@ -843,24 +864,36 @@ class Engine:
                 continue
             if not self._rejected_here(sid):
                 continue
-            after = _descendants(self.plan, sid)
+            start = self._redo_start(sid)
+            after = _descendants(self.plan, start)
             busy = [f for f, (s, _res) in running.items() if s in after]
             for f in busy:
                 self._stops[running[f][0]].set()
             if busy:
                 return                                   # they stop first; the next look goes on from here
-            restart_from(self.plan, self.state, sid, self.ws.store.load(), actor=self.actor)
-            st.pop("review_open", None)
-            for x in (sid, *after):
-                xs = self.state["steps"][x]
-                xs.update(previous_status=xs["status"], status="pending", issues=[])
-                xs.pop("finished_utc" if x == sid else "blocked_by", None)
+            self._again_from(start, after)
+            st.pop("finished_utc", None)
             st["previous_status"] = "rejected"
             self._emit("review-rejected-redo", step=sid)
             for x in after:
                 self._emit("step-unblocked", step=x, detail="done again: a result it was made from was rejected")
             self._save()
             return
+
+    def _redo_start(self, sid: str) -> str:
+        """Where the work starts again when this step's result is rejected: the step itself, or the earlier one that
+        carries out what the person asked for (``Stage.redo_from``)."""
+        want = get_stage(self._step(sid)["stage"]).redo_from
+        return next((s["id"] for s in self.plan["steps"] if want and s["stage"] == want
+                     and sid in _descendants(self.plan, s["id"])), sid)
+
+    def _again_from(self, start: str, after: set[str]) -> None:
+        restart_from(self.plan, self.state, start, self.ws.store.load(), actor=self.actor)
+        for x in (start, *after):
+            xs = self.state["steps"][x]
+            xs.update(previous_status=xs["status"], status="pending", issues=[])
+            xs.pop("finished_utc" if x == start else "blocked_by", None)
+            xs.pop("review_open", None)
 
     def _rejected_here(self, sid: str) -> bool:
         """The latest decision on this step's review rejected the result this step is holding (recorded after
@@ -874,7 +907,7 @@ class Engine:
         if not latest or latest.get("decision") != "REJECTED":
             return False
         st = self.state["steps"][sid]
-        outputs = {fp["path"] for fp in st.get("outputs", [])}
+        outputs = {str(p) for p in _review_files(stage, st)}
         bound = {fp.get("path") for fp in (latest.get("bindings") or {}).get("evidence", [])}
         return bool(outputs) and outputs <= bound and str(latest.get("utc", "")) >= str(st.get("finished_utc", ""))
 
@@ -1080,15 +1113,17 @@ class Engine:
                     continue
                 # a person rejected exactly this result: do the step again (its values were never committed)
                 st.pop("pending_commit", None)
+                if (start := self._redo_start(s["id"])) != s["id"]:
+                    self._again_from(start, _descendants(self.plan, start))
+                    st.pop("finished_utc", None)
+                    st["previous_status"] = "rejected"
+                    self._emit("review-rejected-redo", step=s["id"])
+                    return self._ready()
                 st.update(status="pending", previous_status="rejected")
                 self._emit("review-rejected-redo", step=s["id"])
             if st["status"] != "pending":
                 continue
-            deps_ok = True
-            for dep in s.get("after", []):
-                if self.state["steps"][dep]["status"] != "passed":
-                    deps_ok = False
-                    break
+            deps_ok = all(self._may_build_on(dep, s) for dep in s.get("after", []))
             if deps_ok and st.get("held"):
                 why = self._keep_reason(s["id"])
                 held = st.pop("held")
@@ -1102,6 +1137,17 @@ class Engine:
             if deps_ok:
                 ready.append(s["id"])
         return ready
+
+    def _may_build_on(self, dep: str, step: dict[str, Any]) -> bool:
+        """``dep`` has passed, and nothing before it waits for a person; or it waits, and this step makes what that review
+        shows (``Stage.helps_review_of``)."""
+        steps = self.state["steps"]
+        if steps[dep]["status"] == "passed":
+            # a step that helped a review has passed while that review still waits: what follows waits with it
+            helped = get_stage(self._step(dep)["stage"]).helps_review_of
+            return not helped or not any(steps[d]["status"] == "awaiting-review" for d in self._step(dep).get("after", []))
+        return steps[dep]["status"] == "awaiting-review" and not self._rejected_here(dep) and \
+            get_stage(step["stage"]).helps_review_of == self._step(dep)["stage"]
 
     def _keep_reason(self, sid: str) -> str | None:
         """None when a step that was made stale only because an upstream step re-ran can keep its result: every
@@ -1126,7 +1172,7 @@ class Engine:
         if why:
             return why
         if stage.review and _review_was_needed(held) and not held.get("review_open"):
-            outputs = [Path(fp["path"]) for fp in held.get("outputs", [])]
+            outputs = _review_files(stage, held)
             if not self.ws.approvals.status(stage.review, manifest=m, expected_evidence=outputs).satisfied:
                 return "its review no longer matches"
         if not all(m.is_set(k) for k in held.get("committed", [])):
@@ -1227,13 +1273,14 @@ class Engine:
                 st.update(status="interrupted", detail="the app restarts; this step runs after it")
                 continue
             if st["status"] == "pending":
-                blockers = [d for d in s.get("after", []) if self.state["steps"][d]["status"] != "passed"]
+                blockers = [d for d in s.get("after", []) if not self._may_build_on(d, s)]
                 st.update(status="blocked" if not self.cancel.is_set() else "cancelled",
                           blocked_by=blockers)
 
     def _being_redone(self, sid: str) -> bool:
         """A result this step works from was rejected, and steps made from it are still stopping."""
-        return any(sid in _descendants(self.plan, s) and self._rejected_here(s) for s in self._open_reviews())
+        return any(self._rejected_here(s) and (sid == (at := self._redo_start(s)) or sid in _descendants(self.plan, at))
+                   for s in self._open_reviews())
 
     def _let_go(self, sid: str, res: str | None) -> None:
         if (gate := _gate(res)) is not None:
@@ -1384,6 +1431,8 @@ _HELD_KEYS = ("inputs", "outputs", "committed", "committed_artifacts", "report",
               "review_needed", "review_skipped", "review_open")
 #: the standard plans (workflow/plans.py); a new one keeps still-valid finished steps of an earlier one of its kind
 CARRY_OVER_KINDS = ("intake", "delivery")
+#: jobs that make a part of a finished episode again
+REMAKE_KINDS = ("frame-fixes-", "scenes-", "reencode-")
 COMBINE_STAGE = "stack-render"
 
 
@@ -1467,7 +1516,14 @@ def _review_was_needed(st: dict) -> bool:
     an episode ran retime, audio, remux and QC again, and asked for the delivery review again)."""
     if "review_needed" in st:
         return bool(st["review_needed"])
+    if "review_detail" not in st:
+        return False                                     # it ran before its stage had a review (video-quality, CP342)
     return "not needed (all automatic checks passed)" not in str(st.get("review_detail") or "")
+
+
+def _review_files(stage, st: dict) -> list[Path]:
+    """The step's files that a decision about it is bound to."""
+    return stage.review_evidence([Path(fp["path"]) for fp in st.get("outputs", [])])
 
 
 def _absent(fp: dict) -> bool:

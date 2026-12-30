@@ -357,7 +357,14 @@ class StepProgress:
     files: dict[str, FileTransfer] = field(default_factory=dict)
     points: list[tuple[float, float]] = field(default_factory=list)     # (seconds since the start, bar), thinned
     size: int | None = None                      # captures it works on, where the time depends on them
+    way: str = ""                                # "few": only the changed frames are made again; it has times of its own
     review_open: str | None = None               # done, its review still open: what to look at (ADR 0034)
+
+    @property
+    def timed_as(self) -> str:
+        """What its times are kept under: a remake of a few frames takes minutes, not the hour of the whole episode, and
+        is not to count as one either (the Mac 2026-12-29, S01E14: an end 70 minutes off was shown, it took 2)."""
+        return f"{self.stage}/{self.way}" if self.way else self.stage
 
     @property
     def shown_status(self) -> str:
@@ -516,7 +523,7 @@ class ProgressTracker:
             step.rate = step.check_rate = None
             step.message, step.detail, step.took, step.ran = "", "", None, True
             step.review_open = None
-            step.points, step.size = [], None
+            step.points, step.size, step.way = [], None, ""
             with self._files_lock:
                 step.files.clear()
         elif kind == "progress":
@@ -527,6 +534,8 @@ class ProgressTracker:
             if event.get("start_fraction") is not None:
                 step.start_fraction = min(max(float(event["start_fraction"]), 0.0), 1.0)
             step.message = event.get("message", "") or step.message
+            if event.get("way") is not None:
+                step.way = str(event["way"])
             if event.get("size") is not None:
                 step.size = int(event["size"])
             if step.fraction is not None and (not step.points or step.fraction >= step.points[-1][1] + 0.005):
@@ -574,9 +583,9 @@ class ProgressTracker:
 
     def _learn(self, step: StepProgress, now: float) -> None:
         seconds = now - step.started
-        self.timings.record(step.stage, seconds)
+        self.timings.record(step.timed_as, seconds)
         if not step.start_fraction and step.stage not in ROUTE_OF_STAGE:       # from the beginning, and no download
-            self.timings.record_run(step.stage, seconds, step.points, step.size)
+            self.timings.record_run(step.timed_as, seconds, step.points, step.size)
 
     def _file_progress(self, step: StepProgress, event: Mapping[str, Any]) -> None:
         from fstk.core.rate import MOVE, WAIT, RateEstimator
@@ -728,7 +737,7 @@ class ProgressTracker:
             return None
         elapsed = step.elapsed(now) or 0.0
         if not step.start_fraction:
-            return self.timings.left(step.stage, elapsed, step.fraction, step.size)
+            return self.timings.left(step.timed_as, elapsed, step.fraction, step.size)
         gained = step.fraction - step.start_fraction          # what this run has done itself
         if gained < MIN_FRACTION_FOR_ETA or elapsed < MIN_SECONDS_FOR_ETA:
             return None
@@ -813,7 +822,7 @@ class ProgressTracker:
                 continue
             if s.status != RUNNING and self.usual_time(s.id) is not None:
                 continue
-            if self.timings.median(s.stage) is None:
+            if self.timings.median(s.timed_as) is None:
                 out.append(s.id)
         return out
 
@@ -842,7 +851,7 @@ class ProgressTracker:
             if s.status != RUNNING and (by_rate := self.usual_time(s.id)) is not None:
                 left[s.id] = by_rate                   # bytes to move at this machine's usual speed
                 continue
-            median = self.timings.usual(s.stage, s.size if s.size is not None else self.size_hint.get(s.id))
+            median = self.timings.usual(s.timed_as, s.size if s.size is not None else self.size_hint.get(s.id))
             if median is None:
                 return None
             elapsed = s.elapsed(now) or 0.0 if s.status == RUNNING else 0.0

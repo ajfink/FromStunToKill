@@ -121,19 +121,20 @@ class StageContext:
 
     def report(self, fraction: float | None = None, message: str = "", *, start: float | None = None,
                bytes_done: int | None = None, bytes_total: int | None = None, phase: str | None = None,
-               file_progress: dict[str, Any] | None = None, size: int | None = None) -> None:
+               file_progress: dict[str, Any] | None = None, size: int | None = None, way: str | None = None) -> None:
         """``start``: the share of the work already done when this run began (a resumed download). The time left
         is then worked out from what this run has done since, not from what was already on disk.
 
         ``bytes_done``/``bytes_total``/``phase`` (``fstk.core.rate``: move, check or wait): a step that moves bytes
         says how many, so the time left comes from its transfer rate (owner 2026-12-14). ``size``: the captures the step
-        works on, said once at its start, so its time is compared with runs of that many (ADR 0037)."""
+        works on, said once at its start, so its time is compared with runs of that many (ADR 0037).
+        ``way``: another way of doing the step, with times of its own ("few": only a few changed frames)."""
         from fstk.tools.process import pause_of
 
         pause_of(self.cancel).wait_while_paused(self.cancel)
         if start is None:
             start = self.start_fraction
-        extra = {k: v for k, v in (("bytes_done", bytes_done), ("bytes_total", bytes_total), ("phase", phase),
+        extra = {k: v for k, v in (("bytes_done", bytes_done), ("bytes_total", bytes_total), ("phase", phase), ("way", way),
                                    ("file_progress", file_progress), ("size", size))
                  if v is not None}
         if self.progress:
@@ -351,6 +352,15 @@ class Stage:
     #: When the review applies, if not always (shown in the stage reference).
     review_when: ClassVar[str] = ""
     writes_sources: ClassVar[tuple[str, ...]] = ()  # manifest ``sources`` keys this stage may set
+
+    #: A rejection of this stage's result is a wish that an earlier stage carries out: the work starts again there.
+    redo_from: ClassVar[str] = ""
+    #: It may run while the review of the named stage waits: it makes what that review shows.
+    helps_review_of: ClassVar[str] = ""
+
+    def review_evidence(self, outputs: list[Path]) -> list[Path]:
+        """The files a decision is bound to, of those the step wrote."""
+        return outputs
 
     @staticmethod
     def review_waived(outputs: list[Path]) -> str | None:

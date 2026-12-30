@@ -80,6 +80,7 @@ class EpisodeReport(Stage):
     requires = (ValueSet("video.frames"), ValueSet("video.duration_s"))
     writes = ("quality.verdict",)
     writes_artifacts = ("episode_quality_report", "episode_contact_sheet")
+    helps_review_of = "qc-report"        # the final review shows it, so it does not wait for that review
     resource = "prep"     # 12 s of probing and a contact sheet: light work (owner 2026-12-02)
 
     def plan(self, ctx, params):

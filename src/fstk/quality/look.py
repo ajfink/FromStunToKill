@@ -35,13 +35,32 @@ def ppm_frames(data: bytes) -> list[np.ndarray]:
     return out
 
 
-def grab(ffmpeg: str, video: Path, first: int, count: int, fps: float, *, cancel=None) -> list[np.ndarray]:
+class ScriptFrames:
+    """Reads frames of a finishing script, for a look at the picture before it is encoded. The sizes are asked once."""
+
+    def __init__(self, vs):
+        self.vs, self._size = vs, {}
+
+    def frames(self, script: Path, first: int, count: int, cancel=None) -> list[np.ndarray]:
+        if not Path(script).is_file():
+            raise ToolError(f"the picture cannot be reached from this computer: {script}")
+        if script not in self._size:
+            info = self.vs.info(Path(script))
+            self._size[script] = int(info["width"]), int(info["height"]), int(info["frames"])
+        w, h, total = self._size[script]
+        first, last = max(0, first), min(first + count, total) - 1
+        return list(self.vs.frames(Path(script), first, last, width=w, height=h, pix_fmt="rgb24", cancel=cancel))
+
+
+def grab(ffmpeg: str | ScriptFrames, video: Path, first: int, count: int, fps: float, *, cancel=None) -> list[np.ndarray]:
     """``count`` frames of the file from frame ``first`` on (fewer at its end).
 
     The sound of a finished file starts 23 ms before its picture, half a frame. Two things follow (S01E17, 2026-12-29):
     ``-ss`` counts from the start of the file, which the sound sets, so an older FFmpeg gave every frame one too early:
     ``-seek_timestamp`` goes by the picture's own times. And FFmpeg 9 filled the gap by giving one frame twice, so the owner
     saw a damaged frame under two numbers: ``passthrough`` gives each frame once."""
+    if isinstance(ffmpeg, ScriptFrames):
+        return ffmpeg.frames(video, first, count, cancel)
     if not Path(video).is_file():
         raise ToolError(f"the finished file cannot be reached from this computer: {video}")
     res = process.run([ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-seek_timestamp", "1", "-ss",

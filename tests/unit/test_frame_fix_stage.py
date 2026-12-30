@@ -70,10 +70,15 @@ def test_no_fixes_records_an_unchanged_chain(tmp_path):
     assert mf.manualfix_matches_base(text, BASE) and "MANUAL_FIXES" not in text
 
 
-def test_interpolation_across_a_cut_is_refused(tmp_path):
+def test_a_frame_beside_a_cut_stays_as_captured_and_holds_nothing_up(tmp_path):
     prof, ws = env(tmp_path, [mf.Fix(10, 10, mf.INTERPOLATE, note=NOTE)])
     st = run(prof, FakeVS(cut=True))
-    assert st["status"] in ("blocked", "failed") and "shot change" in " ".join(st["issues"])
+    assert st["status"] == "passed" and "frame 10 stays as captured: the frames on either side are from different shots" in st["result_note"]
+    m = ws.store.load()
+    text = (prof.root("scripts", EP) / m.artifact("manualfix_script")["name"]).read_text()
+    assert mf.manualfix_matches_base(text, BASE) and "MANUAL_FIXES" not in text
+    (row,) = json.loads((prof.root("reports", EP) / m.artifact("manualfix_report")["name"]).read_text())["fixes"]
+    assert row["status"] == "not made" and "different shots" in row["why"]
 
 
 def test_interpolation_is_applied_and_its_grain_reported(tmp_path):

@@ -29,6 +29,7 @@ from .dvdborrow import dvd_borrow
 from .missingpictures import automatic_fixes, recorded
 
 LOG = logging.getLogger("fstk.framefix")
+NOT_MADE = "not made"                # a chosen fix that cannot be made for this frame: it stays as captured, and the person is told
 #: interpolated frames whose grain falls below this share of their neighbors' are flagged in the report
 GRAIN_FLAG = 0.7
 
@@ -81,8 +82,9 @@ def redraw(ctx, prev: np.ndarray, nxt: np.ndarray, fix: mf.Fix, work: Path) -> t
 
 def prepare(ctx, base: Path, fixes: list[mf.Fix], work: Path, *, w: int, h: int, head: int, pad: int,
             dvd: bool) -> tuple[str | None, dict[int, int], list[dict]]:
-    """DVD payload (registered, color-matched frames) and per-fix details. Raises GateError on a fix that
-    cannot be built as asked (the operator chose it, so it is never silently swapped for something else)."""
+    """DVD payload (registered, color-matched frames) and per-fix details. A fix that cannot be built as asked is
+    ``NOT_MADE``, with ``why``: never silently swapped for something else, and no reason to hold up the others (S01E15
+    2026-12-29: one frame beside a cut stopped a remake of five)."""
     vs = ctx.tool("vapoursynth")
     images, slots, details = [], {}, []
     for f in fixes:
@@ -97,8 +99,9 @@ def prepare(ctx, base: Path, fixes: list[mf.Fix], work: Path, *, w: int, h: int,
         ncc = float(pr.desc48(prev) @ pr.desc48(nxt))
         det["neighbour_ncc"] = round(ncc, 4)
         if f.action == mf.INTERPOLATE and ncc < mf.MIN_NEIGHBOUR_NCC:
-            raise GateError(f"fix {f.first}..{f.last}: the frames either side are a shot change (similarity {ncc:.2f}); "
-                            "interpolation across a cut is refused, use the DVD or a region patch")
+            det.update(status=NOT_MADE, why="the frames on either side are from different shots, so it cannot be redrawn from them")
+            details.append(det)
+            continue
         if f.action == mf.INTERPOLATE:
             drawn, det["method"] = redraw(ctx, prev, nxt, f, work)
             for k, img in enumerate(drawn):
@@ -109,7 +112,9 @@ def prepare(ctx, base: Path, fixes: list[mf.Fix], work: Path, *, w: int, h: int,
                 raise GateError(f"fix {f.first}..{f.last}: no accepted DVD alignment for this episode")
             got, why = dvd_borrow(ctx, work, f.first, prev, nxt, f.length, head=head, pad=pad)
             if got is None:
-                raise GateError(f"fix {f.first}..{f.last}: DVD frames not found: {why}")
+                det.update(status=NOT_MADE, why=f"the DVD's frames for it were not found ({why})")
+                details.append(det)
+                continue
             for k, img in enumerate(got.images):
                 slots[f.first + k] = len(images)
                 images.append(img)
@@ -225,6 +230,9 @@ class FrameFixes(Stage):
                                               pad=d["pad"], dvd=d["dvd"])
         else:
             details = [{**f.as_dict(), "status": "left as captured"} for f in fixes]
+        everything, refused = details, [x for x in details if x["status"] == NOT_MADE]
+        fixes = [f for f, x in zip(fixes, details, strict=True) if x["status"] != NOT_MADE]
+        details = [x for x in details if x["status"] != NOT_MADE]
         text = mf.manualfix_script(below, guard=pr.base_sha(plain), fixes=fixes, expected_frames=d["frames"],
                                    payload=payload, slots=slots)
         atomic_write_bytes(d["script"], text.encode())
@@ -245,7 +253,7 @@ class FrameFixes(Stage):
                 det["automatic"] = True
         atomic_write_json(d["report"], {"schema": "fstk-frame-fixes-v1", "not_filled": left, "created_utc": utc_now_iso(),
                                         "episode": str(ctx.episode), "base": d["base"], "script": d["script"],
-                                        "payload": payload, "fixes": details, "scenes": scene_rows})
+                                        "payload": payload, "fixes": everything, "scenes": scene_rows})
         out = StepOutput(report=Path(d["report"]))
         done = sum(1 for x in details if x["status"] == "applied")
         chosen = done - len(automatic)
@@ -257,9 +265,10 @@ class FrameFixes(Stage):
             out.notes.append(f"{len(redrawn)} video-shot scene(s) redrawn at even moments: "
                              f"{sum(s['drawn'] for s in redrawn)} pictures drawn by {rife.NAME}")
         out.notes += [f"the scene at frame {s['first']} stays as it is: {s['why']}" for s in scene_rows if s.get("why")]
-        if chosen or not (automatic or laid):
+        if chosen or not (automatic or laid or refused):
             out.notes.append(f"{chosen} frame fix(es) applied" if chosen else
                              "no frame fixes chosen in the final review: the picture is passed on unchanged")
+        out.notes += [f"frame {x['first']} stays as captured: {x['why']}" for x in refused]
         out.notes += [f"fix {x['first']}..{x['last']}: {x['method']}" for x in details
                       if str(x.get("method", "")).startswith("MVTools")]
         out.notes += [f"fix {x['first']}..{x['last']}: grain {x['grain_ratio_vs_neighbour']} of the neighbor's"
@@ -343,6 +352,8 @@ class FixPreview(Stage):
         info = vs.info(base)
         w, h = int(info["width"]), int(info["height"])
         payload, slots, details = prepare(ctx, base, [fix], work, w=w, h=h, head=d["head"], pad=d["pad"], dvd=d["dvd"])
+        if details[0]["status"] == NOT_MADE:
+            raise GateError(f"frame {fix.first} cannot be made that way: {details[0]['why']}")
         fixed = work / "fixed.vpy"
         atomic_write_bytes(fixed, mf.manualfix_script(base.read_text(encoding="utf-8"), fixes=[fix],
                                                       expected_frames=d["frames"], payload=payload, slots=slots).encode())

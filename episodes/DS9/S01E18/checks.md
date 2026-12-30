@@ -1,6 +1,6 @@
 # DS9:S01E18 Dramatis Personae - delivery QC
 
-- deliverable: `Deep Space 9 - S01E18 - Dramatis Personae - LD-r2.mkv`
+- deliverable: `Deep Space 9 - S01E18 - Dramatis Personae - LD-r3.mkv`
 
 | gate | status | detail |
 |---|---|---|
@@ -8,9 +8,9 @@
 | frame count | PASS | 65190 == manifest video.frames |
 | absolute A/V | PASS | constant -5.7 ms, slope +0.2 ppm, rms 11.8 ms over 7 windows (gates ±100 ms, ±30 ppm, ≤40 ms); cut at 16 DVD alignment break(s) |
 | between-track sync | PASS | lag +5.1 ms + -0.1 ±0.2 ppm·t, rms 0.3 ms over 6 windows away from 6 retime switch(es) (gates ≤40 ms, ±30 ppm; constant offset is expected) |
-| stream inventory | PASS | 1 video ffv1 746x480 23.976, 4 audio (LD default), 1 subtitle, 2718.989000s, 29019427519 bytes |
+| stream inventory | PASS | 1 video ffv1 746x480 23.976, 4 audio (LD default), 1 subtitle, 2718.989000s, 29019384159 bytes |
 | audio seekability | PASS | 4 audio track(s), 4 points each; input and output seeks decoded 5.0s windows (±0.15s) |
-| video packet hash | PASS | 69fb80b365fea7bd248463f0a5caee4d (encode match) |
+| video packet hash | PASS | c85021428dbd92b8ea644a694948c7d2 (encode match) |
 | LD audio hash | PASS | edf46d90f6f62c33e3cee0c354a65d29 (source match) |
 | DVD 5.1 hash | PASS | out=c13fd348fdfec01cf986bf6ef5ad31b9 src=c13fd348fdfec01cf986bf6ef5ad31b9 manifest=c13fd348fdfec01cf986bf6ef5ad31b9 |
 | compatibility audio hash | PASS | out=a5e7f71d3bcca2fe1eceeb1a4462ce04 src=a5e7f71d3bcca2fe1eceeb1a4462ce04 |

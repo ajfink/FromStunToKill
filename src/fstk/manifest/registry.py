@@ -256,6 +256,8 @@ FIELDS: tuple[FieldDef, ...] = (
     _F("quality.dar", "measurement", "str", "Locked display aspect ratio (num:den)"),
     _F("quality.dropouts_found", "measurement", "int", "Dropouts detected after stacking", "count", minimum=0),
     _F("quality.verdict", "measurement", "str", "Per-episode quality report verdict (CLEAN / REVIEW / FAIL)"),
+    _F("quality.frame_review", "setting", "dict",
+       "Flagged frames a person has looked at and fixes accepted as they came out: {of, frames, fixes} (ADR 0054)"),
     _F("quality.dropouts_fixed", "measurement", "int", "Dropouts concealed from LD neighbors", "count", minimum=0),
     _F("quality.chroma_denoise", "measurement", "str",
        "Chroma cleanup in the finishing script: \"off\", \"mvtools-degrain2 thsadc N\" (ADR 0025, CP223) or, "

@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP342 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP343 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP340 (CP337 to CP340 pushed 2026-12-29 at the owner's request; one test failed on Windows and macOS, see CP341; CP335 and CP336 pushed 2026-12-29, CI green on all three systems; CP333 and CP334 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP330–332 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP327–329 pushed 2026-12-28 at the owner's request; CP318–326 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP343 (Claude): flagged frames can be looked at before the encode, and once more after they are made again (ADR 0054).
 - CP342 (Claude): an episode record is written also when folders are the labels in a report, and from a local copy into the app folder it is made from.
 - CP341 (Claude): a test reads the sound's packet times (ffprobe 9.1 reports another start). Test only.
 - CP340 (Claude): developer mode keeps a record of each finished episode in `episodes/`, for GitHub (ADR 0053).
@@ -6067,3 +6068,13 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Fix:** labels are cleaned as well, and that list is left out. A local copy of the app wrote into itself, where the next refresh would have removed the record: it now writes to the app folder it is made from (`localcopy.watched_root`).
 - S01E14's and S01E18's records made from their debug bundles (S01E18's was written, but into the Mac's own copy of the app).
 - Tests of the records and of the settings: 20 passed; ruff passed. Full suite not run again. Not brought to the shared folder yet: the machines are working.
+
+## CP343 — frames are looked at before the encode, and again once they are made (2026-12-30)
+
+- **Owner:** see ADR 0054. Also: "the same error frames I chose to repair still show up", and the Redrawn frames tab "doesn't allow the images to be zoomed in upon".
+- **What the bundles of S01E14 and S01E18 (Mac, CP340) show:** the redrawn frames were gone from the new list. But frames he had left came back as "not looked at yet"; the list kept 2 s between places, so 61170 took the place of 61152; and S01E14's delivery was run once more after its approval, which made frames, encode and file again and brought back the whole review.
+- **Built:** the review `flagged-frames` after "Finish the picture"; the look at frames made again (captured and new, at the marked spot); answers that are kept; the episode report before the final review; the large view from the Redrawn frames tab; a delivery takes over the results of remake jobs.
+- **A fix that cannot be made** no longer stops the others (Legion, S01E15: frame 32219 beside a cut blocked a remake of four places). The frame comes back with the reason.
+- **Times:** a remake of a few frames has times of its own. S01E14's showed an end 70 minutes off and took 2.
+- Tried with S01E17's real frames 20562 and 28784, and from the first look to the encode with the real VapourSynth on a short clip. Not yet run on a whole episode, nor on Windows or the Mac.
+- Full suite on Linux: 2035 passed, 2 skipped; ruff passed.

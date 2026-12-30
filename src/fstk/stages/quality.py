@@ -26,7 +26,7 @@ from fstk.core.fsio import atomic_write_bytes, atomic_write_json, read_json
 from fstk.core.timeutil import utc_now_iso, utc_stamp
 from fstk.media import remake
 from fstk.media.finish import CHROMA_CLEANUP, finish_script
-from fstk.quality import cards, conceal, geometry, measure, mend
+from fstk.quality import cards, conceal, framereview, geometry, measure, mend
 
 from .base import ArtifactExists, SpaceNeed, Stage, StepOutput, StepPlan, ValueSet, register
 
@@ -178,6 +178,14 @@ class VideoQuality(Stage):
     writes_artifacts = ("finish_script", "quality_fixes", "quality_video_report", "lossless_intermediate",
                         "lossless_script")
     resource = "compute"
+    review = "flagged-frames"
+    review_when = "only when frames look damaged, or when frames were made again as a person asked"
+    redo_from = "frame-fixes"
+
+    def review_evidence(self, outputs: list[Path]) -> list[Path]:
+        """The report and the script, not the lossless picture beside them (tens of GB, and it may be deleted later)."""
+        return [p for p in outputs if (p.name.startswith("quality-video-") and p.suffix == ".json")
+                or (p.name.startswith("ivtc-finish-") and p.suffix == ".vpy")]
 
     def still_current(self, step_state: dict) -> str | None:
         """A picture finished before CP302 can still carry the caption band at the top (S03E17)."""
@@ -468,7 +476,7 @@ class VideoQuality(Stage):
         try:
             for r, (lo, hi) in enumerate(runs):
                 ctx.check_cancel()
-                ctx.report(0.05 + 0.7 * r / len(runs), f"the frames around fix {r + 1} of {len(runs)}")
+                ctx.report(0.05 + 0.7 * r / len(runs), f"the frames around fix {r + 1} of {len(runs)}", way="few")
                 at = {"n": lo}
 
                 def keep(kind, data, at=at):
@@ -541,6 +549,7 @@ class VideoQuality(Stage):
                 if d.get("patch"):
                     Path(d["patch"]).unlink(missing_ok=True)
                 LOG.info("frames that should be as before are not: the whole episode is scanned again")
+                ctx.report(0.0, "scanning the whole episode again", way="")
         if result is None:
             if lossless is not None and d.get("reserved") is False:
                 need = int(d["frames"]) * _lossless_bytes()
@@ -671,9 +680,12 @@ class VideoQuality(Stage):
                               "residual_count": len(residual), "flash_frames_skipped": flagged[:200]}
         tsv = "frame\tsrc\tdx\tdy\tx\ty\tw\th\tcost\n" + "".join(f.tsv() + "\n" for f in fixes)
         atomic_write_bytes(Path(d["fixes"]), tsv.encode("utf-8"))
+        # what a person is asked to look at before the encode (ADR 0054)
+        to_see = framereview.waiting(m, report)
+        report["review_summary"] = framereview.summary(*to_see)
         atomic_write_json(d["report"], report)
 
-        out = StepOutput(report=Path(d["report"]))
+        out = StepOutput(report=Path(d["report"]), needs_review=any(to_see))
         if again is not None:
             out.notes.append(f"only {len(again['changed'])} frame(s) had changed: they and their neighbors were looked at "
                              "again, the rest is kept from the last whole scan")

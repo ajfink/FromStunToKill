@@ -58,10 +58,10 @@ def _rates(manifest):
     return project_rates(manifest)
 
 
-def _pixel_aspect(m) -> float:
+def _pixel_aspect(m, sar: str | None = None) -> float:
     """A stored pixel's width over its height in the finished file (1 when it is not measured yet)."""
     try:
-        a, b = (int(x) for x in str(m.get("quality.sar") or "1:1").split(":"))
+        a, b = (int(x) for x in str(sar or m.get("quality.sar") or "1:1").split(":"))
     except ValueError:
         return 1.0
     return a / b if a > 0 and b > 0 else 1.0
@@ -2423,12 +2423,12 @@ class Services:
                         not self._decided_since(episode, stage.review, job, sid, st.get("finished_utc")):
                     # the run went on without it (Settings); the finished file can still be checked (ADR 0031)
                     review = PendingReview(job, sid, stage_id, stage.review,
-                                           tuple(fp["path"] for fp in st.get("outputs", [])),
+                                           tuple(map(str, stage.review_evidence([Path(fp["path"]) for fp in st.get("outputs", [])]))),
                                            "the run finished without this check", after=True)
                 if st.get("status") == "passed" and st.get("review_open") and \
                         not self._decided_since(episode, stage.review, job, sid, st.get("finished_utc")):
                     review = PendingReview(job, sid, stage_id, stage.review,
-                                           tuple(fp["path"] for fp in st.get("outputs", [])),
+                                           tuple(map(str, stage.review_evidence([Path(fp["path"]) for fp in st.get("outputs", [])]))),
                                            st.get("review_detail", ""), going_on=True)
                 if st.get("status") == "awaiting-review" and (
                         self._decided_since(episode, stage.review, job, sid, st.get("finished_utc"))
@@ -2438,7 +2438,7 @@ class Services:
                     pass
                 elif st.get("status") == "awaiting-review":
                     review = PendingReview(job, sid, stage_id, stage.review,
-                                           tuple(fp["path"] for fp in st.get("outputs", [])),
+                                           tuple(map(str, stage.review_evidence([Path(fp["path"]) for fp in st.get("outputs", [])]))),
                                            st.get("review_detail", ""))
                 out.append((when, stage.review, review))
         return out
@@ -2602,6 +2602,8 @@ class Services:
         """Record APPROVED/REJECTED for exactly the evidence the reviewer was shown."""
         ws = self.workspace(episode)
         evidence = [Path(p) for p in review.evidence]
+        if review.review == "delivery" and decision == "APPROVED":
+            self._settle_frames(episode, actor=actor, note="accepted with the finished file")
         if review.review == "delivery" and decision == "APPROVED" and \
                 (first := [p for p in self.pending_reviews(episode) if p.going_on]):
             from fstk.ui.step_help import REVIEW_NAMES, step_name
@@ -2616,6 +2618,7 @@ class Services:
                                    extra={"job": review.job, "step": review.step})
         self.last_cleanup = None
         if review.review == "delivery" and decision == "APPROVED":
+            self.remember_looks(episode, actor=actor, everything=True)
             self.last_cleanup = self.clean_leftovers(episode, actor=actor)
         return path
 
@@ -3038,6 +3041,12 @@ class Services:
         """Record which video-shot scenes to redraw and plan the episode's file made again with them, like frame fixes:
         frame-fixes → video-quality → encode-final → remux → qc-report → episode-report. Only an encode script that still has
         scenes interpolated the way it was before CP336 is written anew first (video-trim)."""
+        trim = self._record_scenes(episode, redraw, actor=actor)
+        self._settle_frames(episode, actor=actor, note="decided in the final review")
+        return self._write_remake_plan(self.workspace(episode), "scenes", trim=trim)
+
+    def _record_scenes(self, episode: str | EpisodeId, redraw: list[tuple[int, int]], *, actor: str) -> bool:
+        """Whether the encode script has to be written anew for them."""
         got = self.video_scenes(episode)
         known = {(r["first"], r["last"]): r for r in got["scenes"] if r["can"]}
         if unknown := [x for x in redraw if tuple(x) not in known]:
@@ -3048,40 +3057,164 @@ class Services:
             m.set("video.scene_redraws", wanted, by=actor, note=f"{len(wanted)} of {len(known)} scene(s) redrawn")
             if m.get("video.hybrid_choices"):
                 m.set("video.hybrid_choices", {}, by=actor, note="the choices are scenes to redraw now")
-        return self._write_remake_plan(ws, "scenes", trim=got["trim"])
+        return bool(got["trim"])
 
     # ---------------------------------------------------------------- operator frame fixes
-    def fix_context(self, episode: str | EpisodeId) -> dict[str, Any]:
-        """What the frame-fix tab needs: flagged moments (as frames), current fixes, whether the DVD route exists."""
+    def fix_context(self, episode: str | EpisodeId, review: PendingReview | None = None) -> dict[str, Any]:
+        """What the frame-fix tab needs: the places to look at (as frames), current fixes, whether the DVD route exists.
+        ``review``: the look before the encode (ADR 0054), whose picture may not be recorded in the manifest yet."""
+        from fstk.quality import framereview
+        from fstk.quality.report import LIKELY, MOVEMENT, UNREPAIRED
+
         ws = self.workspace(episode)
         m = ws.store.load()
-        from fstk.quality.report import LIKELY, MOVEMENT
-
-        d = self.profile.root("reports", ws.episode)
+        d, fps = self.profile.root("reports", ws.episode), _output_fps(m)
+        measured, name = self._picture_report(m, d, review)
+        found = [] if review is not None else sorted(d.glob("episode-quality-*.json")) if d.is_dir() else []
+        geometry, sar = (measured.get("geometry") or {}) if review is not None else {}, None
+        if geometry:
+            sar = geometry.get("sar")
+        crop = geometry.get("crop") or m.get("quality.crop") or {}
         moments, left_out = [], 0
-        found = sorted(d.glob("episode-quality-*.json")) if d.is_dir() else []
-        if found:
-            for mo in json.loads(found[-1].read_text(encoding="utf-8")).get("moments", []):
-                if MOVEMENT.search(str(mo.get("reason", ""))):
-                    left_out += 1                        # a report from before CP331: these are no reason to look
-                    continue
-                moments.append({**mo, "frame": round(float(mo["time_s"]) * _output_fps(m))})
-        spots = self._marked_spots(m, d)
-        crop = m.get("quality.crop") or {}
-        shown = []
-        for mo in moments:
-            if str(mo.get("reason", "")).startswith((LIKELY, "one-frame defect")):
-                if mo["frame"] in spots and not spots[mo["frame"]]:
-                    left_out += 1                        # only outside the delivered picture (reports before CP334)
-                    continue
-                mo["rects"] = spots.get(mo["frame"], [])
-            shown.append(mo)
-        return {"moments": shown, "fixes": list(m.get("video.manual_fixes") or []),
-                "frames": m.get("video.frames"), "fps": _output_fps(m), "aspect": _pixel_aspect(m), "left_out": left_out,
+        for mo in json.loads(found[-1].read_text(encoding="utf-8")).get("moments", []) if found else []:
+            if MOVEMENT.search(str(mo.get("reason", ""))):
+                left_out += 1                            # a report from before CP331: these are no reason to look
+                continue
+            moments.append({**mo, "frame": round(float(mo["time_s"]) * fps)})
+        made = self._made_again(m, d, fps)
+        chosen = list(m.get("video.manual_fixes") or [])
+        fixes = [f for f in chosen if f not in [mo.get("refused") for mo in made]]
+        if framereview.counts_the_picture_only(measured):
+            # straight from the picture check, so they are there as soon as it is done, and all of them, the plainest first
+            other = [mo for mo in moments if not str(mo.get("reason", "")).startswith((LIKELY, UNREPAIRED))]
+            shown = [{"frame": r["frame"], "time_s": r["frame"] / fps, "reason": f"{LIKELY} ({r['reason']})", "rects": r["rects"]}
+                     for r in framereview.flagged(measured)
+                     if not any(int(f["first"]) <= r["frame"] <= int(f["last"]) for f in chosen)] + other
+            left_out = 0
+        else:
+            spots, shown = self._marked_spots(m, d), []
+            for mo in moments:
+                if str(mo.get("reason", "")).startswith((LIKELY, "one-frame defect")):
+                    if mo["frame"] in spots and not spots[mo["frame"]]:
+                        left_out += 1                    # only outside the delivered picture (reports before CP334)
+                        continue
+                    mo["rects"] = spots.get(mo["frame"], [])
+                shown.append(mo)
+            name = found[-1].name if found else name
+        return {"moments": made + shown, "made": sum("made" in mo for mo in made), "seen": framereview.said(m)["frames"], "fixes": fixes,
+                "frames": m.get("video.frames"), "fps": fps, "aspect": _pixel_aspect(m, sar), "left_out": left_out,
                 "crop": (int(crop.get("left") or 0), int(crop.get("top") or 0)),
-                "report": found[-1].name if found else "",
+                "edges": tuple(int(crop.get(k) or 0) for k in ("left", "top", "right", "bottom")), "report": name,
                 "dvd": bool(m.get("mode.dvd_reference_available") is True and m.get("video.dvd_alignment")
                             and m.artifact("dvd"))}
+
+    @staticmethod
+    def _picture_report(m, reports: Path, review: PendingReview | None = None) -> tuple[dict, str]:
+        """The report of the picture check: the reviewed step's own, else the current one. ({}, "") when there is none."""
+        path = next((Path(p) for p in (review.evidence if review is not None else ()) if p.endswith(".json")), None)
+        if path is None:
+            named = (m.artifact("quality_video_report") or {}).get("name")
+            path = reports / named if named else None
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8")) if path is not None else {}
+        except (OSError, ValueError):
+            return {}, ""
+        return (doc, path.name) if path is not None and isinstance(doc, dict) else ({}, "")
+
+    def _made_again(self, m, reports: Path, fps: float) -> list[dict[str, Any]]:
+        """The frames made again as a person asked that nobody has looked at since, as places to look at: each with the
+        pictures of its frames as captured."""
+        from fstk.quality import framereview
+
+        try:
+            doc = json.loads((reports / (m.artifact("manualfix_report") or {}).get("name", "?")).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        applied = {json.dumps(framereview.fix_key(f)): f for f in doc.get("fixes", []) if f.get("status") in ("applied", "not made")}
+        marked = framereview.said(m)["spots"]
+        out = []
+        for fix in framereview.new_fixes(m):
+            det = applied.get(json.dumps(framereview.fix_key(fix)))
+            if det is None:
+                continue                                 # chosen, not made yet
+            first, last = int(fix["first"]), int(fix["last"])
+            if det["status"] != "applied":               # it cannot be made that way: to be decided anew
+                out.append({"frame": first, "last": last, "time_s": first / fps, "refused": fix,
+                            "reason": f"{'These frames' if last > first else 'This frame'} could not be made as you asked: {det.get('why')}. "
+                                      "Choose another way, or leave it as it is.",
+                            "rects": [tuple(r) for n, rects in marked if first <= n <= last for r in rects]})
+                continue
+            pictures = {int(p["frame"]): str(reports / p["captured"]) for p in det.get("pictures", [])
+                        if p.get("captured") and first <= int(p["frame"]) <= last and (reports / p["captured"]).is_file()}
+            out.append({"frame": first, "last": last, "time_s": first / fps, "reason": str(fix.get("note") or ""),
+                        "rects": [tuple(r) for n, rects in marked if first <= n <= last for r in rects] or
+                        ([tuple(fix["rect"])] if fix.get("rect") else []), "made": fix, "captured": pictures,
+                        "method": str(det.get("method") or "").split(",")[0], "smoother": bool(det.get("grain_flag"))})
+        return out
+
+    def remember_looks(self, episode: str | EpisodeId, *, actor: str, frames=(), everything: bool = False,
+                       review: PendingReview | None = None) -> None:
+        """Keep what a person has looked at, so it is not asked again. ``everything``: the picture was accepted as it is."""
+        from fstk.quality import framereview
+
+        ws = self.workspace(episode)
+        with ws.store.transaction(by=actor, reason="frames looked at") as m:
+            fixes = []
+            if everything:
+                report, _name = self._picture_report(m, self.profile.root("reports", ws.episode), review)
+                frames, fixes = [r["frame"] for r in framereview.flagged(report)], m.get("video.manual_fixes") or []
+            value = framereview.remember(m, frames=frames, fixes=fixes)
+            if value != (m.get(framereview.KEY) or {}):
+                m.set(framereview.KEY, value, by=actor)
+
+    FRAMES: ClassVar[str] = "flagged-frames"
+
+    def frames_review(self, episode: str | EpisodeId) -> PendingReview | None:
+        """The look at the frames that is open now (ADR 0054)."""
+        return next((p for p in self.pending_reviews(episode) if p.review == self.FRAMES), None)
+
+    def approve_frames(self, episode: str | EpisodeId, review: PendingReview, *, actor: str, note: str) -> Path:
+        """The picture is accepted as it is: flagged frames stay, frames made again are kept."""
+        path = self.decide(episode, review, decision="APPROVED", actor=actor, note=note)
+        self.remember_looks(episode, actor=actor, everything=True, review=review)
+        return path
+
+    def change_frames(self, episode: str | EpisodeId, review: PendingReview, *, fixes: list[dict[str, Any]],
+                      scenes: list[tuple[int, int]] | None, seen=(), kept=(), actor: str) -> Path:
+        """Frame fixes (and scenes, when given) chosen before the encode: recorded, and the result they are about is turned
+        down, so the run makes the picture again from the frame fixes on, in the same job. The look then opens again on what
+        was made."""
+        n = self._record_fixes(episode, fixes, actor=actor)
+        if scenes is not None:
+            self._record_scenes(episode, scenes, actor=actor)
+        self._remember_choices(episode, seen, kept, fixes, actor=actor, review=review)
+        return self.decide(episode, review, decision="REJECTED", actor=actor, note=f"made again with {n} frame fix(es)")
+
+    def _remember_choices(self, episode, seen, kept, fixes, *, actor: str, review: PendingReview | None = None) -> None:
+        """Frames left as they are, and frames made again that were good, are not shown as new next time; those that are to be
+        made again are shown at the spot that was marked."""
+        from fstk.quality import framereview
+
+        ws = self.workspace(episode)
+        with ws.store.transaction(by=actor, reason="frames looked at") as m:
+            report, _name = self._picture_report(m, self.profile.root("reports", ws.episode), review)
+            m.set(framereview.KEY, framereview.remember(m, frames=seen, fixes=kept, spots=framereview.spots_in(report, fixes)),
+                  by=actor)
+
+    def _settle_frames(self, episode, *, actor: str, note: str) -> None:
+        """What is decided in the final review includes these frames: their own look closes with it."""
+        if (p := self.frames_review(episode)) is not None:
+            self.decide(episode, p, decision="APPROVED", actor=actor, note=note)
+
+    def frame_reader(self, video: str) -> Any:
+        """What reads frames for a person to look at: FFmpeg for a finished file; before the encode there is none, so the
+        frames come from the script the encode reads."""
+        if not str(video).endswith(".vpy"):
+            return self.ffmpeg_exe()
+        from fstk.quality.look import ScriptFrames
+        from fstk.tools.vapoursynth import VapourSynth
+
+        return ScriptFrames(VapourSynth.from_profile(self.profile))
 
     @staticmethod
     def _marked_spots(m, reports: Path) -> dict[int, list[tuple[int, int, int, int]]]:
@@ -3131,6 +3264,8 @@ class Services:
         """Every range of frames that a fix replaced in the current picture, whoever asked for it, for the Redrawn
         frames tab. ``pictures``: the kept frames in order, with the files that exist (none for work done before
         CP330). ``aspect``: a stored pixel's width over its height."""
+        from fstk.quality import framereview
+
         ws = self.workspace(episode)
         m = ws.store.load()
         root = self.profile.root("reports", ws.episode)
@@ -3154,7 +3289,7 @@ class Services:
             rows.append({"first": first, "last": last, "start_s": first / fps, "action": f.get("action", ""),
                          "method": f.get("method", ""), "automatic": bool(f.get("automatic")),
                          "note": f.get("note", ""), "grain": f.get("grain_ratio_vs_neighbour"),
-                         "smoother": bool(f.get("grain_flag")),
+                         "smoother": bool(f.get("grain_flag")), "key": framereview.fix_key(f),
                          "pictures": [p for p in pics if p["captured"] or p["redrawn"]]})
         return {"rows": sorted(rows, key=lambda r: r["first"]), "aspect": aspect}
 
@@ -3638,9 +3773,16 @@ class Services:
         except (FstkError, OSError, ValueError):
             return False
 
-    def write_fixes_plan(self, episode: str | EpisodeId, *, fixes: list[dict[str, Any]], actor: str) -> Path:
+    def write_fixes_plan(self, episode: str | EpisodeId, *, fixes: list[dict[str, Any]], actor: str, seen=(), kept=()) -> Path:
         """Record the operator's frame fixes and plan a fresh encode from the master with them:
-        frame-fixes → video-quality → encode-final → remux → qc-report → episode-report."""
+        frame-fixes → video-quality → encode-final → remux → qc-report → episode-report. ``seen``: frames left as they are;
+        ``kept``: frames made again that are good."""
+        self._record_fixes(episode, fixes, actor=actor)
+        self._remember_choices(episode, seen, kept, fixes, actor=actor)
+        self._settle_frames(episode, actor=actor, note="decided in the final review")
+        return self._write_remake_plan(self.workspace(episode), "frame-fixes")
+
+    def _record_fixes(self, episode: str | EpisodeId, fixes: list[dict[str, Any]], *, actor: str) -> int:
         from fstk.media import manual_fix as mf
 
         ws = self.workspace(episode)
@@ -3649,10 +3791,10 @@ class Services:
         problems = mf.validate(parsed, frames=int(m.get("video.frames") or 0))
         if problems:
             raise FstkError("; ".join(problems))
-        with ws.store.transaction(by=actor, reason="frame fixes chosen in the final review") as w:
+        with ws.store.transaction(by=actor, reason="frame fixes chosen in a review") as w:
             w.set("video.manual_fixes", [f.as_dict() for f in sorted(parsed, key=lambda f: f.first)], by=actor,
-                  note=f"{len(parsed)} fix(es) from the final review")
-        return self._write_remake_plan(ws, "frame-fixes")
+                  note=f"{len(parsed)} fix(es) chosen by eye")
+        return len(parsed)
 
     def _write_remake_plan(self, ws, name: str, *, trim: bool = False) -> Path:
         """The finished file made again from the frame fixes on (``trim``: from the encode script on)."""

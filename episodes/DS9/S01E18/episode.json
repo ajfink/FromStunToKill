@@ -113,7 +113,45 @@
  "choices": {
   "mode.copies": 6,
   "mode.dvd_reference_available": true,
-  "mode.lossless_intermediate": true
+  "mode.lossless_intermediate": true,
+  "video.manual_fixes": [
+   {
+    "action": "interpolate",
+    "first": 53908,
+    "last": 53908,
+    "note": "chosen by eye in the final review"
+   },
+   {
+    "action": "interpolate",
+    "first": 57706,
+    "last": 57706,
+    "note": "chosen by eye in the final review"
+   },
+   {
+    "action": "interpolate",
+    "first": 60838,
+    "last": 60838,
+    "note": "likely disc dropout left as captured (the lines around it are not found again well enough (6.9 codes))"
+   },
+   {
+    "action": "interpolate",
+    "first": 61152,
+    "last": 61152,
+    "note": "chosen by eye in the final review"
+   },
+   {
+    "action": "interpolate",
+    "first": 61248,
+    "last": 61248,
+    "note": "chosen by eye in the final review"
+   },
+   {
+    "action": "interpolate",
+    "first": 62267,
+    "last": 62267,
+    "note": "chosen by eye in the final review"
+   }
+  ]
  },
  "measured": {
   "audio.asetrate": 44100.20695992453,
@@ -379,13 +417,13 @@
   "qc.av_constant_ms": -5.664410336759758,
   "qc.av_rms_ms": 11.802411862973518,
   "qc.av_slope_ppm": 0.22763830761731624,
-  "qc.delivered_bytes": 29019427519,
+  "qc.delivered_bytes": 29019384159,
   "qc.fiveone_md5": "c13fd348fdfec01cf986bf6ef5ad31b9",
   "qc.full_decode_errors": 0,
   "qc.ld_audio_md5": "edf46d90f6f62c33e3cee0c354a65d29",
   "qc.srt_md5": "8d710a918747d5b0e7ec80fc325d7ac6",
   "qc.track_offset_ms": 5.103079582971635,
-  "qc.video_md5": "69fb80b365fea7bd248463f0a5caee4d",
+  "qc.video_md5": "c85021428dbd92b8ea644a694948c7d2",
   "quality.audio_events_found": 168806,
   "quality.audio_repaired": 4120,
   "quality.chroma_denoise": "mvtools-degrain2 thsadc 300",
@@ -396,8 +434,8 @@
    "top": 4
   },
   "quality.dar": "10817:8304",
-  "quality.dropouts_fixed": 19588,
-  "quality.dropouts_found": 282208,
+  "quality.dropouts_fixed": 19589,
+  "quality.dropouts_found": 282182,
   "quality.fiveone_lufs": -28.5,
   "quality.ld_lra": 11.0,
   "quality.ld_lufs": -25.4,
@@ -424,6 +462,44 @@
   "video.head_trim": 1250,
   "video.hybrid_seconds": 45.38,
   "video.inserts": 9,
+  "video.manual_fixes": [
+   {
+    "action": "interpolate",
+    "first": 53908,
+    "last": 53908,
+    "note": "chosen by eye in the final review"
+   },
+   {
+    "action": "interpolate",
+    "first": 57706,
+    "last": 57706,
+    "note": "chosen by eye in the final review"
+   },
+   {
+    "action": "interpolate",
+    "first": 60838,
+    "last": 60838,
+    "note": "likely disc dropout left as captured (the lines around it are not found again well enough (6.9 codes))"
+   },
+   {
+    "action": "interpolate",
+    "first": 61152,
+    "last": 61152,
+    "note": "chosen by eye in the final review"
+   },
+   {
+    "action": "interpolate",
+    "first": 61248,
+    "last": 61248,
+    "note": "chosen by eye in the final review"
+   },
+   {
+    "action": "interpolate",
+    "first": 62267,
+    "last": 62267,
+    "note": "chosen by eye in the final review"
+   }
+  ],
   "video.repair_frames": 3191,
   "video.repair_pct": 3.8422174326618586,
   "video.system": "NTSC",

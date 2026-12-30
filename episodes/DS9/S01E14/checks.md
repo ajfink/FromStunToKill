@@ -8,14 +8,14 @@
 | frame count | PASS | 65339 == manifest video.frames |
 | absolute A/V | PASS | constant -3.3 ms, slope +2.3 ppm, rms 7.5 ms over 7 windows (gates ±100 ms, ±30 ppm, ≤40 ms); cut at 8 DVD alignment break(s) |
 | between-track sync | PASS | lag +5.5 ms + -0.3 ±0.2 ppm·t, rms 0.3 ms over 6 windows away from 5 retime switch(es) (gates ≤40 ms, ±30 ppm; constant offset is expected) |
-| stream inventory | PASS | 1 video ffv1 746x480 23.976, 4 audio (LD default), 1 subtitle, 2725.204000s, 29216866212 bytes |
+| stream inventory | PASS | 1 video ffv1 746x480 23.976, 4 audio (LD default), 1 subtitle, 2725.204000s, 29216806553 bytes |
 | audio seekability | PASS | 4 audio track(s), 4 points each; input and output seeks decoded 5.0s windows (±0.15s) |
-| video packet hash | PASS | 1637f88420c434990923bb1bf1424626 (encode match) |
+| video packet hash | PASS | f7afbb2acaaef4fae867c5f0c6c84691 (encode match) |
 | LD audio hash | PASS | b342c4f132ba9fd0aceb6251c51c44c3 (source match) |
-| DVD 5.1 hash | PASS | out=ba1cd510e77073c5c4e82c77964b1e38 src=ba1cd510e77073c5c4e82c77964b1e38 |
+| DVD 5.1 hash | PASS | out=ba1cd510e77073c5c4e82c77964b1e38 src=ba1cd510e77073c5c4e82c77964b1e38 manifest=ba1cd510e77073c5c4e82c77964b1e38 |
 | compatibility audio hash | PASS | out=edbe920472ca4b2ba288f57b9e206e9f src=edbe920472ca4b2ba288f57b9e206e9f |
 | 5.1 compatibility audio hash | PASS | out=feb2b4f0da613b16a0b94cca94e4c3c3 src=feb2b4f0da613b16a0b94cca94e4c3c3 |
-| SRT hash | PASS | out=91660fc64c04b4e1829a846e6e91203f src=91660fc64c04b4e1829a846e6e91203f |
+| SRT hash | PASS | out=91660fc64c04b4e1829a846e6e91203f src=91660fc64c04b4e1829a846e6e91203f manifest=91660fc64c04b4e1829a846e6e91203f |
 | subtitle timeline | PASS | 866 cues, monotonic=True, sequential=True, 1.016..2673.468s |
 | retime output gaps | PASS | 5 inserted gaps independently matched output silence |
 | manifest cross-check | PASS | recorded size/hash/counters agree |

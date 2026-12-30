@@ -25,3 +25,7 @@ frame in each; none found in 90 windows of another place. About a second a frame
 ## Also
 A choice that turns out to be impossible is taken back by itself, with the reason. It used to stay in the list, and every frame within
 three of it was then refused with it (S01E18). In a run, the frame chosen last is the one that goes.
+
+## Added in CP349
+When the search fails, or finds the wrong one, a person picks the DVD's frame by eye (owner, 2026-12-30). The pick is stored in the fix
+(`dvd_frame`) and is made without the checks of points 2 and 3.

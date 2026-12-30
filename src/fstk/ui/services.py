@@ -3281,8 +3281,9 @@ class Services:
         return ScriptFrames(VapourSynth.from_profile(self.profile), self.profile.root("work", EpisodeId.parse(str(episode))))
 
     def dvd_finder(self, episode: str | EpisodeId) -> Any:
-        """(first, last, pictures, crop) → the DVD's frames for that place, for a look at them before they are chosen."""
-        def find(first: int, last: int, pictures: dict, crop: tuple[int, int]) -> tuple[Any, str]:
+        """(first, last, pictures, crop, picked DVD frame or None) → the DVD's frames for that place, for a look at them before
+        they are chosen."""
+        def find(first: int, last: int, pictures: dict, crop: tuple[int, int], pick: int | None = None) -> tuple[Any, str]:
             import tempfile
 
             from fstk.stages.dvdborrow import dvd_borrow
@@ -3293,9 +3294,24 @@ class Services:
                 raise FstkError("the DVD's file cannot be reached from this computer")
             with tempfile.TemporaryDirectory(prefix="fstk-look-") as work:
                 return dvd_borrow(ctx, Path(work), first, last, pictures, head=int(m.require("video.head_trim")),
-                                  pad=int(m.require("audio.pad_frames")), origin=crop)
+                                  pad=int(m.require("audio.pad_frames")), origin=crop, pick=pick)
 
         return find
+
+    def dvd_pictures(self, episode: str | EpisodeId, frame: int, centre: int | None, reach: int = 24, cancel=None) -> dict[str, Any]:
+        """The DVD's pictures around grid frame ``centre`` (None: at the same moment as ``frame``), to pick one from:
+        ``pictures`` {grid frame: array} and ``place``, the grid frame of that moment."""
+        import tempfile
+
+        from fstk.stages.dvdborrow import dvd_place, dvd_strip
+
+        ctx = self._ctx(episode)
+        m = ctx.manifest
+        if not ctx.artifact_path("dvd", m).is_file():
+            raise FstkError("the DVD's file cannot be reached from this computer")
+        place, _beyond = dvd_place(m, frame, head=int(m.require("video.head_trim")), pad=int(m.require("audio.pad_frames")))
+        with tempfile.TemporaryDirectory(prefix="fstk-look-") as work:
+            return {"pictures": dvd_strip(ctx, Path(work), place if centre is None else centre, reach, cancel=cancel), "place": place}
 
     @staticmethod
     def _marked_spots(m, reports: Path) -> dict[int, list[tuple[int, int, int, int]]]:

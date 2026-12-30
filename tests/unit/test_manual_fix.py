@@ -57,3 +57,13 @@ def test_neighbors_may_be_fixed_in_different_ways_unless_one_feeds_on_the_other(
     assert mf.clashes([mf.Fix(9, 9, mf.LEAVE), mf.Fix(10, 10, mf.INTERPOLATE, note=NOTE)]) == []
     assert "overlap" in mf.validate([a, mf.Fix(9, 10, mf.DVD, note=NOTE)], frames=100)[0]
 
+
+def test_a_picked_dvd_frame_is_part_of_the_fix():
+    from fstk.quality.framereview import fix_key
+
+    f = mf.Fix(10, 10, mf.DVD, note=NOTE, dvd_frame=1234)
+    assert mf.Fix.from_dict(f.as_dict()) == f and mf.validate([f], frames=100) == []
+    assert "one frame at a time" in mf.validate([mf.Fix(10, 11, mf.DVD, note=NOTE, dvd_frame=1234)], frames=100)[0]
+    assert fix_key(f.as_dict()) != fix_key({**f.as_dict(), "dvd_frame": 1235})      # another picture: to be looked at again
+    assert len(fix_key(mf.Fix(10, 10, mf.DVD, note=NOTE).as_dict())) == 5            # as recorded before there were any
+

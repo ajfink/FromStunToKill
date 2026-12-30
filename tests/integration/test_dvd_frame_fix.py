@@ -63,3 +63,27 @@ def test_a_frame_at_a_cut_comes_from_the_dvd(tmp_path, first, last):
     for i, n in enumerate(range(first - 1, last + 2)):
         assert np.abs(got[i][inside].astype(int) - ld[n][inside].astype(int)).mean() < 4, n
     assert Path(payload).is_file()
+
+
+def test_a_picked_frame_and_the_strip_it_is_picked_from(tmp_path):
+    """The number a person picks in the strip is the very picture that is made."""
+    from fstk.stages.dvdborrow import dvd_borrow, dvd_place, dvd_strip
+    from fstk.tools.vapoursynth import VapourSynth
+
+    film, dvd = [_film(n) for n in range(FRAMES)], tmp_path / "dvd.mkv"
+    _run(["-vf", "scale=out_color_matrix=smpte170m,format=yuv420p,telecine=pattern=23", "-c:v", "mpeg2video", "-q:v", "2",
+          "-flags", "+ildct+ilme", dvd], film, f"{W}x{H}")
+    vs = VapourSynth(VSPIPE, FFMPEG)
+    acts = {"acts": [{"start_frame": 0, "end_frame": 100, "knots": [0, 100], "values": [0, 0]}]}
+    m = NS(require=lambda _k: acts)
+    ctx = NS(manifest=m, artifact_path=lambda _k, _m=None: dvd, tool=lambda _n: vs)
+    assert dvd_place(m, 40, head=0, pad=0) == (50, 0) and dvd_place(m, 200, head=0, pad=0)[1] == 150
+    strip = dvd_strip(ctx, tmp_path / "w", 50, 10)
+    assert 14 <= len(strip) <= 21 and min(strip) >= 40 and max(strip) <= 60
+    pick = min(strip, key=lambda k: np.abs(strip[k].astype(int) - film[42].astype(int)).mean())
+    ld = {n: cv2.warpAffine(film[n], np.array([[13.5e6 / 14318181.8, 0, -15], [0, 1, -5]], np.float32), (LW, LH),
+                            flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP) for n in range(40, 45)}
+    got, why = dvd_borrow(ctx, tmp_path / "w", 42, 42, ld, head=0, pad=0, pick=pick)
+    assert got is not None, why
+    assert np.abs(got.image[30:-30, 60:-60] / 257 - ld[42][30:-30, 60:-60]).mean() < 4
+

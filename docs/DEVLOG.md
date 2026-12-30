@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP348 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP349 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP340 (CP337 to CP340 pushed 2026-12-29 at the owner's request; one test failed on Windows and macOS, see CP341; CP335 and CP336 pushed 2026-12-29, CI green on all three systems; CP333 and CP334 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP330–332 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP327–329 pushed 2026-12-28 at the owner's request; CP318–326 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP349 (Claude): the DVD frame can be picked by eye, and the search for it tries harder (ADR 0055).
 - CP348 (Claude): every frame can be mended in every way, neighbors differently; only current reviews are offered.
 - CP347 (Claude): the frames to look at before the encode are shown at once.
 - CP346 (Claude): "Use the DVD frame" beside every "Redraw this frame", and it finds the frame (ADR 0055); a refused frame holds up no other.
@@ -6130,3 +6131,11 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Owner (S01E01):** after "Make the chosen frames again" the review "is still here as it originally was". A "no" to the frames now settles their look, and the Reviews tab says which frames are being made. In the log the fixes started eight minutes later: the check of the old file did not stop, then reported "QC gate failed: absolute A/V" because its sound had been cut short. The check now stops at once and reports nothing.
 - **Owner (S01E17):** the "In sync" button did nothing; "unclear which reviews are current and old". The final check of an earlier file was offered while its remake ran. It is offered only for the newest file, and not while a newer one is being made (`Services.outdated`). An earlier file can still be watched, without buttons; the list of files says name, time, newest or earlier. A message about one episode no longer stands over another.
 - Tests: 1,608 unit tests passed, 2 skipped (Linux).
+
+## CP349 — the DVD frame picked by eye (2026-12-30)
+
+- **Owner (S01E18, Mac):** frame 60885 "cannot be taken from the DVD: the DVD's picture could not be laid on the LaserDisc's"; "The user should be able to pick a DVD frame manually if one can't automatically be found".
+- **The window** (`flagged.PickDvd`) opens by itself when the search fails, and from "Pick on the DVD…" in the large view: the frame on the left, the DVD's picture on the right, small ones before and after. It opens at the picture most like the frame, else at the same moment; arrow keys go one picture on, Page Up and Down one second. Repeated pictures are left out.
+- **The pick** is part of the fix (`dvd_frame`, the DVD's 29.97 grid) and is made whatever it looks like (`frame_replace.lay_dvd_frame`): laid on and matched in color as well as it goes, the damage left out of the fitting.
+- **The search:** with S01E18's own finished file and DVD, 60885 and 60867 are found here, wherever in the window they lie, so the Mac's failure is not explained. When the fine fitting does not settle, the picture is now laid on by whole-picture correlation or at its usual place, a second try looks 2.5 s to each side, and a failure writes its numbers to the log.
+- Tests: 1,612 unit tests passed, 2 skipped (Linux); the real-tools DVD tests passed.

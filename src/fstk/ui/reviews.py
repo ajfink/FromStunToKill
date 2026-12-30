@@ -44,10 +44,10 @@ from PySide6.QtWidgets import (
 from fstk.core.errors import FstkError
 from fstk.media import manual_fix as mf
 from fstk.media.manual_fix import MAX_INTERPOLATE
-from fstk.quality.look import MOST_BETWEEN, grab, plainly
+from fstk.quality.look import MOST_BETWEEN, grab, likeliest, plainly
 from fstk.tools.orc_efm import PARETO_METRICS
 from fstk.ui.colours import quiet_css, readable
-from fstk.ui.flagged import FLAG, Flip, Look, Row, as_made, cells_for, flip_cells, image, read
+from fstk.ui.flagged import FLAG, Flip, Look, PickDvd, Row, as_made, cells_for, flip_cells, image, read
 from fstk.ui.redrawn import RedrawnFrames
 from fstk.ui.visual import DetailsToggle, TimelineBar, headline_html, local_time
 
@@ -518,7 +518,8 @@ def _runs(frames: dict[int, dict]) -> list[tuple[int, int, dict]]:
     out: list[tuple[int, int, dict]] = []
     for k in sorted(frames):
         f = frames[k]
-        if out and out[-1][1] == k - 1 and (out[-1][2]["action"], out[-1][2]["src"]) == (f["action"], f["src"]):
+        if out and out[-1][1] == k - 1 and (out[-1][2]["action"], out[-1][2]["src"]) == (f["action"], f["src"]) and \
+                out[-1][2].get("dvd_frame") is None and f.get("dvd_frame") is None:              # a picked frame stands alone
             a, _b, old = out[-1]
             if old["rect"] == f["rect"]:
                 out[-1] = (a, k, old)
@@ -937,7 +938,7 @@ class DeliveryReview(QDialog):
         help_.setWordWrap(True)
         more.addWidget(help_)
         self.fix_table = QTableWidget(0, 6)
-        self.fix_table.setHorizontalHeaderLabels(["First", "Last", "Action", "Rectangle", "From (±1)", "What is wrong"])
+        self.fix_table.setHorizontalHeaderLabels(["First", "Last", "Action", "Rectangle", "From (±1, or DVD frame)", "What is wrong"])
         self.fix_table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
         self.fix_table.verticalHeader().setVisible(False)
         self.fix_table.setMinimumHeight(110)
@@ -1023,7 +1024,7 @@ class DeliveryReview(QDialog):
         self.fix_table.setRowCount(0)
         for f in (draft or ctx)["fixes"]:
             self.add_fix(f["first"], f["last"], f.get("action", "interpolate"), f.get("rect"), f.get("src"),
-                         f.get("note", ""))
+                         f.get("note", ""), f.get("dvd_frame"))
         new = {mo["frame"] for mo in ctx["moments"] if mo.get("made") or mo.get("refused")}      # looked at before they were made again, not since
         self._seen = {int(n) for n in (draft or {}).get("seen", [])} | {int(n) for n in ctx["seen"] if n not in new}
         n, out, made = len(ctx["moments"]), ctx.get("left_out") or 0, ctx.get("made") or 0
@@ -1228,7 +1229,7 @@ class DeliveryReview(QDialog):
         f = made["made"]
         if not self._stands(made):
             self._drop_made(made)
-            self.add_fix(f["first"], f["last"], f.get("action", "interpolate"), f.get("rect"), f.get("src"), f.get("note", ""))
+            self.add_fix(f["first"], f["last"], f.get("action", "interpolate"), f.get("rect"), f.get("src"), f.get("note", ""), f.get("dvd_frame"))
         self.place["first"], self.place["last"] = made["frame"], made["last"]
         self._seen.add(made["frame"])
         self._update_fix_buttons()
@@ -1332,7 +1333,7 @@ class DeliveryReview(QDialog):
 
     def _look_key(self, first: int, last: int, fix: dict | None) -> tuple:
         return ("place", self.result.get("deliverable_path", ""), first, last,
-                (fix["action"], tuple(fix.get("rect") or ()), fix.get("src")) if fix else None)
+                (fix["action"], tuple(fix.get("rect") or ()), fix.get("src"), fix.get("dvd_frame")) if fix else None)
 
     def _ask(self, first: int, last: int, fix: dict | None, *, soon: bool = True) -> tuple:
         key = self._look_key(first, last, fix)
@@ -1395,12 +1396,16 @@ class DeliveryReview(QDialog):
             self._ask(n, mo.get("last", n) if mo.get("made") else n, None, soon=False)
 
     def _looked(self, key: tuple, answer: dict) -> None:
+        if key[0] == "dvd":
+            if getattr(self, "_pick_window", None) is not None and key[2] == self._pick_window.frame:
+                self._dvd_read(answer)
+            return
         if key[0] == "view":
             self._view_ready(answer)
             return
         if answer.get("refused"):
-            first, last, (action, rect, src) = key[2:]
-            self._refused(first, last, {"action": action, "rect": rect, "src": src}, answer)
+            first, last, (action, rect, src, pick) = key[2:]
+            self._refused(first, last, {"action": action, "rect": rect, "src": src, "dvd_frame": pick}, answer)
             return
         if key in self._view_fixes:
             self._view_fixes.discard(key)
@@ -1496,6 +1501,7 @@ class DeliveryReview(QDialog):
         dlg.more.connect(self._view_more)
         dlg.decide.connect(lambda n, way: self.decide_frame(n, way))
         dlg.boxed.connect(self._box_drawn)
+        dlg.pick.connect(self.pick_on_dvd)
         dlg.finished.connect(lambda _r: setattr(self, "_flip_window", None))
         if self._view["pictures"]:
             dlg.show_cells(self._view_cells(), frame, fixed=fixed)
@@ -1545,7 +1551,7 @@ class DeliveryReview(QDialog):
                 self._pressed = [k for k in self._pressed if not first <= k <= last]
                 if (made := self._made_at(first)) is not None:       # it stays as it was made before
                     f = made["made"]
-                    self.add_fix(f["first"], f["last"], f["action"], f.get("rect"), f.get("src"), f.get("note", ""))
+                    self.add_fix(f["first"], f["last"], f["action"], f.get("rect"), f.get("src"), f.get("note", ""), f.get("dvd_frame"))
                 if self.place and first <= self.place["first"] <= last:
                     self.place["last"] = self.place["first"]
                 self._after_choice(n)
@@ -1561,6 +1567,52 @@ class DeliveryReview(QDialog):
             dlg.note.setText(self._about(n))
         elif self.place and first <= self.place["first"] <= last:
             self.fix_note.setText(self._about(n))
+        if way == "dvd" and fix.get("dvd_frame") is None and self.isVisible():
+            self.pick_on_dvd(n, f"The DVD's frame was not found by itself: {answer['problem']}.")
+
+    # -- the DVD's frame picked by eye
+    def pick_on_dvd(self, n: int, why: str = "") -> PickDvd | None:
+        """Opens the window to pick the DVD's frame for frame ``n``."""
+        dlg = getattr(self, "_flip_window", None)
+        pics = {**(self._answer.get("pictures") or {}), **((getattr(self, "_view", None) or {}).get("pictures") or {} if dlg is not None else {})}
+        if not self.fix_ctx.get("dvd") or n not in pics or getattr(self, "_pick_window", None) is not None:
+            return None
+        win = self._pick_window = PickDvd(n, image(pics[n]), self.fix_ctx["aspect"], self.fix_ctx["fps"], why, dlg or self)
+        around = {k: pics[k] for k in range(n - 2, n + 3) if k in pics}
+        win.more.connect(lambda centre: self._dvd_wanted(n, centre, around))
+        win.picked.connect(lambda grid: self._dvd_picked(n, grid))
+        win.finished.connect(lambda _r: setattr(self, "_pick_window", None))
+        self._dvd_wanted(n, None, around)
+        win.open()
+        return win
+
+    def _dvd_wanted(self, n: int, centre: int | None, around: dict) -> None:
+        key = ("dvd", self.episode, n, centre)
+
+        def work() -> dict:
+            got = self.services.dvd_pictures(self.episode, n, centre, cancel=self.look.cancel)
+            start = likeliest(got["pictures"], around[n], self.fix_ctx["crop"]) if centre is None else None
+            return {"pictures": got["pictures"], "place": got["place"], "start": start, "fixed": {}, "made": "", "problem": ""}
+
+        known = self.look.get(key)
+        if known:
+            self._dvd_read(known)
+        else:
+            self.look.ask(key, work, keep=True)
+
+    def _dvd_read(self, answer: dict) -> None:
+        win = getattr(self, "_pick_window", None)
+        if win is None:
+            return
+        if answer["problem"]:
+            win.failed(answer["problem"])
+            return
+        win.add({k: image(a) for k, a in answer["pictures"].items()}, answer["place"], answer["start"])
+
+    def _dvd_picked(self, n: int, grid: int) -> None:
+        why = self.decide_frame(n, "dvd", pick=grid)
+        if why and getattr(self, "_flip_window", None) is None:
+            self.fix_note.setText(why)
 
     def _rows(self) -> list[dict]:
         try:
@@ -1610,11 +1662,11 @@ class DeliveryReview(QDialog):
         self._view["fixed"].update(answer["fixed"])
         dlg.show_cells(self._view_cells())
 
-    def decide_frame(self, n: int, way: str = "interpolate", note: str = BY_EYE) -> str:
+    def decide_frame(self, n: int, way: str = "interpolate", note: str = BY_EYE, *, pick: int | None = None) -> str:
         """Choose how this frame is mended (redrawn, taken from the DVD, or a spot copied from the frame before or after), or
         take that choice back. Frames next to each other that are mended the same way are made as one, from the frames around
-        all of them. Returns why not, or \"\"."""
-        why = self.NO_DVD if way == "dvd" and not self.fix_ctx.get("dvd") else self._toggle_way(n, way, note)
+        all of them. ``pick``: the DVD's frame that was picked by eye. Returns why not, or \"\"."""
+        why = self.NO_DVD if way == "dvd" and not self.fix_ctx.get("dvd") else self._toggle_way(n, way, note, pick)
         dlg = getattr(self, "_flip_window", None)
         if why:
             if dlg is not None:
@@ -1676,7 +1728,7 @@ class DeliveryReview(QDialog):
                              "everything, close this view and press " + ("“Make the chosen frames again”." if self.frames else
                              "“Make the episode again with these fixes…” in “Flagged frames”."))
 
-    def _toggle_way(self, n: int, way: str, note: str) -> str:
+    def _toggle_way(self, n: int, way: str, note: str, pick: int | None = None) -> str:
         total = int(self.fix_ctx.get("frames") or 0)
         if n < 1 or (total and n > total - 2):
             return "The first and the last frame of the episode cannot be made anew: there is no frame on one side."
@@ -1684,9 +1736,10 @@ class DeliveryReview(QDialog):
             rows = self.fix_rows()
         except FstkError as exc:
             return f"The list of fixes has a mistake: {exc}"
-        new = {k: {"action": f["action"], "src": f.get("src"), "rect": tuple(f["rect"]) if f.get("rect") else None, "note": f["note"]}
+        new = {k: {"action": f["action"], "src": f.get("src"), "rect": tuple(f["rect"]) if f.get("rect") else None, "note": f["note"],
+                   "dvd_frame": f.get("dvd_frame")}
                for f in rows if f["action"] != "leave" for k in range(f["first"], f["last"] + 1)}
-        if self._way(n) == way:
+        if self._way(n) == way and pick is None:
             new.pop(n, None)
         elif way in ("before", "after"):
             rect = self._spot() if self.place and self.place["first"] == n and n not in self._boxes else self._spot_for(n)
@@ -1694,9 +1747,9 @@ class DeliveryReview(QDialog):
                 return "Drag a box around the damage with the mouse, then press the button again: only that spot is copied."
             new[n] = {"action": "ld-patch", "src": -1 if way == "before" else 1, "rect": rect, "note": note}
         else:
-            new[n] = {"action": way, "src": None, "rect": None, "note": note}
+            new[n] = {"action": way, "src": None, "rect": None, "note": note, "dvd_frame": pick}
         runs = _runs(new)
-        fixes = [mf.Fix(a, b, f["action"], f["rect"], f["src"], f["note"]) for a, b, f in runs]
+        fixes = [mf.Fix(a, b, f["action"], f["rect"], f["src"], f["note"], f.get("dvd_frame")) for a, b, f in runs]
         for f in fixes:
             if f.action == "interpolate" and f.length > MAX_INTERPOLATE and f.first - 1 <= n <= f.last + 1:
                 return (f"At most {MAX_INTERPOLATE} frames in a row can be redrawn: with more, nothing shows how the picture "
@@ -1714,7 +1767,7 @@ class DeliveryReview(QDialog):
         try:
             self.fix_table.setRowCount(0)
             for f in fixes:
-                self.add_fix(f.first, f.last, f.action, f.rect, f.src, f.note)
+                self.add_fix(f.first, f.last, f.action, f.rect, f.src, f.note, f.dvd_frame)
         finally:
             self._filling = filling
         return ""
@@ -1748,7 +1801,8 @@ class DeliveryReview(QDialog):
         self._moment_chosen(item)
         self.choose_fix("interpolate")
 
-    def add_fix(self, first: int, last: int, action: str = "interpolate", rect=None, src=None, note: str = "") -> int:
+    def add_fix(self, first: int, last: int, action: str = "interpolate", rect=None, src=None, note: str = "",
+                dvd_frame: int | None = None) -> int:
         filling, self._filling = self._filling, True
         r = self.fix_table.rowCount()
         self.fix_table.insertRow(r)
@@ -1766,7 +1820,7 @@ class DeliveryReview(QDialog):
         box.currentIndexChanged.connect(lambda _i: (self._update_fix_buttons(), self._show_place()))
         self.fix_table.setCellWidget(r, 2, box)
         self.fix_table.setItem(r, 3, QTableWidgetItem(",".join(map(str, rect)) if rect else ""))
-        self.fix_table.setItem(r, 4, QTableWidgetItem("" if src is None else str(src)))
+        self.fix_table.setItem(r, 4, QTableWidgetItem(str(src) if src is not None else str(dvd_frame) if dvd_frame is not None else ""))
         self.fix_table.setItem(r, 5, QTableWidgetItem(note))
         self._filling = filling
         self._update_fix_buttons()
@@ -1784,7 +1838,7 @@ class DeliveryReview(QDialog):
                 if txt(3):
                     f["rect"] = [int(v) for v in txt(3).split(",")]
                 if txt(4):
-                    f["src"] = int(txt(4))
+                    f["dvd_frame" if f["action"] == "dvd" else "src"] = int(txt(4))
             except ValueError as exc:
                 raise FstkError(f"row {r + 1}: frames, rectangle and source must be whole numbers") from exc
             out.append(f)

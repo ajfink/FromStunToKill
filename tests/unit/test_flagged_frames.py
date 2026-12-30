@@ -383,7 +383,7 @@ def test_a_frame_at_a_cut_holds_up_no_other_and_the_dvd_has_it(window, qtbot, mo
     monkeypatch.setattr(frame_replace, "same_shot", lambda _p, first, last: not first <= 26 <= last)       # 26 is at a cut
     asked = []
 
-    def dvd(first, last, pictures, _crop):
+    def dvd(first, last, pictures, _crop, pick=None):
         asked.append((first, last, sorted(pictures)))
         return (NS(images=[np.full((H, W, 3), 90 * 257, np.uint16)] * (last - first + 1)), "") if last < 30 else (None, "it is not there")
 
@@ -506,6 +506,60 @@ def test_every_frame_can_be_mended_in_every_way(window, qtbot):
     left, top = dlg.fix_ctx["crop"]
     x, y, w, h = row["rect"]
     assert (row["first"], row["src"]) == (28, -1) and x <= 30 + left and y <= 20 + top and x + w >= 48 + left and y + h >= 30 + top
+    big.close()
+    dlg.close()
+
+
+@needs_ffmpeg
+@pytest.mark.gui
+def test_the_dvd_frame_can_be_picked_by_eye(window, qtbot, monkeypatch):
+    """The owner (S01E18, 2026-12-30): "The user should be able to pick a DVD frame manually if one can't automatically be found
+    - it should pop open a new window with the problem frame for reference and a frame sequence from the DVD"."""
+    from types import SimpleNamespace as NS
+
+    asked, taken = [], []
+
+    def dvd(first, last, _pictures, _crop, pick=None):
+        taken.append((first, last, pick))
+        return (None, "the frames on either side were not found on the DVD") if pick is None else \
+            (NS(images=[np.full((H, W, 3), pick % 200 * 257, np.uint16)]), "")
+
+    def pictures(_e, frame, centre, reach=24, cancel=None):
+        asked.append((frame, centre))
+        at = 1000 if centre is None else centre
+        return {"place": 1000, "pictures": {k: np.full((48, 72, 3), k % 200, np.uint8) for k in range(max(0, at - reach), at + reach + 1) if k % 5}}
+
+    dlg = window()
+    dlg.fix_ctx["dvd"] = True
+    dlg.show()
+    monkeypatch.setattr(dlg.services, "dvd_finder", lambda _e: dvd)
+    monkeypatch.setattr(dlg.services, "dvd_pictures", pictures)
+    dlg.tabs.setCurrentWidget(dlg.fix_page)
+    qtbot.waitUntil(lambda: bool(dlg.around._cells), timeout=20000)
+    big = dlg.open_flip(24)
+    qtbot.waitUntil(lambda: bool(big.cells) and big.frame == 24, timeout=20000)
+    big.dvd_button.click()
+    qtbot.waitUntil(lambda: getattr(dlg, "_pick_window", None) is not None and bool(dlg._pick_window.pictures), timeout=20000)
+    win = dlg._pick_window                                                    # it opened by itself, at the same moment
+    assert asked == [(24, None)] and win.at == 999 and win.place == 1000 and dlg.fix_rows() == []      # 1000 is a repeated one
+    assert [c["label"] for c in win.pair._cells] == ["LaserDisc, frame 24", "DVD"] and "0:00:33.33" in win.said.text()
+    win.move_by(1)
+    assert win.at == 1001 and "later" in win.said.text()
+    win.move_by(30)                                                           # beyond what was read: more is read
+    qtbot.waitUntil(lambda: win.at == 1031, timeout=20000)
+    assert asked[-1] == (24, 1031) and len(win.strip._cells) == 7
+    win.home.click()
+    win.move_by(1)
+    win.use.click()
+    assert dlg._pick_window is None
+    qtbot.waitUntil(lambda: big.frame == 24 and big.cells[big.at].get("fixed", False), timeout=20000)
+    (row,) = dlg.fix_rows()
+    assert (row["action"], row["dvd_frame"], row.get("src")) == ("dvd", 1001, None) and taken[-1] == (24, 24, 1001)
+    assert big.dvd_button.text() == "Do not use the DVD frame"
+    # another one for the frame beside it: both stay their own; picking again replaces it
+    dlg.decide_frame(25, "dvd", pick=1002)
+    dlg.decide_frame(24, "dvd", pick=1003)
+    assert [(f["first"], f["last"], f["dvd_frame"]) for f in dlg.fix_rows()] == [(24, 24, 1003), (25, 25, 1002)]
     big.close()
     dlg.close()
 

@@ -11,12 +11,16 @@ Every function here is pure numpy/OpenCV so it is unit-testable without VapourSy
 """
 from __future__ import annotations
 
+import contextlib
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
 from fstk.core.errors import ArtifactError
+
+LOG = logging.getLogger("fstk.dvd")
 
 #: LD frames on either side that are looked for on the DVD, and how alike the nearest must be once it is laid on them (the
 #: same picture gives 0.998 and more, S01E15).
@@ -29,6 +33,7 @@ LAY = 3                      # frames the DVD is laid on the LD with, the likeli
 DVD_PER_LD = 13.5e6 / 14318181.8     # DVD pixels per LD pixel across (BT.601 and 4fsc sampling)
 DVD_PER_LD_PAL = 13.5e6 / 17734475.0
 NTSC_PLACE = (-15.0, -5.0)   # the first LD column and row of the full raster on a 720-wide DVD (S01E15: -14.7 to -17.3, -5.0)
+MOST_NUDGE = 20.0            # pixels
 MOST_STRETCH = 0.03          # a DVD that seems wider, higher or more slanted than this did not fit
 MIN_POST_NCC = 0.90          # registered + color-matched DVD flank vs the LD flank it stands in for
 GAIN_BOUNDS = (0.70, 1.40)     # what gray may be multiplied by
@@ -112,6 +117,26 @@ def register_affine(src_rgb: np.ndarray, dst_rgb: np.ndarray, start: np.ndarray)
         return None
     if np.abs(warp[:, :2] - start[:, :2]).max() > MOST_STRETCH:
         return None
+    return warp
+
+
+def nudge(src_rgb: np.ndarray, dst_rgb: np.ndarray, start: np.ndarray) -> np.ndarray | None:
+    """``start`` moved to where the two pictures lie on each other, by whole-picture correlation: for a pair ``register_affine``
+    does not settle on. None when nothing lies better a few pixels off."""
+    import cv2
+
+    h, w = dst_rgb.shape[:2]
+    dst = cv2.cvtColor(f32(dst_rgb), cv2.COLOR_RGB2GRAY)
+    dy, dx = h // 16, w // 16
+    inside = np.s_[dy:h - dy, dx:w - dx]
+    hann = cv2.createHanningWindow((w - 2 * dx, h - 2 * dy), cv2.CV_32F)
+    warp = start.astype(np.float32).copy()
+    for _ in range(3):
+        there = cv2.cvtColor(warp_to(src_rgb, warp, (w, h)), cv2.COLOR_RGB2GRAY)
+        (x, y), _sure = cv2.phaseCorrelate(dst[inside], there[inside], hann)
+        if max(abs(x), abs(y)) > MOST_NUDGE:
+            return None
+        warp[:, 2] += warp[:, :2] @ np.array([x, y], np.float32)
     return warp
 
 
@@ -249,23 +274,25 @@ def borrow_dvd_frame(ld: dict[int, np.ndarray], first: int, last: int, window: n
                              key=lambda x: x[0])[1:]
     if not path:
         return None, "the DVD ends there"
-    best: tuple = (0.0, None, [], None)
+    best = tried(start)                                  # good to a pixel or two, should nothing settle better
     for _ in range(2):                                   # the place first, then once more from what was found
         likely = sorted((i for i in range(len(numbers)) if not own[i]), key=lambda i: -rough[i, path[i]])
         for i in likely[:LAY]:
             warp = register_affine(window[path[i]], ld[numbers[i]], start)
+            if warp is None:
+                warp = nudge(window[path[i]], ld[numbers[i]], start)
             if warp is not None and (new := tried(warp))[0] > best[0]:
                 best = new
-        if best[1] is None or best[2] == path:
+        if best[2] == path:
             break
         path = best[2]
-    _score, warp, found, like = best
-    if warp is None:
-        return None, "the DVD's picture could not be laid on the LaserDisc's"
+    score, warp, found, like = best
     row = {n: float(like[i, found[i]]) for i, n in enumerate(numbers)}
     sides = [n for n in numbers if n < first], [n for n in numbers if n > last]
     if min(max(row[n] for n in side) for side in sides) < MIN_FLANK_NCC or min(row[first - 1], row[last + 1]) < NEAREST:
         # a flash can leave one frame unlike the DVD's; the ones after it still show the place
+        LOG.info("not found on the DVD: frames %d to %d, %.3f alike as a whole, one by one %s, place %s", first, last, score,
+                 {n: round(x, 3) for n, x in row.items()}, np.round(warp, 3).tolist())
         return None, "the frames on either side were not found on the DVD"
     images, says = [], []
     for n in range(first, last + 1):
@@ -292,6 +319,48 @@ def borrow_dvd_frame(ld: dict[int, np.ndarray], first: int, last: int, window: n
     gains, offsets, name, post = says[0]
     return Borrowed(images, [[round(float(g), 4) for g in row] for row in gains], [round(float(o), 3) for o in offsets], name, post,
                     [found[numbers.index(n)] for n in range(first, last + 1)]), ""
+
+
+def lay_dvd_frame(ld: dict[int, np.ndarray], n: int, dvd: np.ndarray, *, origin: tuple[int, int] = (0, 0)) -> Borrowed:
+    """One DVD frame a person picked for frame ``n``, laid on the LD raster and matched in color as well as it goes: it is
+    his choice, so nothing here refuses it. ``ld``: that frame and what there is around it."""
+    import cv2
+
+    own = ld[n]
+    h, w = own.shape[:2]
+    size, mine = (w, h), fine(own, (w, h))
+
+    def alike(warp: np.ndarray) -> float:
+        return float(fine(dvd, size, warp) @ mine)
+
+    start = max(usual_places(size, (dvd.shape[1], dvd.shape[0]), origin), key=alike)
+    settled = register_affine(dvd, own, start)
+    if settled is None:
+        settled = nudge(dvd, own, start)
+    warp = max([start] if settled is None else [settled, start], key=alike)
+    laid = warp_to(dvd, warp, size)
+    with contextlib.suppress(ArtifactError):             # once more without the damage: it pulls the picture to one side
+        there = apply_colour(laid, *fit_colour(laid, own))
+        off = cv2.blur(np.abs(there - f32(own)).max(axis=2), (9, 9))
+        whole = np.where((off > max(12.0, 4 * float(np.median(off))))[..., None], there, f32(own))
+        again = register_affine(dvd, whole, warp)
+        if again is not None:
+            laid = warp_to(dvd, again, size)
+    seen = fine(laid, size)
+    refs = sorted(((float(seen @ fine(f, size)), k) for k, f in ld.items() if k != n), reverse=True)
+    for k in [n, *(k for _x, k in refs)]:                # a damaged frame may tell less about its colors than the one beside it
+        if float(seen @ fine(ld[k], size)) < MIN_POST_NCC:
+            continue
+        try:
+            matrix, offsets = fit_colour(laid, ld[k])
+        except ArtifactError:
+            continue
+        name = "own" if k == n else "prev" if k < n else "next"
+        break
+    else:
+        matrix, offsets, name = np.eye(3, dtype=np.float32), np.zeros(3, np.float32), "none"
+    return Borrowed([to_u16(apply_colour(laid, matrix, offsets))], [[round(float(g), 4) for g in row] for row in matrix],
+                    [round(float(o), 3) for o in offsets], name, float(seen @ mine), [0])
 
 
 def base_sha(base_text: str) -> str:

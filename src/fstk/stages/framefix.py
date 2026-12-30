@@ -119,7 +119,7 @@ def prepare(ctx, base: Path, fixes: list[mf.Fix], work: Path, *, w: int, h: int,
                 raise GateError(f"fix {f.first}..{f.last}: no accepted DVD alignment for this episode")
             a, b = max(0, f.first - pr.REACH), min(int(vs.info(base)["frames"]) - 1, f.last + pr.REACH)
             ld = dict(enumerate(vs.frames(base, a, b, width=w, height=h), start=a))
-            got, why = dvd_borrow(ctx, work, f.first, f.last, ld, head=head, pad=pad)
+            got, why = dvd_borrow(ctx, work, f.first, f.last, ld, head=head, pad=pad, pick=f.dvd_frame)
             if got is None:
                 det.update(status=NOT_MADE, why=f"it could not be taken from the DVD: {why}")
                 details.append(det)

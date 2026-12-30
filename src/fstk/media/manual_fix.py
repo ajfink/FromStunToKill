@@ -42,6 +42,7 @@ class Fix:
     rect: tuple[int, int, int, int] | None = None        # x, y, w, h
     src: int | None = None                               # ld-patch: −1 (frame before) / +1 (frame after)
     note: str = ""
+    dvd_frame: int | None = None                         # dvd: the DVD's frame a person picked (29.97 a second), else it is looked for
 
     @property
     def length(self) -> int:
@@ -53,13 +54,16 @@ class Fix:
             d["rect"] = list(self.rect)
         if self.src is not None:
             d["src"] = self.src
+        if self.dvd_frame is not None:
+            d["dvd_frame"] = self.dvd_frame
         return d
 
     @classmethod
     def from_dict(cls, d: dict) -> Fix:
         rect = tuple(int(v) for v in d["rect"]) if d.get("rect") is not None else None
         return cls(int(d["first"]), int(d["last"]), str(d["action"]), rect,  # type: ignore[arg-type]
-                   int(d["src"]) if d.get("src") is not None else None, str(d.get("note", "")))
+                   int(d["src"]) if d.get("src") is not None else None, str(d.get("note", "")),
+                   int(d["dvd_frame"]) if d.get("dvd_frame") is not None else None)
 
 
 def clashes(fixes: list[Fix]) -> list[tuple[Fix, int]]:
@@ -110,6 +114,8 @@ def validate(fixes: list[Fix], *, frames: int, width: int | None = None, height:
             issues.append(f"{tag}: interpolation rebuilds whole frames (no rectangle)")
         if f.action == LD_PATCH and (f.rect is None or f.src not in (-1, 1)):
             issues.append(f"{tag}: a region patch needs a rectangle and src −1 or +1")
+        if f.dvd_frame is not None and (f.action != DVD or f.length != 1 or f.dvd_frame < 0):
+            issues.append(f"{tag}: a DVD frame is picked for one frame at a time")
         if f.rect is not None:
             x, y, w, h = f.rect
             if any(v % 2 for v in f.rect) or w <= 0 or h <= 0 or x < 0 or y < 0:

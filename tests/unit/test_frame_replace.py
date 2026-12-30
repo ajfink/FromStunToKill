@@ -83,6 +83,23 @@ def test_borrow_declines_when_the_dvd_has_no_such_frame():
     assert got is None and "one side" in why
 
 
+def test_the_dvd_is_laid_on_also_when_the_fine_fitting_gives_up(monkeypatch):
+    """S01E18 on the Mac, 2026-12-30: "the DVD's picture could not be laid on the LaserDisc's" in an ordinary shot."""
+    monkeypatch.setattr(pr, "register_affine", lambda *_a: None)
+    got, why = pr.borrow_dvd_frame(ld_around(14), 14, 14, dvd_of(FILM))
+    assert got is not None, why
+    assert np.abs(got.image[20:-20, 30:-30] / 257 - FILM[14][20:-20, 30:-30].astype(float)).mean() < 8.0
+
+
+def test_a_picked_dvd_frame_is_laid_on_and_matched_and_never_refused():
+    dvd = dvd_of(FILM)
+    ld = ld_around(5)
+    got = pr.lay_dvd_frame(ld, 5, dvd[6])                                     # film frame 5: one repeated before it
+    assert np.abs(got.image[20:-20, 30:-30] / 257 - FILM[5][20:-20, 30:-30].astype(float)).mean() < 3.0 and got.reference in ("own", "prev")
+    other = pr.lay_dvd_frame(ld, 5, dvd_of([shot(50, n) for n in range(4)])[0])
+    assert other.image.shape == FILM[5].shape and other.reference == "none"
+
+
 def test_frames_are_followed_in_their_order():
     like = np.zeros((4, 9))
     for i, j in enumerate((2, 3, 5, 6)):

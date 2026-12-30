@@ -49,7 +49,7 @@ def fix_key(fix: dict) -> list:
     """One fix without its note: the same frames replaced the same way."""
     rect = fix.get("rect")
     return [int(fix["first"]), int(fix["last"]), str(fix.get("action") or ""), [int(v) for v in rect] if rect else None,
-            fix.get("src")]
+            fix.get("src"), *([int(fix["dvd_frame"])] if fix.get("dvd_frame") is not None else [])]
 
 
 def said(m) -> dict[str, list]:

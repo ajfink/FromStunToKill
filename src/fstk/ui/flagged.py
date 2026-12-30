@@ -245,6 +245,7 @@ class Flip(QDialog):
 
     decide = Signal(int, str)    # a button was pressed for this frame: "interpolate", "dvd", "before" or "after"
     boxed = Signal(int, object)  # a box was drawn on this frame
+    pick = Signal(int)           # the DVD's frame is to be picked by eye
     more = Signal(int)           # this frame is wanted and not among the pictures yet
 
     def __init__(self, cells: list[dict], at: int, aspect: float, parent=None, *, frames: int = 0, chosen=lambda _n: "",
@@ -283,12 +284,16 @@ class Flip(QDialog):
         for b, way, _text, _undo in self.ways:
             b.clicked.connect(lambda _c=False, way=way: self.cells and self.decide.emit(self.frame, way))
             b.setVisible(frames > 0)
+        self.pick_button = QPushButton("Pick on the DVD…")
+        self.pick_button.setToolTip(no_dvd or "Go through the DVD's pictures around this moment and pick the right one yourself: when it is "
+                                    "not found, or the wrong one was.")
+        self.pick_button.clicked.connect(lambda: self.cells and self.pick.emit(self.frame))
         self.note = QLabel("")
         self.note.setWordWrap(True)
         close = QPushButton("Close")
         close.setToolTip("Close this view.")
         close.clicked.connect(self.accept)
-        for b in (self.back, self.forward, *(w[0] for w in self.ways), close):
+        for b in (self.back, self.forward, self.pick_button, *(w[0] for w in self.ways), close):
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)          # the arrow keys belong to the pictures
         bar = QHBoxLayout()
         bar.addWidget(self.back)
@@ -301,8 +306,10 @@ class Flip(QDialog):
         lay.addWidget(self.note)
         if frames > 0:
             choices = QHBoxLayout()
-            for b, *_rest in self.ways:
+            for b, way, *_rest in self.ways:
                 choices.addWidget(b)
+                if way == "dvd":
+                    choices.addWidget(self.pick_button)
             choices.addStretch(1)
             lay.addLayout(choices)
         lay.addLayout(bar)
@@ -327,7 +334,7 @@ class Flip(QDialog):
     def step(self, by: int) -> None:
         if not self.cells:
             self.picture.show_cells([], self._aspect, "Reading the frames…")
-            for b in (self.back, self.forward, *(w[0] for w in self.ways)):
+            for b in (self.back, self.forward, self.pick_button, *(w[0] for w in self.ways)):
                 b.setEnabled(False)
             return
         to = self.at + by
@@ -346,12 +353,156 @@ class Flip(QDialog):
         for b, key, text, undo in self.ways:
             b.setEnabled(key != "dvd" or not self._no_dvd)
             b.setText(undo if way == key else text)
+        self.pick_button.setEnabled(not self._no_dvd)
         if by:
             self.note.setText(self._about(self.frame))   # what was said about another frame would be read as being about this one
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
             self.step(-1 if event.key() == Qt.Key.Key_Left else 1)
+        else:
+            super().keyPressEvent(event)
+
+
+class PickDvd(QDialog):
+    """A person picks the DVD's frame himself: the frame to replace on the left, the DVD's pictures on the right, one after
+    the other from the same moment on (owner, 2026-12-30: "The user should be able to pick a DVD frame manually if one can't
+    automatically be found")."""
+
+    picked = Signal(int)         # the DVD's grid frame
+    more = Signal(int)           # pictures around this grid frame are wanted
+
+    AROUND = 3                   # small pictures on either side of the one shown
+
+    def __init__(self, frame: int, picture: QImage, aspect: float, fps: float, why: str = "", parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"Pick the DVD frame for frame {frame}")
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
+        self.frame, self._picture, self._aspect, self._fps = frame, picture, aspect, fps
+        self.pictures: dict[int, QImage] = {}
+        self.place = self.at = -1                        # the DVD's frame at the same moment, and the one shown
+        self._wanted: int | None = None
+        intro = QLabel((f"{why} " if why else "") + "Go through the DVD's pictures until the right one shows the same moment as the "
+                       "left one, then press “Use this DVD frame”. It is laid on the LaserDisc's picture and matched in color.")
+        intro.setWordWrap(True)
+        self.pair, self.strip = Row(420), Row(90)
+        self.pair.setToolTip("Left: the frame to replace. Right: the DVD's picture. The arrow keys go through the DVD.")
+        self.strip.setToolTip("The DVD's pictures before and after the one shown. Click one to go to it.")
+        self.strip.clicked.connect(self._strip_clicked)
+        self.said = QLabel("Looking up the same moment on the DVD… The first time takes longer, up to a minute.")
+        self.said.setWordWrap(True)
+        steps = (("◀◀  1 second", -30, "One second back on the DVD (Page Up)."), ("◀  Picture before", -1, "The DVD's picture before (left arrow key)."),
+                 ("Picture after  ▶", 1, "The DVD's picture after (right arrow key)."), ("1 second  ▶▶", 30, "One second on, on the DVD (Page Down)."))
+        bar = QHBoxLayout()
+        self.moves: list[QPushButton] = []
+        for text, by, tip in steps:
+            b = QPushButton(text)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _c=False, by=by: self.move_by(by))
+            bar.addWidget(b)
+            self.moves.append(b)
+        self.home = QPushButton("Same moment")
+        self.home.setToolTip("Back to the DVD's picture at the same moment as the frame.")
+        self.home.clicked.connect(lambda: self.go(self.place))
+        self.use = QPushButton("Use this DVD frame")
+        self.use.setStyleSheet("font-weight: 600;")
+        self.use.setToolTip("Replace the frame by the DVD's picture shown on the right.")
+        self.use.clicked.connect(self._use)
+        close = QPushButton("Cancel")
+        close.setToolTip("Close without picking one. The frame stays as it is.")
+        close.clicked.connect(self.reject)
+        for b in (*self.moves, self.home, self.use, close):
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)          # the arrow keys belong to the pictures
+        bar.addWidget(self.home)
+        bar.addStretch(1)
+        bar.addWidget(self.use)
+        bar.addWidget(close)
+        lay = QVBoxLayout(self)
+        lay.addWidget(intro)
+        lay.addWidget(self.pair, 5)
+        lay.addWidget(self.strip, 1)
+        lay.addWidget(self.said)
+        lay.addLayout(bar)
+        self.resize(1200, 760)
+        self._draw()
+
+    def add(self, pictures: dict[int, QImage], place: int, start: int | None = None) -> None:
+        """More of the DVD's pictures. The first ones open at ``start`` (the likeliest), else at the same moment."""
+        first = not self.pictures
+        self.pictures |= pictures
+        self.place = place
+        if first:
+            self.go(place if start is None else start)
+        elif self._wanted is not None:
+            wanted, self._wanted = self._wanted, None
+            self.go(wanted)
+        else:
+            self._draw()
+
+    def failed(self, why: str) -> None:
+        self._wanted = None
+        self.said.setText(f"The DVD's pictures cannot be shown: {why}.")
+
+    def go(self, to: int) -> None:
+        """To the DVD's picture nearest to this grid frame; asks for more when it is not among them yet."""
+        if not self.pictures:
+            return
+        to = max(0, to)
+        if not min(self.pictures) <= to <= max(self.pictures) and self._wanted is None:
+            self._wanted = to
+            self.said.setText("Reading more of the DVD…")
+            self.more.emit(to)
+            return
+        self.at = min(self.pictures, key=lambda k: (abs(k - to), k))
+        self._draw()
+
+    def move_by(self, by: int) -> None:
+        """One picture on (repeated ones are left out), or a second."""
+        if not self.pictures or self._wanted is not None:
+            return
+        if abs(by) > 1:
+            self.go(self.at + by)
+            return
+        side = [k for k in self.pictures if (k > self.at if by > 0 else k < self.at)]
+        self.go((min(side) if by > 0 else max(side)) if side else self.at + by)
+
+    def _around(self) -> list[int]:
+        known = sorted(self.pictures)
+        i = known.index(self.at)
+        return known[max(0, i - self.AROUND):i + self.AROUND + 1]
+
+    def _draw(self) -> None:
+        left = {"image": self._picture, "frame": self.frame, "color": FLAG, "label": f"LaserDisc, frame {self.frame}"}
+        ready = self.at in self.pictures
+        for b in (*self.moves, self.home, self.use):
+            b.setEnabled(ready)
+        if not ready:
+            self.pair.show_cells([left], self._aspect)
+            return
+        self.pair.show_cells([left, {"image": self.pictures[self.at], "frame": self.at, "color": FIXED, "label": "DVD"}], self._aspect)
+        self.strip.show_cells([{"image": self.pictures[k], "frame": k, "color": FIXED if k == self.at else None,
+                                "label": self._from_place(k)} for k in self._around()],
+                              self._aspect * self._picture.width() / self.pictures[self.at].width() * self.pictures[self.at].height() / self._picture.height())
+        s = self.at * 1001 / 30000
+        self.said.setText(f"DVD at {int(s // 3600)}:{int(s // 60) % 60:02d}:{s % 60:05.2f}: {self._from_place(self.at)}.")
+
+    def _from_place(self, k: int) -> str:
+        n = k - self.place
+        return "same moment" if not n else f"{abs(n) * 1001 / 30000:.2f} s {'later' if n > 0 else 'earlier'}"
+
+    def _strip_clicked(self, i: int) -> None:
+        self.go(self._around()[i])
+
+    def _use(self) -> None:
+        self.picked.emit(self.at)
+        self.accept()
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        by = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: 1, Qt.Key.Key_PageUp: -30, Qt.Key.Key_PageDown: 30}.get(event.key())
+        if by is not None:
+            self.move_by(by)
+        elif event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.use.isEnabled():
+            self._use()
         else:
             super().keyPressEvent(event)
 

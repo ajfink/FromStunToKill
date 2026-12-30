@@ -3,19 +3,27 @@ frame would look with a fix, tried on the finished file's own frames. For lookin
 """
 from __future__ import annotations
 
+import json
 import re
+import shutil
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 
 from fstk.core.errors import ToolError
+from fstk.core.fsio import atomic_write_json
 from fstk.media import manual_fix as mf
 from fstk.tools import process
 
 AROUND = 2                   # frames shown on either side of the flagged ones
 MOST_BETWEEN = 3             # frames of a wide range that are shown: both ends and the middle
 READ_TIMEOUT_S = 90.0        # a finished file may be on a slow network drive
+NEAR = 4                     # a frame's picture takes in repairs this many frames away at most (the color cleanup looks at two)
+READY = "look"               # folder of pictures made ready for a look
+MOST_READY = 400             # frames of them, about 250 MB
+AT_ONCE = 100                # frames read in one go: 110 MB
 SPOT_SHARE = 0.25            # marked spots that together span more of the picture than this are not one spot
 
 
@@ -35,21 +43,115 @@ def ppm_frames(data: bytes) -> list[np.ndarray]:
     return out
 
 
-class ScriptFrames:
-    """Reads frames of a finishing script, for a look at the picture before it is encoded. The sizes are asked once."""
+def script_for(text: str, wanted: list[int] | None) -> str:
+    """A finishing script cut down for looking: it gives only the frames ``wanted``, one after the other, and sets up only
+    the dropout repairs near them. ``None``: all its frames, without repairs, to ask how many and how large they are.
 
-    def __init__(self, vs):
-        self.vs, self._size = vs, {}
+    An episode has up to 17,000 repairs (S01E01), each a few filters: setting all of them up took longer than anything else,
+    for every place that was looked at (owner, 2026-12-30: "The frame image load times are problematic")."""
+    from fstk.media.remake import _value
+
+    near = {n + k for n in wanted or () for k in range(-NEAR, NEAR + 1)}
+    repairs = _value(text, "DROPOUT_FIXES")
+    if repairs is not None:
+        few = [tuple(r) for r in repairs if r[0] in near]
+        text = "\n".join(f"DROPOUT_FIXES = {few!r}" if line.startswith("DROPOUT_FIXES = ") else line for line in text.split("\n"))
+    if wanted is None:
+        return text
+    parts = ", ".join(f"_look[{a}:{a + n}]" for a, n in runs(wanted))
+    return text.rstrip("\n") + ("\n# only the frames somebody looks at\n_look = vs.get_output(0)\n_look = getattr(_look, 'clip', _look)\n"
+                                f"vs.core.std.Splice([{parts}]).set_output()\n")
+
+
+def read_wanted(vs, script: Path, wanted: list[int], size: tuple[int, int], cancel=None) -> dict[int, np.ndarray]:
+    """These frames of a finishing script (sorted, all of them inside it), each as it is in the whole picture."""
+    with tempfile.TemporaryDirectory(prefix="fstk-look-") as tmp:
+        few = Path(tmp) / "look.vpy"
+        few.write_text(script_for(Path(script).read_text(encoding="utf-8"), wanted), encoding="utf-8")
+        got = vs.frames(few, 0, len(wanted) - 1, width=size[0], height=size[1], pix_fmt="rgb24", cancel=cancel)
+        return dict(zip(wanted, got, strict=True))
+
+
+def size_of(vs, script: Path) -> tuple[int, int, int]:
+    """(width, height, frames) of a finishing script's picture."""
+    with tempfile.TemporaryDirectory(prefix="fstk-look-") as tmp:
+        few = Path(tmp) / "look.vpy"
+        few.write_text(script_for(Path(script).read_text(encoding="utf-8"), None), encoding="utf-8")
+        info = vs.info(few)
+        return int(info["width"]), int(info["height"]), int(info["frames"])
+
+
+def ready_folder(work: Path, script: Path) -> Path:
+    """Where the pictures of the frames that wait for a look are kept, made when the script was."""
+    return Path(work) / READY / Path(script).stem
+
+
+def make_ready(vs, script: Path, work: Path, places: list[tuple[int, int]], cancel=None) -> int:
+    """Writes the pictures a look at these places (first, last) shows, so that it opens at once also while the encode keeps
+    the computer busy. Those of earlier scripts go. Returns how many frames there are."""
+    from PIL import Image
+
+    folder = ready_folder(work, script)
+    shutil.rmtree(folder.parent, ignore_errors=True)
+    w, h, total = size_of(vs, script)
+    wanted: dict[int, None] = {}
+    for first, last in places:
+        wanted.update(dict.fromkeys(shown(first, last, total)))
+        if len(wanted) >= MOST_READY:                    # the plainest come first; the rest is read when it is looked at
+            break
+    numbers = sorted(wanted)
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def save(n: int, img: np.ndarray) -> None:
+        part = folder / f"{n}.partial"
+        Image.fromarray(np.ascontiguousarray(img)).save(part, format="PNG", compress_level=1)
+        part.replace(folder / f"{n}.png")
+
+    with ThreadPoolExecutor(4, thread_name_prefix="look") as pool:
+        for i in range(0, len(numbers), AT_ONCE):
+            got = read_wanted(vs, script, numbers[i:i + AT_ONCE], (w, h), cancel)
+            list(pool.map(save, got, got.values()))
+    atomic_write_json(folder / "size.json", {"width": w, "height": h, "frames": total})
+    return len(numbers)
+
+
+class ScriptFrames:
+    """Reads frames of a finishing script, for a look at the picture before it is encoded: from the pictures made ready with
+    it (``work``: the episode's working folder), and the others from the script itself."""
+
+    def __init__(self, vs, work: Path | None = None):
+        self.vs, self.work, self._size = vs, work, {}
+
+    def _ready(self, script: Path, n: int) -> np.ndarray | None:
+        from PIL import Image
+
+        if self.work is None:
+            return None
+        try:
+            with Image.open(ready_folder(self.work, script) / f"{n}.png") as im:
+                return np.asarray(im.convert("RGB"))
+        except (OSError, SyntaxError):                   # not there, or cut short
+            return None
+
+    def size(self, script: Path) -> tuple[int, int, int]:
+        if script not in self._size:
+            try:
+                doc = json.loads((ready_folder(self.work, script) / "size.json").read_text(encoding="utf-8"))
+                self._size[script] = int(doc["width"]), int(doc["height"]), int(doc["frames"])
+            except (OSError, ValueError, KeyError, TypeError):
+                self._size[script] = size_of(self.vs, script)
+        return self._size[script]
 
     def frames(self, script: Path, first: int, count: int, cancel=None) -> list[np.ndarray]:
-        if not Path(script).is_file():
+        script = Path(script)
+        if not script.is_file():
             raise ToolError(f"the picture cannot be reached from this computer: {script}")
-        if script not in self._size:
-            info = self.vs.info(Path(script))
-            self._size[script] = int(info["width"]), int(info["height"]), int(info["frames"])
-        w, h, total = self._size[script]
-        first, last = max(0, first), min(first + count, total) - 1
-        return list(self.vs.frames(Path(script), first, last, width=w, height=h, pix_fmt="rgb24", cancel=cancel))
+        w, h, total = self.size(script)
+        numbers = range(max(0, first), min(first + count, total))
+        got = {n: img for n in numbers if (img := self._ready(script, n)) is not None}
+        if missing := [n for n in numbers if n not in got]:
+            got |= read_wanted(self.vs, script, missing, (w, h), cancel)
+        return [got[n] for n in numbers]
 
 
 def grab(ffmpeg: str | ScriptFrames, video: Path, first: int, count: int, fps: float, *, cancel=None) -> list[np.ndarray]:

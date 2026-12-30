@@ -26,7 +26,7 @@ from fstk.core.fsio import atomic_write_bytes, atomic_write_json, read_json
 from fstk.core.timeutil import utc_now_iso, utc_stamp
 from fstk.media import remake
 from fstk.media.finish import CHROMA_CLEANUP, finish_script
-from fstk.quality import cards, conceal, framereview, geometry, measure, mend
+from fstk.quality import cards, conceal, framereview, geometry, look, measure, mend
 
 from .base import ArtifactExists, SpaceNeed, Stage, StepOutput, StepPlan, ValueSet, register
 
@@ -684,6 +684,7 @@ class VideoQuality(Stage):
         to_see = framereview.waiting(m, report)
         report["review_summary"] = framereview.summary(*to_see)
         atomic_write_json(d["report"], report)
+        self._make_ready(ctx, vs, script_out, to_see)
 
         out = StepOutput(report=Path(d["report"]), needs_review=any(to_see))
         if again is not None:
@@ -713,6 +714,20 @@ class VideoQuality(Stage):
             out.notes.append(f"lossless intermediate not used: {lossless_report.get('note')}")
         checkpoint.clear()                          # the scan is done: its saved progress is no longer needed
         return out
+
+    @staticmethod
+    def _make_ready(ctx, vs, script: Path, to_see: tuple[list, list]) -> None:
+        """The pictures of the frames that wait for a look, before anybody opens it. A convenience: never the step's failure."""
+        frames, fixes = to_see
+        places = [(int(f["first"]), int(f["last"])) for f in fixes] + [(r["frame"], r["frame"]) for r in frames]
+        if not places:
+            return
+        ctx.report(0.99, "the pictures of the frames to look at")
+        try:
+            look.make_ready(vs, script, ctx.root("work"), places, cancel=ctx.cancel)
+        except Exception as exc:
+            ctx.check_cancel()
+            LOG.warning("the pictures to look at were not made ready: %s", exc)
 
     @staticmethod
     def _lettering(ctx, vs, base: Path, d: dict, places: list, info: dict, source_text: str, changed: list) -> tuple[list, list]:

@@ -1269,7 +1269,7 @@ class DeliveryReview(QDialog):
     def _reader(self):
         """What reads the frames that are shown: the finished file, or before the encode the script."""
         if getattr(self, "_frame_reader", None) is None:
-            self._frame_reader = self.services.frame_reader(self.result.get("deliverable_path", ""))
+            self._frame_reader = self.services.frame_reader(self.result.get("deliverable_path", ""), self.episode)
         return self._frame_reader
 
     def _captured(self, first: int, last: int) -> dict | None:

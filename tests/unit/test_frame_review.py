@@ -3,9 +3,11 @@ were made again as a person asked."""
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 import pytest
@@ -234,12 +236,14 @@ class _Script:
     def info(self, _script):
         return {"width": 712, "height": 476, "frames": 60}
 
-    def frames(self, _script, first, last, *, width, height, pix_fmt, cancel=None):
-        a = np.stack([np.full((height, width, 3), 40 + n, np.uint8) for n in range(first, last + 1)])
-        for n in {24, 40} - self.mended:
-            if first <= n <= last:
-                a[n - first, 50:53, 50:70] = 255
-        return a
+    def frames(self, script, first, last, *, width, height, pix_fmt, cancel=None):
+        parts = re.findall(r"_look\[(\d+):(\d+)\]", script.read_text())            # the frames the cut-down script gives
+        numbers = [n for a, b in parts for n in range(int(a), int(b))][first:last + 1]
+        out = np.stack([np.full((height, width, 3), 40 + n, np.uint8) for n in numbers])
+        for i, n in enumerate(numbers):
+            if n in {24, 40} - self.mended:
+                out[i, 50:53, 50:70] = 255
+        return out
 
 
 @pytest.fixture
@@ -307,6 +311,7 @@ def test_the_window_before_the_encode_shows_the_frames_and_takes_both_answers(wi
     _none_missing(dlg, "frames before the encode")
     dlg.choose_fix("leave")
     dlg.moments.setCurrentRow(1)
+    qtbot.waitUntil(lambda: dlg.choice_buttons["before"].isEnabled(), timeout=20000)      # a spot can be copied once it is seen
     dlg.choose_fix("before")
     assert dlg.change_frames_button.isEnabled() and not dlg.keep_frames_button.isEnabled()
     qtbot.waitUntil(lambda: any("with the fix" in c["label"] for c in dlg.near._cells), timeout=20000)
@@ -403,6 +408,46 @@ def test_frames_come_from_the_script_when_there_is_no_file_yet(tmp_path):
     assert [abs(float(a[20, 20, 0]) - w) < 1.5 for a, w in zip(got, want, strict=True)] == [True] * 4
     with pytest.raises(ToolError, match="cannot be reached"):
         grab(reader, tmp_path / "gone.vpy", 0, 1, 24.0)
+
+
+def test_only_the_repairs_near_the_frames_looked_at_are_set_up():
+    from fstk.quality import look
+
+    text = ("import vapoursynth as vs\nDROPOUT_FIXES = [(5, 1, 0, -2, 6, 4, 20, 7), (96, 1, 0, -2, 6, 4, 20, 7), (105, -1, 0, 2, 6, 4, 20, 7)]\n"
+            "out.set_output()\n")
+    few = look.script_for(text, [98, 99, 100, 300])
+    assert "DROPOUT_FIXES = [(96, 1, 0, -2, 6, 4, 20, 7)]\n" in few and "Splice([_look[98:101], _look[300:301]])" in few
+    assert "DROPOUT_FIXES = []\n" in look.script_for(text, None) and "Splice" not in look.script_for(text, None)
+    assert "DROPOUT_FIXES" not in look.script_for("out.set_output()\n", [1])
+
+
+def test_pictures_made_ready_are_shown_without_the_script(tmp_path):
+    from fstk.quality import look
+
+    class Vs:
+        asked: ClassVar[list] = []
+
+        def info(self, _script):
+            return {"width": 64, "height": 48, "frames": 500}
+
+        def frames(self, script, first, last, **_kw):
+            self.asked.append(re.findall(r"\[(\d+):(\d+)\]", script.read_text().splitlines()[-1]))
+            return np.stack([np.full((48, 64, 3), int(a) % 251, np.uint8) for x, y in self.asked[-1] for a in range(int(x), int(y))])
+
+    script, work = tmp_path / "scripts" / "ivtc-finish-b.vpy", tmp_path / "work"
+    script.parent.mkdir()
+    script.write_text("out.set_output()\n")
+    old = look.ready_folder(work, tmp_path / "ivtc-finish-a.vpy")
+    old.mkdir(parents=True)
+    assert look.make_ready(Vs(), script, work, [(100, 100), (300, 301), (0, 0)]) == 14 and not old.exists()
+    assert Vs.asked == [[("0", "3"), ("98", "103"), ("298", "304")]]
+    reader = look.ScriptFrames(Vs(), work)
+    got = look.grab(reader, script, 98, 5, 24.0)
+    assert [int(a[0, 0, 0]) for a in got] == [98, 99, 100, 101, 102] and len(Vs.asked) == 1
+    # only what is missing is read; a broken picture is read again
+    (look.ready_folder(work, script) / "101.png").write_bytes(b"x")
+    assert [int(a[0, 0, 0]) for a in look.grab(reader, script, 100, 5, 24.0)] == [100, 101, 102, 103, 104]
+    assert Vs.asked[1:] == [[("101", "102"), ("103", "105")]]
 
 
 @pytest.mark.gui

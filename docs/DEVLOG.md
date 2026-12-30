@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP346 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP347 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP340 (CP337 to CP340 pushed 2026-12-29 at the owner's request; one test failed on Windows and macOS, see CP341; CP335 and CP336 pushed 2026-12-29, CI green on all three systems; CP333 and CP334 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP330–332 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP327–329 pushed 2026-12-28 at the owner's request; CP318–326 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP347 (Claude): the frames to look at before the encode are shown at once.
 - CP346 (Claude): "Use the DVD frame" beside every "Redraw this frame", and it finds the frame (ADR 0055); a refused frame holds up no other.
 - CP345 (Claude): credits are cleaned to the last letter, and nothing of the scene is taken for one.
 - CP344 (Claude): the Redrawn frames tab lists the frames of the file that plays; a quick camera move is no longer taken for a cut.
@@ -6110,3 +6111,12 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **It hardly ever worked:** see ADR 0055. The old search found 2 of 54 frames beside a cut in S01E15, the new one 53.
 - `Look`: what a person chose is made even when he goes on to the next frame, and nothing is made twice at a time.
 - Tests: 1,602 unit tests passed, 2 skipped (Linux); new real-tools test `test_dvd_frame_fix.py` through a telecined MPEG-2 DVD; mending, letters and quick remake passed on CP345. Not yet tried on a whole episode.
+
+## CP347 — the look before the encode opens at once (2026-12-30)
+
+- **Owner (S01E01, Legion):** "The frame image load times are problematic", "This isn't a good user experience".
+- **Cause:** before the encode the pictures come from the finishing script. S01E01's has 17,120 dropout repairs, and every place looked at set all of them up again (and once more to ask for the size), while the encode kept the computer busy.
+- **Now** "Finish the picture" makes the pictures of all waiting frames ready in one go (`look.make_ready`, up to 400 frames, in `work/look`), and any other frame is read with only the repairs near it (`look.script_for`). Pixel for pixel the same (tested with the real tools).
+- **Measured** with S01E01's script on a two-core machine: one place 9.8 s before, 1.8 to 2.9 s now; 22 places made ready in 6.7 s, then 0.01 s each.
+- The look stays before the encode: later it would not be faster to read, and fixes would mean encoding again.
+- Tests: the unit tests and the look, remake and DVD tests with the real tools passed (Linux).

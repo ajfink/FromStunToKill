@@ -3213,7 +3213,7 @@ class Services:
         if (p := self.frames_review(episode)) is not None:
             self.decide(episode, p, decision="APPROVED", actor=actor, note=note)
 
-    def frame_reader(self, video: str) -> Any:
+    def frame_reader(self, video: str, episode: str | EpisodeId) -> Any:
         """What reads frames for a person to look at: FFmpeg for a finished file; before the encode there is none, so the
         frames come from the script the encode reads."""
         if not str(video).endswith(".vpy"):
@@ -3221,7 +3221,7 @@ class Services:
         from fstk.quality.look import ScriptFrames
         from fstk.tools.vapoursynth import VapourSynth
 
-        return ScriptFrames(VapourSynth.from_profile(self.profile))
+        return ScriptFrames(VapourSynth.from_profile(self.profile), self.profile.root("work", EpisodeId.parse(str(episode))))
 
     def dvd_finder(self, episode: str | EpisodeId) -> Any:
         """(first, last, pictures, crop) → the DVD's frames for that place, for a look at them before they are chosen."""

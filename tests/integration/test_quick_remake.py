@@ -181,6 +181,17 @@ def test_the_look_before_the_encode_with_the_real_picture(tmp_path, source):
     assert st["q"]["status"] == "awaiting-review" and st["e"]["status"] == "blocked"
     p, ctx, before = look()
     assert ctx["made"] == 1 and ctx["moments"][0]["frame"] == 150 and len(before) == 3
+    # the frames that wait were made ready with the script, and they and any other are the very pictures of the whole script
+    script = next(Path(x) for x in p.evidence if x.endswith(".vpy"))
+    reader = svc.frame_reader(str(script), EP)
+    text = script.read_text(encoding="utf-8")
+    repaired = sorted({n for n, *_rest in eval(next(x for x in text.splitlines() if x.startswith("DROPOUT_FIXES = "))[16:])})
+    assert reader._ready(script, 150) is not None and reader._ready(script, 148) is not None and reader._ready(script, 100) is None
+    w, h, total = reader.size(script)
+    assert total == int(ep.vs.info(script)["frames"])
+    for n in (150, 100, repaired[0], repaired[-1]):
+        whole = ep.vs.frames(script, n - 2, n + 2, width=w, height=h, pix_fmt="rgb24")
+        assert np.array_equal(whole, np.stack(reader.frames(script, n - 2, 5))), n
     svc.change_frames(EP, p, fixes=[FIXES[1], FIXES[0]], scenes=None, kept=[FIXES[1]], actor="op")
     st = go()
     assert st["q"]["status"] == "awaiting-review" and "had changed" in st["q"]["result_note"]

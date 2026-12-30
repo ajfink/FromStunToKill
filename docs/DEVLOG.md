@@ -6065,5 +6065,5 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 
 - **Seen:** the Mac finished S01E14 on CP340 and wrote no record. `stack-render.json` lists the captures' folders as labels (`path_rewrites`), only values were cleaned, so the last search found a user's name and refused, as it should.
 - **Fix:** labels are cleaned as well, and that list is left out. A local copy of the app wrote into itself, where the next refresh would have removed the record: it now writes to the app folder it is made from (`localcopy.watched_root`).
-- S01E14's record made from its debug bundle.
+- S01E14's and S01E18's records made from their debug bundles (S01E18's was written, but into the Mac's own copy of the app).
 - Tests of the records and of the settings: 20 passed; ruff passed. Full suite not run again. Not brought to the shared folder yet: the machines are working.

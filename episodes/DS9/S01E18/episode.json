@@ -2,8 +2,8 @@
  "schema": "fstk-episode-record-v1",
  "episode": "DS9:S01E18",
  "title": "Dramatis Personae",
- "app": "CP336",
- "written_utc": "2026-12-29T13:53:27.376323+00:00",
+ "app": "CP340",
+ "written_utc": "2026-12-30T02:39:55.250455+00:00",
  "source": {
   "archive_item": "DS9-S01E18-LaserDisc-Copies",
   "archive_url": "https://archive.org/details/DS9-S01E18-LaserDisc-Copies",
@@ -379,13 +379,13 @@
   "qc.av_constant_ms": -5.664410336759758,
   "qc.av_rms_ms": 11.802411862973518,
   "qc.av_slope_ppm": 0.22763830761731624,
-  "qc.delivered_bytes": 29036842855,
+  "qc.delivered_bytes": 29019427519,
   "qc.fiveone_md5": "c13fd348fdfec01cf986bf6ef5ad31b9",
   "qc.full_decode_errors": 0,
   "qc.ld_audio_md5": "edf46d90f6f62c33e3cee0c354a65d29",
   "qc.srt_md5": "8d710a918747d5b0e7ec80fc325d7ac6",
   "qc.track_offset_ms": 5.103079582971635,
-  "qc.video_md5": "cede2c4e87d6a6d2d093f4aaa3704bc1",
+  "qc.video_md5": "69fb80b365fea7bd248463f0a5caee4d",
   "quality.audio_events_found": 168806,
   "quality.audio_repaired": 4120,
   "quality.chroma_denoise": "mvtools-degrain2 thsadc 300",
@@ -396,8 +396,8 @@
    "top": 4
   },
   "quality.dar": "10817:8304",
-  "quality.dropouts_fixed": 13382,
-  "quality.dropouts_found": 286463,
+  "quality.dropouts_fixed": 19588,
+  "quality.dropouts_found": 282208,
   "quality.fiveone_lufs": -28.5,
   "quality.ld_lra": 11.0,
   "quality.ld_lufs": -25.4,
@@ -512,14 +512,14 @@
    "step": "encode",
    "stage": "encode-final",
    "status": "passed",
-   "seconds": 826
+   "seconds": 851
   },
   {
    "job": "delivery",
    "step": "episode-report",
    "stage": "episode-report",
    "status": "passed",
-   "seconds": 9
+   "seconds": 8
   },
   {
    "job": "delivery",
@@ -541,7 +541,7 @@
    "step": "qc",
    "stage": "qc-report",
    "status": "passed",
-   "seconds": 386
+   "seconds": 392
   },
   {
    "job": "delivery",
@@ -576,8 +576,8 @@
    "step": "video-quality",
    "stage": "video-quality",
    "status": "passed",
-   "seconds": 9234,
-   "note": "lossless intermediate chain-lossless-ds9-s01e18-20261229t105705.mkv: the encode reads it instead of the chain"
+   "seconds": 5742,
+   "note": "lossless intermediate chain-lossless-ds9-s01e18-20261230t004113.mkv: the encode reads it instead of the chain"
   },
   {
    "job": "delivery",

@@ -1,6 +1,6 @@
 # Quality report: DS9:S01E18 Dramatis Personae
 
-**Verdict: REVIEW**  (pass 16, note 8, flag 2, fail 0)
+**Verdict: REVIEW**  (pass 16, note 10, flag 2, fail 0)
 
 | Area | Check | Status | Detail |
 |---|---|---|---|
@@ -13,7 +13,9 @@
 | Geometry | active area / aspect lock | PASS | crop {'bottom': 0, 'left': 14, 'right': 8, 'top': 4}, SAR 145:173, DAR 10817:8304 |
 | Chroma | chroma cleanup | PASS | MVTools Degrain2 on chroma, luma untouched: color noise 0.985 → 0.565 (-42.6%), still-area color flicker 1.321 → 0.505 (-61.8%), on 3 frames |
 | Chroma | cross-color (color activity at luma detail, above the color noise) | NOTE | 0.362 codes above flat areas (ratio 1.272, which falls as color noise rises) |
-| Dropouts | one-frame defects (fstk's detector, finished frames) | NOTE | 286,463 found where a pixel differs from both neighboring frames while they agree (dropouts, film dirt, sparkle, some motion); 13,382 concealed from a neighboring frame, 252,241 left as they are; 698 of those look like real disc dropouts; 29,480 more lie in the rows and columns that are cut off (the disc's caption signal), and do not count |
+| Dropouts | one-frame defects (fstk's detector, finished frames) | NOTE | 282,208 found where a pixel differs from both neighboring frames while they agree (dropouts, film dirt, sparkle, some motion); 19,588 concealed from a neighboring frame, 241,780 left as they are; 126 of those look like real disc dropouts; 28,386 more lie in the rows and columns that are cut off (the disc's caption signal), and do not count |
+| Dropouts | dark dots in bright letters and windows | NOTE | 214,147 pixels mended in 4,334 frames, from the frames and lines around |
+| Dropouts | letters of credits and titles | NOTE | 37 cards in 1,938 frames: each letter from all frames of its card |
 | Grain | grain texture (residual std, flat areas) | NOTE | fine_over_coarse 0.5988, samples 2717, std 1.7893 |
 | Grain | finishing proof (luma/grain preserved outside fixes) | PASS | luma bit-identical outside fixes; grain retained |
 | Cadence | video-origin stretches | NOTE | CONVERTED: 8 video-origin stretch(es), 45.38 s at constant 23.976p (nearest real pictures); 1 film plate(s) under an overlay kept as film |
@@ -33,29 +35,29 @@
 
 ## Moments worth a look
 
-- 268.9 s: likely disc dropout left as captured (best surround match 4.97 exceeds 3.87 (motion or scene change))
-- 318.4 s: likely disc dropout left as captured (copied patch grain ratio 0.52 outside (0.7, 1.4))
-- 321.4 s: likely disc dropout left as captured (copied patch grain ratio 1.73 outside (0.7, 1.4))
-- 457.9 s: likely disc dropout left as captured (copied patch grain ratio 0.61 outside (0.7, 1.4))
-- 495.6 s: likely disc dropout left as captured (copied patch grain ratio 1.85 outside (0.7, 1.4))
-- 859.9 s: likely disc dropout left as captured (copied patch grain ratio 1.79 outside (0.7, 1.4))
-- 1321.8 s: likely disc dropout left as captured (copied patch grain ratio 0.19 outside (0.7, 1.4))
-- 1391.8 s: likely disc dropout left as captured (copied patch grain ratio 0.30 outside (0.7, 1.4))
-- 1458.5 s: likely disc dropout left as captured (copied patch grain ratio 0.65 outside (0.7, 1.4))
-- 2041.0 s: likely disc dropout left as captured (no defect-free source patch in range)
-- 2390.3 s: likely disc dropout left as captured (best surround match 14.19 exceeds 4.13 (motion or scene change))
-- 2396.1 s: likely disc dropout left as captured (copied patch grain ratio 1.59 outside (0.7, 1.4))
-- 2494.0 s: likely disc dropout left as captured (best surround match 13.25 exceeds 3.52 (motion or scene change))
-- 2537.5 s: likely disc dropout left as captured (best surround match 6.55 exceeds 3.49 (motion or scene change))
-- 2554.6 s: likely disc dropout left as captured (best surround match 6.85 exceeds 3.66 (motion or scene change))
-- 2637.6 s: likely disc dropout left as captured (copied patch grain ratio 0.29 outside (0.7, 1.4))
-- 2677.9 s: likely disc dropout left as captured (copied patch grain ratio 0.23 outside (0.7, 1.4))
-- 2681.6 s: likely disc dropout left as captured (copied patch grain ratio 1.45 outside (0.7, 1.4))
-- 2687.1 s: likely disc dropout left as captured (copied patch grain ratio 1.67 outside (0.7, 1.4))
-- 2689.2 s: likely disc dropout left as captured (best surround match 5.98 exceeds 4.97 (motion or scene change))
-- 2695.5 s: likely disc dropout left as captured (copied patch grain ratio 9.76 outside (0.7, 1.4))
-- 2698.8 s: likely disc dropout left as captured (best surround match 4.54 exceeds 4.40 (motion or scene change))
-- 2703.5 s: likely disc dropout left as captured (best surround match 5.17 exceeds 4.66 (motion or scene change))
-- 2716.8 s: likely disc dropout left as captured (best surround match 4.15 exceeds 3.94 (motion or scene change))
+- 150.9 s: likely disc dropout left as captured (the lines around it are not found again well enough (5.8 codes))
+- 166.7 s: likely disc dropout left as captured (the lines around it are not found again well enough (4.3 codes))
+- 207.9 s: likely disc dropout left as captured (the lines around it are not found again well enough (6.2 codes))
+- 210.0 s: likely disc dropout left as captured (the lines around it are not found again well enough (8.4 codes))
+- 212.3 s: likely disc dropout left as captured (the lines around it are not found again well enough (9.0 codes))
+- 216.1 s: likely disc dropout left as captured (the lines around it are not found again well enough (5.7 codes))
+- 284.7 s: likely disc dropout left as captured (the lines around it are not found again well enough (7.9 codes))
+- 500.1 s: likely disc dropout left as captured (the lines around it are not found again well enough (7.4 codes))
+- 842.8 s: likely disc dropout left as captured (the lines around it are not found again well enough (10.5 codes))
+- 1196.4 s: likely disc dropout left as captured (the lines around it are not found again well enough (3.9 codes))
+- 1485.5 s: likely disc dropout left as captured (the lines around it are not found again well enough (7.2 codes))
+- 2032.4 s: likely disc dropout left as captured (the lines around it are not found again well enough (9.0 codes))
+- 2248.4 s: likely disc dropout left as captured (the lines around it are not found again well enough (4.7 codes))
+- 2323.7 s: likely disc dropout left as captured (the lines around it are not found again well enough (5.8 codes))
+- 2350.7 s: likely disc dropout left as captured (the lines around it are not found again well enough (8.2 codes))
+- 2406.8 s: likely disc dropout left as captured (the lines around it are not found again well enough (7.7 codes))
+- 2410.6 s: likely disc dropout left as captured (the lines around it are not found again well enough (5.1 codes))
+- 2537.5 s: likely disc dropout left as captured (the lines around it are not found again well enough (6.9 codes))
+- 2547.6 s: likely disc dropout left as captured (the lines around it are not found again well enough (6.1 codes))
+- 2550.5 s: likely disc dropout left as captured (the lines around it are not found again well enough (5.5 codes))
+- 2554.6 s: likely disc dropout left as captured (the lines around it are not found again well enough (5.9 codes))
+- 2593.6 s: likely disc dropout left as captured (the lines around it are not found again well enough (5.2 codes))
+- 2597.1 s: likely disc dropout left as captured (the lines around it are not found again well enough (4.7 codes))
+- 2715.0 s: likely disc dropout left as captured (in two frames in a row; the lines around it are not found again well enough (5.5 codes))
 
-Contact sheet: episode-contact-20261229t135318.png
+Contact sheet: episode-contact-20261230t023946.png

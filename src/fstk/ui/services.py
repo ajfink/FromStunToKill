@@ -2493,10 +2493,12 @@ class Services:
 
     @staticmethod
     def records_root() -> Path | None:
-        """The app's own folder, where the episode records are kept with the code (ADR 0053)."""
-        from fstk.build import ROOT
+        """The app folder where the episode records are kept with the code (ADR 0053); for a local copy the one it is made from,
+        so that they do not vanish with the next refresh."""
+        from fstk.install.localcopy import watched_root
 
-        return ROOT if (ROOT / "pyproject.toml").is_file() else None
+        root = watched_root()
+        return root if (root / "pyproject.toml").is_file() else None
 
     def save_episode_record(self, episode: str | EpisodeId, job: str) -> Path | None:
         """Developer mode: what was decided and measured for an episode whose delivery has just been completed, in the app's

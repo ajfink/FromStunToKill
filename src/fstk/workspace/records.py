@@ -36,7 +36,7 @@ LARGEST = 3_000_000                 # bytes; a longer report is left out
 LONG = 3000                         # characters; a longer value is in its report
 #: who, where and when a file was touched: of no use to anyone else
 DROP = {"by", "host", "device", "machine", "user", "actor", "selected_by", "evidence", "mtime_ns", "handoff", "from_device",
-        "captures_released", "log", "logs", "log_path"}
+        "captures_released", "path_rewrites", "log", "logs", "log_path"}
 _STAMP = re.compile(r"-(?:ds9|voy|[a-z0-9]+)-s\d+e\d+|-\d{8}[tT]\d{6,}[zZ]?|-[0-9a-f]{6}$")
 _WINDOWS = re.compile(r"(?:\b[A-Za-z]:|\\\\[^\\/\s\"']+)(?:\\\\|[\\/])(?:[^\\/:*?\"<>|\r\n]+(?:\\\\|[\\/]))*([^\\/:*?\"<>|\r\n]*)")
 _UNIX = re.compile(r"(?<![\w.:/])(?:~|/(?:Users|home|Volumes|mnt|media|private|root|run|srv|opt|tmp|var))/(?:[^/\r\n\"'<>|]+/)*([^/\r\n\"'<>|]*)")
@@ -71,7 +71,7 @@ def _scrubber(names):
 
 def _clean(doc, scrub):
     if isinstance(doc, dict):
-        return {k: _clean(v, scrub) for k, v in doc.items() if k not in DROP}
+        return {scrub(k): _clean(v, scrub) for k, v in doc.items() if k not in DROP}
     if isinstance(doc, list):
         return [_clean(v, scrub) for v in doc]
     return scrub(doc) if isinstance(doc, str) else doc

@@ -1,0 +1,505 @@
+{
+ "schema": "fstk-episode-record-v1",
+ "episode": "DS9:S01E14",
+ "title": "The Storyteller",
+ "app": "CP340",
+ "written_utc": "2026-12-30T00:54:16.550227+00:00",
+ "source": {
+  "archive_item": "DS9-S01E14-LaserDisc-Copies",
+  "archive_url": "https://archive.org/details/DS9-S01E14-LaserDisc-Copies",
+  "captures": [
+   {
+    "label": "L1",
+    "files": {
+     "efm": {
+      "name": "DS9-S01E14-The Storyteller-L1.efm",
+      "bytes": 2478664775,
+      "md5": "06b5c7d6d4b513ec7f55cd54af672dc2"
+     },
+     "json": {
+      "name": "DS9-S01E14-The Storyteller-L1.tbc.json",
+      "bytes": 44741895,
+      "md5": "67bb24691a0da09142b1bffd87a69f1a"
+     },
+     "tbc": {
+      "name": "DS9-S01E14-The Storyteller-L1.tbc",
+      "bytes": 79653810600,
+      "md5": "13d66a471eb7a446dfba803d978c466e"
+     }
+    }
+   },
+   {
+    "label": "M1",
+    "files": {
+     "efm": {
+      "name": "DS9-S01E14-The Storyteller-M1.efm",
+      "bytes": 2478274667,
+      "md5": "be95c1f269d88ae0c24fb5cf90784cde"
+     },
+     "json": {
+      "name": "DS9-S01E14-The Storyteller-M1.tbc.json",
+      "bytes": 44774727,
+      "md5": "c985e93f64a2671430dc9bf0b5059b73"
+     },
+     "tbc": {
+      "name": "DS9-S01E14-The Storyteller-M1.tbc",
+      "bytes": 79639929460,
+      "md5": "999bb00df2d6d285d02d103254c1d584"
+     }
+    }
+   },
+   {
+    "label": "P1",
+    "files": {
+     "efm": {
+      "name": "DS9-S01E14-The Storyteller-P1.efm",
+      "bytes": 2476562796,
+      "md5": "129d78d82731a81887e0dfad1367d7b2"
+     },
+     "json": {
+      "name": "DS9-S01E14-The Storyteller-P1.tbc.json",
+      "bytes": 44760872,
+      "md5": "45acfa054654a24e3f842f343c077d64"
+     },
+     "tbc": {
+      "name": "DS9-S01E14-The Storyteller-P1.tbc",
+      "bytes": 79578182320,
+      "md5": "5a68e385ac285b705f454e64612bdb4e"
+     }
+    }
+   },
+   {
+    "label": "P2",
+    "files": {
+     "efm": {
+      "name": "DS9-S01E14-The Storyteller-P2.efm",
+      "bytes": 2477952182,
+      "md5": "edaaa18bc2e5002bf52534d6f0c936ca"
+     },
+     "json": {
+      "name": "DS9-S01E14-The Storyteller-P2.tbc.json",
+      "bytes": 44730373,
+      "md5": "ef8fe3d04449abf027e9b3d56761b0df"
+     },
+     "tbc": {
+      "name": "DS9-S01E14-The Storyteller-P2.tbc",
+      "bytes": 79625091000,
+      "md5": "fdc8b7000c64bf42bc82e573dc54f499"
+     }
+    }
+   },
+   {
+    "label": "P3",
+    "files": {
+     "efm": {
+      "name": "DS9-S01E14-The Storyteller-P3.efm",
+      "bytes": 2478215739,
+      "md5": "b6b03e0b1d967ed0efd246024459de68"
+     },
+     "json": {
+      "name": "DS9-S01E14-The Storyteller-P3.tbc.json",
+      "bytes": 44748980,
+      "md5": "0b1b5575f9d967ed11fe1cbb37d1fac6"
+     },
+     "tbc": {
+      "name": "DS9-S01E14-The Storyteller-P3.tbc",
+      "bytes": 79636578840,
+      "md5": "a7444240f8fd6909c6ab0c8f57438d5f"
+     }
+    }
+   }
+  ]
+ },
+ "choices": {
+  "mode.copies": 6,
+  "mode.dvd_reference_available": true,
+  "mode.lossless_intermediate": true
+ },
+ "measured": {
+  "audio.asetrate": 44100.246337695935,
+  "audio.capture": "L1",
+  "audio.capture_selection": {
+   "alignment_map": "1+0, 2+10, 3+79, 4+30, 5+18",
+   "automatic_candidate": "L1",
+   "capture": "L1",
+   "method": "unique-pareto",
+   "orc_source_order": [
+    "L1",
+    "M1",
+    "P1",
+    "P2",
+    "P3"
+   ],
+   "pad_frames": 0,
+   "schema": "fstk-efm-selection-v1",
+   "selected_utc": "2026-12-29T15:15:46.921921+00:00",
+   "selection_note": "Automatically selected the unique Pareto-dominant verified EFM report: no worse on post-C2 loss, C2/C1 uncorrectable rates, missing sections, concealed samples, or muted samples; strictly better on at least one metric.",
+   "verified_provenance_report": "reports/efm-provenance-L1-20261229t041725-614739.json",
+   "verified_provenance_sha256": "001f5597acdc45213e117a6082c43deab26bb081f18ffcf26f13c322dba800bb"
+  },
+  "audio.corrected_duration_s": 2776.260975,
+  "audio.dvd_clock": {
+   "coverage": 0.9465915948933761,
+   "cross_checks": {
+    "origin_minus_pad_geometry_frames": 1.116,
+    "rate_minus_44100x1000/1001_ppm": 1005.59
+   },
+   "intercept_s": 0.0372325362655895,
+   "intercept_stderr_ms": 2.004514653938971,
+   "loo_rate_ppm_range": [
+    5.282511043258609,
+    5.8287116189159605
+   ],
+   "per_act_residual_ms": [
+    {
+     "act": 1,
+     "end_s": 248.25,
+     "mean_ms": -2.92,
+     "sd_ms": 14.27,
+     "start_s": 66.07,
+     "windows": 13
+    },
+    {
+     "act": 3,
+     "end_s": 832.83,
+     "mean_ms": 2.82,
+     "sd_ms": 8.04,
+     "start_s": 317.32,
+     "windows": 36
+    },
+    {
+     "act": 4,
+     "end_s": 1108.11,
+     "mean_ms": -3.65,
+     "sd_ms": 3.15,
+     "start_s": 833.33,
+     "windows": 19
+    },
+    {
+     "act": 5,
+     "end_s": 1664.66,
+     "mean_ms": -0.24,
+     "sd_ms": 11.6,
+     "start_s": 1110.61,
+     "windows": 33
+    },
+    {
+     "act": 6,
+     "end_s": 2089.09,
+     "mean_ms": 7.53,
+     "sd_ms": 12.24,
+     "start_s": 1667.67,
+     "windows": 28
+    },
+    {
+     "act": 7,
+     "end_s": 2724.22,
+     "mean_ms": -4.12,
+     "sd_ms": 15.73,
+     "start_s": 2092.09,
+     "windows": 45
+    }
+   ],
+   "rate_hz": 44100.246337695935,
+   "rate_ppm": 5.585888796622029,
+   "residual_mad_ms": 11.83673134805485,
+   "residual_max_ms": 36.750766908198784,
+   "slope": 0.9999944141424053,
+   "slope_stderr_ppm": 1.2330465892976448,
+   "windows_total": 228,
+   "windows_used": 174
+  },
+  "audio.efm_provenance": {
+   "L1": [
+    {
+     "report_path": "reports/efm-provenance-L1-20261229t041725-614739.json",
+     "report_sha256": "001f5597acdc45213e117a6082c43deab26bb081f18ffcf26f13c322dba800bb",
+     "run": "20261229t041725-614739",
+     "verified_utc": "2026-12-29T04:19:40.649868+00:00",
+     "wav_sha256": "9cdb89f3e76ba48be5cd85991e8c6c32a6f250371d32d032d27dd800e808628e"
+    }
+   ],
+   "M1": [
+    {
+     "report_path": "reports/efm-provenance-M1-20261229t113057-9ab1a1.json",
+     "report_sha256": "1efb9f8156215c08b5c4c7dca95c133a9e98f52bba13e1826ba041d651513c34",
+     "run": "20261229t113057-9ab1a1",
+     "verified_utc": "2026-12-29T11:33:51.069212+00:00",
+     "wav_sha256": "c9b4c31a9bb28618dc3555e378ca256d6b919b919155b697077eb80523721216"
+    }
+   ],
+   "P1": [
+    {
+     "report_path": "reports/efm-provenance-P1-20261229t114103-113050.json",
+     "report_sha256": "2cc918c5cbcc3205364a4716a3acf4ec17860e374d44c7a98df497672e8f0572",
+     "run": "20261229t114103-113050",
+     "verified_utc": "2026-12-29T11:44:03.554228+00:00",
+     "wav_sha256": "4077b98f0bbca4749fe2970c996f1807388ebea38efd2ca2ea14b9bbfbfc7419"
+    }
+   ],
+   "P2": [
+    {
+     "report_path": "reports/efm-provenance-P2-20261229t122155-6bb8a0.json",
+     "report_sha256": "c1a08f6d27488ce290b8230cd5e0b2a2cbe901871e590d36c65f58a5edff75d1",
+     "run": "20261229t122155-6bb8a0",
+     "verified_utc": "2026-12-29T12:30:03.399668+00:00",
+     "wav_sha256": "0be3be29fdf9e17847f713835ba976793ec7e3d746daa1b11056c360f9f2c64c"
+    }
+   ],
+   "P3": [
+    {
+     "report_path": "reports/efm-provenance-P3-20261229t150818-b0177b.json",
+     "report_sha256": "9be57b0721b15436192db21a9dd0585f7cdb895bf9fa4d1af3174aa69d311b11",
+     "run": "20261229t150818-b0177b",
+     "verified_utc": "2026-12-29T15:10:26.772578+00:00",
+     "wav_sha256": "d33a70485bccc785d8898b19d5009811b69401e7e9a1a4459da05a70a56613e3"
+    }
+   ]
+  },
+  "audio.efm_provenance_required": true,
+  "audio.pad_frames": 0,
+  "audio.rate_method": "dvd-referenced-clock",
+  "audio.resampler": "libsoxr VHQ (python-soxr 1.1.0), exact ratio",
+  "audio.skip_method": "video.delta_s − DVD-referenced WAV0 master time (+ A/V correction)",
+  "audio.skip_s": 51.047134130401076,
+  "audio.wav0_master_frame": 1.115860227739945,
+  "deliverable.audio_layout": [
+   {
+    "bitrate_kbps": 0,
+    "channels": 2,
+    "codec": "flac",
+    "codec_name": "flac",
+    "default": true,
+    "file": "S01E14-LD20-finished-20261230t000133.flac",
+    "role": "ld",
+    "title": "LD 2.0 (original Dolby Surround)"
+   },
+   {
+    "bitrate_kbps": 0,
+    "channels": 6,
+    "codec": "flac",
+    "codec_name": "flac",
+    "default": false,
+    "file": "S01E14-dvd51-retimed-20261229t233504.flac",
+    "role": "51",
+    "title": "DVD 5.1 (retimed)"
+   },
+   {
+    "bitrate_kbps": 256,
+    "channels": 2,
+    "codec": "aac",
+    "codec_name": "aac",
+    "default": false,
+    "file": "compat-aac.mka",
+    "role": "compat",
+    "title": "LD 2.0 compatibility (AAC 256 kb/s)"
+   },
+   {
+    "bitrate_kbps": 640,
+    "channels": 6,
+    "codec": "ac3",
+    "codec_name": "ac3",
+    "default": false,
+    "file": "compat51-ac3.mka",
+    "role": "compat51",
+    "title": "DVD 5.1 compatibility (AC-3 640 kb/s)"
+   }
+  ],
+  "deliverable.ld_audio_source": "ld_synced",
+  "deliverable.mux_tracks": [
+   "ld",
+   "51",
+   "srt"
+  ],
+  "deliverable.tracks": [
+   "ld",
+   "51",
+   "srt"
+  ],
+  "deliverable.video_encoding": {
+   "chroma": "422",
+   "codec_name": "ffv1",
+   "colour": "bt709",
+   "description": "FFV1 (lossless), 4:2:2",
+   "encoder": "ffv1",
+   "pix_fmt": "yuv422p10le",
+   "profile": null,
+   "recipe_override": false,
+   "settings": {
+    "bitrate_kbps": 6000,
+    "chroma": "422",
+    "encoder": "ffv1",
+    "extra": "",
+    "mode": "quality",
+    "preset": "",
+    "quality": 0,
+    "tune": ""
+   }
+  },
+  "qc.av_constant_ms": -3.3210209459596576,
+  "qc.av_rms_ms": 7.49717765789312,
+  "qc.av_slope_ppm": 2.2650844349710297,
+  "qc.delivered_bytes": 29216866212,
+  "qc.fiveone_md5": "ba1cd510e77073c5c4e82c77964b1e38",
+  "qc.full_decode_errors": 0,
+  "qc.ld_audio_md5": "b342c4f132ba9fd0aceb6251c51c44c3",
+  "qc.srt_md5": "91660fc64c04b4e1829a846e6e91203f",
+  "qc.track_offset_ms": 5.524526382641023,
+  "qc.video_md5": "1637f88420c434990923bb1bf1424626",
+  "quality.audio_events_found": 170658,
+  "quality.audio_repaired": 4288,
+  "quality.chroma_denoise": "mvtools-degrain2 thsadc 300",
+  "quality.crop": {
+   "bottom": 0,
+   "left": 14,
+   "right": 8,
+   "top": 4
+  },
+  "quality.dar": "406943:312480",
+  "quality.dropouts_fixed": 13137,
+  "quality.dropouts_found": 315069,
+  "quality.fiveone_lufs": -26.7,
+  "quality.ld_lra": 13.0,
+  "quality.ld_lufs": -22.6,
+  "quality.ld_true_peak": -5.7,
+  "quality.sar": "1091:1302",
+  "quality.subtitle_offset_s": 0.55,
+  "quality.verdict": "REVIEW",
+  "retime.srt_cues": 866,
+  "retime.srt_source_shift_s": 0.5,
+  "stack.alignment_map": "1+0, 2+10, 3+79, 4+30, 5+18",
+  "stack.best_single_sigma": 1.934394268,
+  "stack.dropout_correction": "interpolate (Orc)",
+  "stack.fit_trusted": true,
+  "stack.frames": 83205,
+  "stack.reference": "L1",
+  "stack.stack_sigma": 1.209835437,
+  "video.delta_s": 51.08436666666667,
+  "video.duration_s": 2725.1807916666667,
+  "video.dvd_alignment": "see the reports",
+  "video.dvd_origin_master_frame": 1533,
+  "video.fade_up_output": 2,
+  "video.field_order": "bff",
+  "video.frames": 65339,
+  "video.head_trim": 1225,
+  "video.hybrid_seconds": 3.84,
+  "video.inserts": 4,
+  "video.repair_frames": 1357,
+  "video.repair_pct": 1.6309116038699598,
+  "video.system": "NTSC",
+  "video.tail_trim": 0,
+  "video.tfm_combed_count": 810,
+  "video.tfm_combed_spans": "see the reports",
+  "video.tfm_period5_pct": 93.09735576923077,
+  "video.tfm_unmatched": 0
+ },
+ "steps": [
+  {
+   "job": "delivery",
+   "step": "audio-quality",
+   "stage": "audio-quality",
+   "status": "passed",
+   "seconds": 212
+  },
+  {
+   "job": "delivery",
+   "step": "cadence",
+   "stage": "cadence-evidence",
+   "status": "passed",
+   "seconds": 550
+  },
+  {
+   "job": "delivery",
+   "step": "dvd-alignment",
+   "stage": "dvd-alignment",
+   "status": "passed",
+   "seconds": 558
+  },
+  {
+   "job": "delivery",
+   "step": "dvd-probe",
+   "stage": "dvd-probe",
+   "status": "passed",
+   "seconds": 94
+  },
+  {
+   "job": "delivery",
+   "step": "encode",
+   "stage": "encode-final",
+   "status": "passed",
+   "seconds": 900
+  },
+  {
+   "job": "delivery",
+   "step": "episode-report",
+   "stage": "episode-report",
+   "status": "passed",
+   "seconds": 10
+  },
+  {
+   "job": "delivery",
+   "step": "frame-fixes",
+   "stage": "frame-fixes",
+   "status": "passed",
+   "seconds": 0,
+   "note": "no frame fixes chosen in the final review: the picture is passed on unchanged"
+  },
+  {
+   "job": "delivery",
+   "step": "ld-audio",
+   "stage": "dvd-ld-audio",
+   "status": "passed",
+   "seconds": 30
+  },
+  {
+   "job": "delivery",
+   "step": "qc",
+   "stage": "qc-report",
+   "status": "passed",
+   "seconds": 605
+  },
+  {
+   "job": "delivery",
+   "step": "remux",
+   "stage": "remux",
+   "status": "passed",
+   "seconds": 166
+  },
+  {
+   "job": "delivery",
+   "step": "retime",
+   "stage": "dvd-retime",
+   "status": "passed",
+   "seconds": 300
+  },
+  {
+   "job": "delivery",
+   "step": "stack-render",
+   "stage": "stack-render",
+   "status": "passed",
+   "seconds": 1283
+  },
+  {
+   "job": "delivery",
+   "step": "stretch-preview",
+   "stage": "stretch-preview",
+   "status": "passed",
+   "seconds": 1004
+  },
+  {
+   "job": "delivery",
+   "step": "video-quality",
+   "stage": "video-quality",
+   "status": "passed",
+   "seconds": 2483,
+   "note": "lossless intermediate chain-lossless-ds9-s01e14-20261229t234450.mkv: the encode reads it instead of the chain"
+  },
+  {
+   "job": "delivery",
+   "step": "video-trim",
+   "stage": "video-trim",
+   "status": "passed",
+   "seconds": 167
+  }
+ ]
+}

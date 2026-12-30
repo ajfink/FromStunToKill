@@ -7,9 +7,11 @@ from pathlib import Path
 
 import pytest
 
+from fstk.ui.services import Services
 from fstk.workspace import records
 
 ROOT = Path(__file__).resolve().parents[2]
+REAL_ROOT = Services.records_root                                   # conftest puts another in its place
 
 
 def _episode(tmp_path, *, by="anna@Annas-MacBook.local", extra=None) -> Path:
@@ -29,7 +31,8 @@ def _episode(tmp_path, *, by="anna@Annas-MacBook.local", extra=None) -> Path:
     (r / "video-trim-20260101t000000.json").write_text('{"old": 1}')
     (r / "video-trim-20260102t000000.json").write_text(json.dumps({
         "file": "Z:\\FSTK Working Folder\\ds9-s01e20\\my master.mkv", "share": "\\\\server\\films\\a b.mkv", "unix": "/media/<user>/EVO SSD/DS9 x",
-        "home": "~/FromStunToKill/work/m.mkv", "said": "could not read /home/anna/stack/m.mkv", "by": by, "mtime_ns": 5, "keep": [1, 2]}))
+        "home": "~/FromStunToKill/work/m.mkv", "said": "could not read /home/anna/stack/m.mkv", "by": by, "mtime_ns": 5, "keep": [1, 2],
+        "per file": {"/run/media/anna/EVO SSD/DS9 x/P1.tbc": "on anna's disk"}, "path_rewrites": {"/home/anna/a": "b"}}))
     (r / "quality-fixes-ds9-s01e20-20260102t000000.tsv").write_text("frame\tsrc\n9\t-1\n")
     (r / "qc-20260102t000000123456z.md").write_text("Checked `C:\\Users\\anna\\out\\Deep Space 9.mkv`\n")
     (r / "qc-20260102t000000123456z.json").write_text("{}")
@@ -52,7 +55,18 @@ def test_a_record_has_the_choices_and_reports_and_no_people_or_folders(tmp_path)
     assert doc["source"]["archive_url"].startswith("https://archive.org/details/DS9")
     assert doc["steps"] == [{"job": "delivery", "step": "qc", "stage": "qc-report", "status": "passed", "seconds": 90}]
     trim = json.loads((out / "video-trim.json").read_text())                 # the newest one
-    assert trim == {"file": "my master.mkv", "share": "a b.mkv", "unix": "DS9 x", "home": "m.mkv", "said": "could not read m.mkv", "keep": [1, 2]}
+    assert trim == {"file": "my master.mkv", "share": "a b.mkv", "unix": "DS9 x", "home": "m.mkv", "said": "could not read m.mkv", "keep": [1, 2],
+                    "per file": {"P1.tbc": "on computer's disk"}}
+
+
+def test_a_local_copy_writes_to_the_folder_it_is_made_from(tmp_path, monkeypatch):
+    from fstk.install import localcopy
+
+    (tmp_path / "pyproject.toml").write_text("")
+    monkeypatch.setenv("FSTK_SOURCE_ROOT", str(tmp_path))
+    assert localcopy.watched_root() == tmp_path and REAL_ROOT() == tmp_path
+    monkeypatch.setenv("FSTK_SOURCE_ROOT", str(tmp_path / "away"))
+    assert REAL_ROOT() is None                                      # the shared folder cannot be reached
 
 
 def test_a_new_run_replaces_the_old_record(tmp_path):

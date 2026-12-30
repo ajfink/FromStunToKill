@@ -32,6 +32,7 @@ CHANGE = 16                      # codes a letter differs by from the picture wi
 CRISP = 0.60                     # see ``sharpness``: credits 0.74 to 0.84, a title in relief 0.64, what is filmed 0.31 to 0.55
 PIECE_CRISP = 0.42
 QUIET = 9                        # codes: the picture around the letters goes on
+STILL = 14.0                     # codes: half of the card's frames are this close, however many the damage takes
 STEADY = (4.0, 9.0)              # spread of a pixel beside a letter: used fully below, not at all above
 ECHO_REACH, ECHO_DARK, ECHO_MOST = 45, (32, 48), 12.0
 
@@ -130,7 +131,7 @@ class Finder:
         if self.places and n - self.places[-1].last <= 4 * STEP:
             p = self.places[-1]
             both = int((unpacked(p.mask, m.shape) & m).sum())
-            if both > 0.5 * min(area, p.area):
+            if both > 0.75 * min(area, p.area):              # the next card may have some of its letters at the same place
                 p.last = max(p.last, n)                      # a resumed scan reads some frames again
                 if letters > p.letters or (letters == p.letters and area > p.area):
                     p.mask, p.letters, p.area = np.packbits(m), letters, area
@@ -185,13 +186,14 @@ def sharpness(y: np.ndarray, letters: np.ndarray) -> float:
     return float(np.median(steep)) if steep.size else 0.0
 
 
-def _letters_of(y: np.ndarray, spread: np.ndarray, seed: np.ndarray, without: list[np.ndarray]) -> np.ndarray:
-    """Every letter of the card: bright pieces that stand still, in or beside the rows that were seen, and that come or go with
+def _letters_of(y: np.ndarray, spread: np.ndarray, seed: np.ndarray, without: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
+    """(what is certainly a letter of the card, what is as bright as one). Letters are bright pieces that stand still, in or beside the rows that were seen, and that come or go with
     them. ``without``: how much every pixel differs from the picture before or after the card."""
     import cv2
 
     # as bright as the letters that were seen: a hand that holds still beside them is not
-    m = ((y > max(BRIGHT - 6, float(np.percentile(y[seed], 10)) - 25)) & (cv2.subtract(y, cv2.blur(y, (41, 21))) > ABOVE - 6) & (spread < 7) | seed).astype(np.uint8)
+    bright = (y > max(BRIGHT - 6, float(np.percentile(y[seed], 10)) - 25)) & (cv2.subtract(y, cv2.blur(y, (41, 21))) > ABOVE - 6)
+    m = (bright & (spread < 7) | seed).astype(np.uint8)
     if without:                                            # a hand behind a letter touches it: decided pixel by pixel
         m &= (np.max(without, axis=0) > CHANGE).astype(np.uint8)
     m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
@@ -209,7 +211,88 @@ def _letters_of(y: np.ndarray, spread: np.ndarray, seed: np.ndarray, without: li
     total, sharp = np.bincount(piece, minlength=n), np.bincount(piece[steep > PIECE_CRISP], minlength=n)
     ok &= sharp >= 0.5 * np.maximum(total, 1)
     ok[0] = False
-    return ok[labels]
+    return ok[labels], bright
+
+
+def _whole_letters(y: np.ndarray, spread: np.ndarray, sure: np.ndarray, bright: np.ndarray) -> np.ndarray:
+    """The card's letters, all of them and nothing else, from the pieces that are certainly laid over the picture (``sure``).
+
+    Missing there are strokes that are damaged in more than half of the frames, and letters where the card before and the one
+    after have one too, so that nothing seems to come or go (S01E17's credits, 2026-12-29: H, M and J went on flickering among
+    clean letters). Too much there are pieces of the scene that hold still while the card is up and change with the shot (a face
+    and a wall in S01E15). What tells them apart is that letters stand in lines, and lines near each other."""
+    import cv2
+
+    m = cv2.morphologyEx((bright & (spread < STILL) | sure).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+    x, top, w, h, area = (stats[:, k].astype(int) for k in range(5))
+    low = top + h
+    edge, steep = _edges(y, m > 0)
+    piece = labels[edge]
+    crisp = np.bincount(piece[steep > PIECE_CRISP], minlength=n) >= 0.5 * np.maximum(np.bincount(piece, minlength=n), 1)
+    known = np.bincount(labels[sure], minlength=n) >= 0.25 * np.maximum(area, 1)
+    crisp |= known
+    size = (h <= HEIGHT[1] + 6) & (w <= np.maximum(WIDTH[1], 9 * h)) & ((w >= 3) | (h < HEIGHT[0])) & (np.arange(n) > 0)       # letters that touch are one piece
+    letter = (h >= HEIGHT[0]) & size & (area >= AREA) & crisp
+    lines: list[list[int]] = []
+    free = set(np.flatnonzero(letter).tolist())
+    for base in sorted({int(low[i]) for i in free}, key=lambda b: -sum(abs(low[i] - b) <= 1 for i in free)):
+        row = sorted((i for i in free if abs(low[i] - base) <= 1), key=lambda i: x[i])
+        run: list[int] = []
+        for i in [*row, None]:
+            if i is not None and (not run or x[i] - (x[run[-1]] + w[run[-1]]) <= GAP * max(h[i], h[run[-1]])):
+                run.append(i)
+                continue
+            if len(run) >= 3 and np.ptp(w[run]) >= 2:
+                lines.append(run)
+                free -= set(run)
+            run = [i] if i is not None else []
+    if not lines:
+        return sure
+    tall = {k: float(np.percentile(h[r], 80)) for k, r in enumerate(lines)}
+    # lines close to each other are of one card; one far from the rest has to be certain by itself
+    groups: list[set[int]] = []
+    for k in sorted(tall, key=lambda k: low[lines[k]].min()):
+        r = lines[k]
+        near = [g for g in groups if any(top[r].min() - low[lines[o]].max() <= 3 * max(tall[k], tall[o]) and
+                                         low[lines[o]].min() - low[r].max() <= 3 * max(tall[k], tall[o]) for o in g)]
+        groups = [g for g in groups if g not in near] + [set().union({k}, *near)]
+    light = float(np.median(y[sure]))
+    kept_ = np.zeros(n, bool)
+    bands, about = np.zeros_like(m), np.zeros_like(m)
+
+    def worth(g: set[int]) -> int:
+        return int(sum(np.bincount(labels[sure], minlength=n)[lines[k]].sum() for k in g))
+    best = max(groups, key=worth)
+    for g in groups:
+        pieces = [i for k in g for i in lines[k]]
+        if g is not best and (sum(bool(known[i]) for i in pieces) < LETTERS or worth(g) < 0.2 * worth(best)
+                              or abs(float(np.median(y[np.isin(labels, pieces)])) - light) > 40):
+            continue
+        kept_[pieces] = True
+        left, right = min(x[i] for i in pieces), max(x[i] + w[i] for i in pieces)
+        up, down = min(top[i] for i in pieces), max(low[i] for i in pieces)
+        room = int(max(tall[k] for k in g))
+        about[max(0, up - 5 * room // 2):down + 5 * room // 2, max(0, left - 8 * room):right + 8 * room] = 1
+        for k in g:
+            r, t = lines[k], tall[k]
+            a, b = int(np.percentile(top[r], 20) - 0.4 * t), int(low[r].max() + 0.45 * t)
+            bands[max(0, a):b, max(0, x[r].min() - int(t)):(x[r] + w[r]).max() + int(t)] = 1
+        # what is no line of its own: a dot, a comma, a hyphen, "&", "as"
+        for i in np.flatnonzero(size & ~kept_ & crisp & (area >= 4)):
+            beside = any(top[i] >= np.percentile(top[lines[k]], 20) - 0.4 * tall[k] and low[i] <= low[lines[k]].max() + 0.45 * tall[k]
+                         and min(max(x[j] - (x[i] + w[i]), x[i] - (x[j] + w[j])) for j in lines[k])
+                         <= (GAP * tall[k] if h[i] >= HEIGHT[0] else 0.3 * tall[k])
+                         and (known[i] or h[i] < HEIGHT[0] or min(abs(low[i] - low[j]) for j in lines[k]) <= 1) for k in g)
+            between = known[i] and h[i] >= HEIGHT[0] and x[i] >= left and x[i] + w[i] <= right and up <= top[i] and low[i] <= down
+            pair = known[i] and h[i] >= HEIGHT[0] and x[i] >= left and x[i] + w[i] <= right and up - 1.5 * h[i] <= top[i] \
+                and low[i] <= down + 1.5 * h[i] and any(j != i and known[j] and abs(low[j] - low[i]) <= 1 and abs(h[j] - h[i]) <= 1
+                                                       and abs(x[j] - x[i]) <= 3 * h[i] for j in np.flatnonzero(letter))
+            if beside or between or pair:
+                kept_[i] = True
+                if between or pair:
+                    bands[top[i]:low[i], x[i]:x[i] + w[i]] = 1
+    return kept_[labels] & (bands > 0) | sure & (about > 0)      # what is certain goes only when it is away from the lines
 
 
 def measure(place: Place, first: int, planes: list) -> tuple[Card | None, str]:
@@ -294,12 +377,13 @@ def measure(place: Place, first: int, planes: list) -> tuple[Card | None, str]:
         if inside <= 2 * QUIET:
             told = ", ".join(f"{g:.0%} of it changes and the picture by {r:.0f}" for g, r, *_ in sides)
             return None, f"part of the scene: it does not come or go by itself ({told or 'no frames without it'}; within it {inside:.0f})"
-    letters = _letters_of(middle, spread, seed, proof)
+    letters, bright = _letters_of(middle, spread, seed, proof)
     if letters.sum() < 0.5 * seed.sum():
         return None, "too little of it comes and goes with it"
     crisp = sharpness(middle, letters)
     if crisp < CRISP:
         return None, f"filmed, not laid over the picture (edges {crisp:.2f})"
+    letters = _whole_letters(middle, spread, letters, bright)
     lo, hi, _match = run_of(letters, middle)
     if hi - lo + 1 < LEAST:
         return None, f"stands still for {hi - lo + 1} frames only"
@@ -319,7 +403,11 @@ def _picture_of(first: int, lo: int, hi: int, planes: list, letters: np.ndarray)
     ring = np.maximum(core, cv2.GaussianBlur(cv2.dilate(t, np.ones((5, 9), np.uint8)).astype(np.float32), (5, 5), 0))
     # beside the letters only where the picture behind them stands still as well: a moving one is the frame's own
     steady = np.clip((STEADY[1] - cv2.blur(spread, (3, 3))) / (STEADY[1] - STEADY[0]), 0, 1)
-    share = np.maximum(t.astype(np.float32), ring * steady)
+    # the rim of a letter is the letter, too: lighter than what is around it and still, however often it is damaged
+    away = (cv2.dilate(t, np.ones((5, 9), np.uint8)) == 0).astype(np.float32)
+    behind = cv2.blur(np.minimum(spread, 30) * away, (31, 21)) / np.maximum(cv2.blur(away, (31, 21)), 0.02)      # how much the picture there moves
+    rim = (core > 0) & ((spread < STILL) | (behind < STEADY[0])) & (y - cv2.erode(y, np.ones((5, 9), np.uint8)) > ABOVE)
+    share = np.maximum(np.maximum(t, rim).astype(np.float32), ring * steady)
     share = cv2.morphologyEx(share, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))      # pinholes where the damage was worst
     near = cv2.GaussianBlur(cv2.dilate(t, np.ones((1, ECHO_REACH), np.uint8)).astype(np.float32), (9, 1), 0) * (1 - t)
     dark = np.clip((ECHO_DARK[1] - y) / (ECHO_DARK[1] - ECHO_DARK[0]), 0, 1) * near * steady
@@ -389,9 +477,8 @@ class Collector:
             self.refused.append({"first": p.first, "last": p.last, "reason": "stands still too long to be worked on"})
             return
         mask = unpacked(p.mask, self._shape)
-        for c in self.cards:                     # a part of a card that was already done
-            if c.first <= p.last and p.first - BEFORE <= c.last and (c.letters & mask).sum() > 0.8 * mask.sum() \
-                    and min(c.last, p.last) - max(c.first, p.first - 3 * STEP * 3) > 0:
+        for c in self.cards:                     # a part of a card that was already done, all of it and to its end
+            if c.first <= p.first and p.last <= c.last and (c.letters & mask).sum() > 0.95 * mask.sum():
                 return
         card, why = measure(p, a, [self._held[k] for k in range(a, b + 1)])
         if card is None:

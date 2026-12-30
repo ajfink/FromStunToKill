@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP344 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP345 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP340 (CP337 to CP340 pushed 2026-12-29 at the owner's request; one test failed on Windows and macOS, see CP341; CP335 and CP336 pushed 2026-12-29, CI green on all three systems; CP333 and CP334 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP330–332 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP327–329 pushed 2026-12-28 at the owner's request; CP318–326 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP345 (Claude): credits are cleaned to the last letter, and nothing of the scene is taken for one.
 - CP344 (Claude): the Redrawn frames tab lists the frames of the file that plays; a quick camera move is no longer taken for a cut.
 - CP343 (Claude): flagged frames can be looked at before the encode, and once more after they are made again (ADR 0054).
 - CP342 (Claude): an episode record is written also when folders are the labels in a report, and from a local copy into the app folder it is made from.
@@ -6088,3 +6089,14 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Frame 32219 of S01E15** was refused as a shot change. Owner: "the frames before and after are in the same shot". Right: the camera moves fast across leaves, and the two frames are only 0.37 alike (limit 0.6). Now each step from frame to frame is compared with the steps beside it (`frame_replace.same_shot`). On 9,000 frames of the episode with 62 cuts, 115 frames that no cut is near were refused before, 2 now; 5 beside a cut are let through where the picture hardly changes at it.
 
 - Full suite on Linux after CP343; for this change the unit tests (1594 passed, 2 skipped) and the real remake tests; ruff passed.
+
+## CP345 — the whole of every letter (2026-12-30)
+
+- **Owner (S01E17, r3):** "this doesn't seem to have the intro/outro text fixes ... when I hit Play". The fixes were in the file, but about 5% of the letters' pixels were not cleaned (CP339) and went on flickering; a still frame can look clean. My check of CP340's result had looked at stills only.
+- **Left out were** strokes damaged in more than half of the frames, letters where the cards before and after have one too (H, M, J, the line "Sound Mixer"), and lines of small letters under a name ("Major Kira").
+- **Too much was** pieces of the scene that hold still while the card is up: patches of a face and a wall in S01E15 (frames 8647 to 8692 and others) stood still for two seconds.
+- **Now** letters are told by standing in lines (`cards._whole_letters`); a card that starts with the letters of the one before is no longer taken for the same one.
+- **Measured** on the cards of S01E15 and S01E17 (Legion's lossless files, read only): flicker in the letters, pixels a frame, S01E17's credits 145 to 1,367 before, 0 after by the same measure; no card lost.
+- A remake does not need a new scan for this: the cards' pictures have checksums, and changed ones are encoded again. "Restart from here" on "Finish the picture".
+- Owner on review: flagged frames are decided one by one; no "redraw all in this scene".
+- Unit tests of the cards and the real letter, mending and remake tests passed; the full suite was run after CP343, the unit tests after CP344.

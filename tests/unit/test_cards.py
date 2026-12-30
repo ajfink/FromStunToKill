@@ -135,3 +135,35 @@ def test_a_scan_taken_up_again_finds_the_same_card():
     for n in sorted(want):
         c.take(n, clip[n])
     assert [(k.first, k.last) for k in c.cards] == [(FIRST, LAST)]
+
+
+def test_letters_that_every_card_has_there_and_strokes_that_are_mostly_damaged_are_cleaned_too():
+    """S01E17's credits (2026-12-29): H, M and J went on flickering among clean letters."""
+    def hurt(y, n):
+        out = _dotted(y, n)
+        if n % 9 < 5:                                                # the first letter's left stroke, in more than half of the frames
+            out[96:122:2, 40:50] = np.where(INK[96:122:2, 40:50] > .5, 60, out[96:122:2, 40:50])
+        return out
+    before, after = (np.maximum(_ink("M"), np.roll(_ink(x), -55, axis=0)) for x in ("LEE WILSON", "TOM COLEMAN"))
+    a = _clip(lambda n: float(12 <= n < FIRST), ink=before)
+    b, c = _clip(_on, damage=hurt), _clip(lambda n: float(LAST < n <= 157), ink=after)
+    got = _run([*a[:FIRST], *b[FIRST:LAST + 1], *c[LAST + 1:]])
+    card = next(x for x in got.cards if x.first == FIRST)
+    assert card.letters[INK > .97].mean() > .97
+    three = cards.pictures(card, 10, (H, W // 2))
+    lumas = np.stack([cards.laid_on(cards.kept(b[n]), three, 10)[0] / 4 for n in range(FIRST, LAST + 1)])
+    assert np.abs(lumas - np.median(lumas, axis=0))[:, INK > .97].max() < 6          # nothing flickers in them
+
+
+def test_what_holds_still_in_the_scene_far_from_the_letters_is_no_letter():
+    """S01E15, "Michael Bofshever": pieces of a face and of a wall were taken for letters."""
+    def scene(n):
+        y = _scene(n, seed=3 if n < FIRST else 5)
+        if FIRST <= n <= LAST:                                       # a shot with something bright and sharp that holds still
+            for x, w in ((250, 9), (266, 14), (288, 10), (306, 15), (330, 9)):     # in a row, as letters are
+                y[2:14, x:x + w] = 150
+        return y
+    got = _run(_clip(_on, scene=scene))
+    assert len(got.cards) == 1
+    c = got.cards[0]
+    assert not c.letters[:40].any() and c.letters[INK > .97].mean() > .97

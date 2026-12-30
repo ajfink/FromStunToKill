@@ -79,16 +79,14 @@ class RedrawnFrames(QWidget):
 
     def __init__(self, data: dict, parent=None):
         super().__init__(parent)
-        self.rows, self.aspect = data.get("rows", []), float(data.get("aspect") or 1.0)
-        self.at = 0
+        self.rows: list[dict] = []
+        self.aspect, self.at = 1.0, 0
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        self.intro = QLabel("Every frame that was replaced in this episode, by you or by the app. The pictures are from "
-                            "before the picture is finished (crop, color, cleanup). To change one, add its frame in the "
-                            "Flagged frames tab: your choice there wins." if self.rows else "No frame of this episode was redrawn or replaced.")
+        self.intro = QLabel("")
         self.intro.setWordWrap(True)
         lay.addWidget(self.intro)
-        self.table = QTableWidget(len(self.rows), 5)
+        self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(["Time", "Frames", "Chosen by", "How", "What was wrong"])
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -98,15 +96,6 @@ class RedrawnFrames(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
         self.table.setToolTip("The replaced frames, in the order they appear. Select a row to see its pictures; double-click "
                               "to play that moment.")
-        for i, r in enumerate(self.rows):
-            n = r["last"] - r["first"] + 1
-            frames = str(r["first"]) if n == 1 else f"{r['first']}–{r['last']} ({n})"
-            note = r["note"] + (f" · grain {r['grain']:.2f} of the frame next to it: smoother than the real frames"
-                                if r["smoother"] and r["grain"] is not None else "")
-            for c, text in enumerate((clock(r["start_s"]), frames, "The app" if r["automatic"] else "You", how(r), note)):
-                item = QTableWidgetItem(text)
-                item.setToolTip(text)
-                self.table.setItem(i, c, item)
         self.table.itemSelectionChanged.connect(self._row_changed)
         self.table.itemDoubleClicked.connect(lambda _i: self._play())
         lay.addWidget(self.table, 2)
@@ -148,12 +137,39 @@ class RedrawnFrames(QWidget):
         lay.addLayout(bar)
         self._shown = (self.table, self.captured, self.redrawn, self.captured_title, self.redrawn_title, self.back,
                        self.forward, self.where, self.large_button, self.play_button)
+        self._rest = QWidget()                           # takes the room when there is nothing to show
+        lay.addWidget(self._rest, 1)
+        self.fill(data)
+
+    def fill(self, data: dict) -> None:
+        """Another list: the frames that were replaced in the file that is shown now."""
+        self.rows, self.aspect, self.at = data.get("rows", []), float(data.get("aspect") or 1.0), 0
+        text = ("Every frame that was replaced in this episode, by you or by the app. The pictures are from before the picture is "
+                "finished (crop, color, cleanup). To change one, add its frame in the Flagged frames tab: your choice there wins."
+                if self.rows else "No frame of this episode was redrawn or replaced.")
+        if data.get("newer"):
+            text += (" <b>A newer version is being made, or was not finished: this is the file from before it</b>, so the frames you chose "
+                     "last are not in it and not in this list. Open this window again when the run is done.")
+        self.intro.setText(text)
+        self.table.blockSignals(True)
+        self.table.setRowCount(len(self.rows))
+        for i, r in enumerate(self.rows):
+            n = r["last"] - r["first"] + 1
+            frames = str(r["first"]) if n == 1 else f"{r['first']}–{r['last']} ({n})"
+            note = r["note"] + (f" · grain {r['grain']:.2f} of the frame next to it: smoother than the real frames"
+                                if r["smoother"] and r["grain"] is not None else "")
+            for c, text in enumerate((clock(r["start_s"]), frames, "The app" if r["automatic"] else "You", how(r), note)):
+                item = QTableWidgetItem(text)
+                item.setToolTip(text)
+                self.table.setItem(i, c, item)
+        self.table.clearSelection()
+        self.table.setCurrentCell(-1, -1)
+        self.table.blockSignals(False)
         for w in self._shown:
             w.setVisible(bool(self.rows))
+        self._rest.setVisible(not self.rows)
         if self.rows:
             self.table.selectRow(0)
-        else:
-            lay.addStretch(1)
 
     def title(self) -> str:
         n = sum(r["last"] - r["first"] + 1 for r in self.rows)

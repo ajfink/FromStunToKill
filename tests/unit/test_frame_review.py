@@ -426,3 +426,44 @@ def test_the_main_window_offers_the_look_and_carries_the_run_on(window, qtbot, m
     opened[0].close()
     opened[1].approve_frames()
     assert went == [("j", "Frames approved")] and w.tabs.tabText(w.tabs.indexOf(w.review_page)) == "Reviews"
+
+
+@pytest.mark.gui
+def test_the_list_is_that_of_the_file_that_plays(tmp_path, qtbot):
+    """The Mac 2026-12-29, S01E18: while a remake ran, "Play this moment" played the file from before it beside the new list."""
+    from fstk.ui import reviews
+    from tests.unit.test_review_windows import _delivery_env
+
+    prof, ws, report = _delivery_env(tmp_path, {"pass": 2, "fail": 0, "failed_gates": [], "unverified_gates": []}, no_dvd=True)
+    root, first = report.parent, json.loads(report.read_text())
+
+    def fixes(name, at, *frames):
+        (root / f"frame-fixes-{name}.json").write_text(json.dumps({"created_utc": at, "fixes": [
+            {**FIX, "first": n, "last": n, "status": "applied"} for n in frames]}))
+        with ws.store.transaction(by="t", reason="made") as m:
+            m.set_artifact("manualfix_report", root="reports", name=f"frame-fixes-{name}.json")
+            m.set("video.frames", 100, by="t")
+            m.set("video.manual_fixes", [{**FIX, "first": n, "last": n} for n in frames], by="op")
+
+    def check(name, at):
+        (root / f"qc-{name}.json").write_text(json.dumps({**first, "created_utc": at, "deliverable_path": f"/x/{name}.mkv"}))
+
+    report.unlink()
+    fixes("1", "2026-12-30T04:01:00+00:00", 24)
+    check("1", "2026-12-30T04:17:00+00:00")
+    fixes("2", "2026-12-30T04:33:00+00:00", 24, 40)
+
+    def window():
+        dlg = reviews.DeliveryReview(Services(prof), str(EP), actor="op")
+        qtbot.addWidget(dlg)
+        return dlg, [r["first"] for r in dlg.redrawn.rows], [mo["frame"] for mo in dlg.fix_ctx["moments"] if mo.get("made")]
+
+    dlg, listed, asked = window()
+    assert dlg.result["deliverable_path"] == "/x/1.mkv" and listed == [24] and asked == [24]
+    assert "A newer version is being made" in dlg.redrawn.intro.text()
+    check("2", "2026-12-30T05:10:00+00:00")
+    dlg, listed, asked = window()
+    assert dlg.result["deliverable_path"] == "/x/2.mkv" and listed == [24, 40] and asked == [24, 40]
+    assert "newer" not in dlg.redrawn.intro.text() and dlg.tabs.tabText(3) == "Redrawn frames (2)"
+    dlg.reports.setCurrentIndex(1)                                            # the earlier file again
+    assert [r["first"] for r in dlg.redrawn.rows] == [24] and dlg.tabs.tabText(3) == "Redrawn frames (1)"

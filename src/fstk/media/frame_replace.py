@@ -48,6 +48,28 @@ def desc48(img: np.ndarray) -> np.ndarray:
     return small / n if n else small
 
 
+SAME_SHOT = 0.6              # frames on either side of a gap that are this alike are of one shot, whatever moves
+LINK = 0.65                  # and less alike ones, when each frame follows the one before nearly as closely as beside the gap
+
+
+def same_shot(frames: dict[int, np.ndarray], first: int, last: int) -> bool:
+    """Whether the frames before and after ``first``..``last`` are of one shot. ``frames``: those, the ones between and one
+    more on either side where there is one.
+
+    A quick camera move makes two frames differ as much as a cut does (S01E15, frame 32219, 2026-12-29: 0.37 across leaves
+    rushing by, and the redraw was refused as "a shot change"). But then every frame differs from the next by about the same,
+    while at a cut one step stands out. Measured on 9,000 frames of S01E15 with 62 cuts: the weakest step at a cut is at most
+    0.57 of those beside it; the likeness alone refused 115 frames that no cut is near."""
+    d = {n: desc48(frames[n]) for n in range(first - 2, last + 3) if n in frames}
+    if float(d[first - 1] @ d[last + 1]) >= SAME_SHOT:
+        return True
+    if any(n not in d for n in range(first, last + 1)):
+        return False
+    beside = [float(d[n] @ d[n + 1]) for n in (first - 2, last + 1) if n in d and n + 1 in d]
+    steps = [float(d[n - 1] @ d[n]) for n in range(first, last + 2)]
+    return bool(beside) and min(steps) >= LINK * max(beside)
+
+
 @dataclass
 class FlankMatch:
     p: int

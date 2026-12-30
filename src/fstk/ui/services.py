@@ -3081,7 +3081,8 @@ class Services:
                 left_out += 1                            # a report from before CP331: these are no reason to look
                 continue
             moments.append({**mo, "frame": round(float(mo["time_s"]) * fps)})
-        made = self._made_again(m, d, fps)
+        checked = "" if review is not None else self._newest_check(d)
+        made = self._made_again(m, d, fps, checked)
         chosen = list(m.get("video.manual_fixes") or [])
         fixes = [f for f in chosen if f not in [mo.get("refused") for mo in made]]
         if framereview.counts_the_picture_only(measured):
@@ -3121,15 +3122,21 @@ class Services:
             return {}, ""
         return (doc, path.name) if path is not None and isinstance(doc, dict) else ({}, "")
 
-    def _made_again(self, m, reports: Path, fps: float) -> list[dict[str, Any]]:
+    @staticmethod
+    def _newest_check(reports: Path) -> str:
+        """When the newest finished file was checked ("" when there is none)."""
+        found = sorted(reports.glob("qc-*.json")) if reports.is_dir() else []
+        try:
+            return str(json.loads(found[-1].read_text(encoding="utf-8")).get("created_utc") or "") if found else ""
+        except (OSError, ValueError):
+            return ""
+
+    def _made_again(self, m, reports: Path, fps: float, before: str = "") -> list[dict[str, Any]]:
         """The frames made again as a person asked that nobody has looked at since, as places to look at: each with the
         pictures of its frames as captured."""
         from fstk.quality import framereview
 
-        try:
-            doc = json.loads((reports / (m.artifact("manualfix_report") or {}).get("name", "?")).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return []
+        doc, _newer = self._fixes_report(m, reports, before)
         applied = {json.dumps(framereview.fix_key(f)): f for f in doc.get("fixes", []) if f.get("status") in ("applied", "not made")}
         marked = framereview.said(m)["spots"]
         out = []
@@ -3260,20 +3267,39 @@ class Services:
         with contextlib.suppress(OSError):
             (self.workspace(episode).state_dir / "fix-draft.json").unlink(missing_ok=True)
 
-    def redrawn_frames(self, episode: str | EpisodeId) -> dict[str, Any]:
+    @staticmethod
+    def _fixes_report(m, root: Path, before: str = "") -> tuple[dict, bool]:
+        """The report of the frame fixes: the current one, or the one a file checked at ``before`` was made with; and whether
+        there is a newer one than that. The fixes are recorded when they are made, up to half an hour before the file that has
+        them, and the window listed them beside the older file (the Mac 2026-12-29, S01E18)."""
+        def read(path: Path) -> dict:
+            try:
+                doc = json.loads(path.read_text(encoding="utf-8"))
+                return doc if isinstance(doc, dict) else {}
+            except (OSError, ValueError):
+                return {}
+
+        art = m.artifact("manualfix_report") or {}
+        now = read(root / art["name"]) if art.get("name") else {}
+        if not before or str(now.get("created_utc") or "") <= before:
+            return now, False
+        for path in sorted(root.glob("frame-fixes-*.json"), reverse=True):
+            doc = read(path)
+            if doc and str(doc.get("created_utc") or "") <= before:
+                return doc, True
+        return {}, True
+
+    def redrawn_frames(self, episode: str | EpisodeId, before: str = "") -> dict[str, Any]:
         """Every range of frames that a fix replaced in the current picture, whoever asked for it, for the Redrawn
         frames tab. ``pictures``: the kept frames in order, with the files that exist (none for work done before
-        CP330). ``aspect``: a stored pixel's width over its height."""
+        CP330). ``aspect``: a stored pixel's width over its height. ``before``: when the file that is looked at was checked;
+        ``newer``: fixes were made since, which that file does not have."""
         from fstk.quality import framereview
 
         ws = self.workspace(episode)
         m = ws.store.load()
         root = self.profile.root("reports", ws.episode)
-        art = m.artifact("manualfix_report") or {}
-        try:
-            doc = json.loads((root / art["name"]).read_text(encoding="utf-8")) if art.get("name") else {}
-        except (OSError, ValueError):
-            doc = {}
+        doc, newer = self._fixes_report(m, root, before)
         aspect, fps = _pixel_aspect(m), _output_fps(m)
 
         def there(name: str | None) -> str | None:
@@ -3291,7 +3317,7 @@ class Services:
                          "note": f.get("note", ""), "grain": f.get("grain_ratio_vs_neighbour"),
                          "smoother": bool(f.get("grain_flag")), "key": framereview.fix_key(f),
                          "pictures": [p for p in pics if p["captured"] or p["redrawn"]]})
-        return {"rows": sorted(rows, key=lambda r: r["first"]), "aspect": aspect}
+        return {"rows": sorted(rows, key=lambda r: r["first"]), "aspect": aspect, "newer": newer}
 
     def write_fix_preview_plan(self, episode: str | EpisodeId, fix: dict[str, Any]) -> Path:
         from fstk.media import manual_fix as mf

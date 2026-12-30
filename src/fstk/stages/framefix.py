@@ -80,6 +80,13 @@ def redraw(ctx, prev: np.ndarray, nxt: np.ndarray, fix: mf.Fix, work: Path) -> t
     return [], f"MVTools, because RIFE did not run: {why}"
 
 
+def _one_shot(ctx, base: Path, f: mf.Fix, *, w: int, h: int) -> bool:
+    """The frames on either side differ much: by a quick move, or by a cut?"""
+    vs = ctx.tool("vapoursynth")
+    a, b = max(0, f.first - 2), min(int(vs.info(base)["frames"]) - 1, f.last + 2)
+    return pr.same_shot(dict(enumerate(vs.frames(base, a, b, width=w, height=h), start=a)), f.first, f.last)
+
+
 def prepare(ctx, base: Path, fixes: list[mf.Fix], work: Path, *, w: int, h: int, head: int, pad: int,
             dvd: bool) -> tuple[str | None, dict[int, int], list[dict]]:
     """DVD payload (registered, color-matched frames) and per-fix details. A fix that cannot be built as asked is
@@ -98,7 +105,7 @@ def prepare(ctx, base: Path, fixes: list[mf.Fix], work: Path, *, w: int, h: int,
         prev, nxt = tri[0], tri[-1]
         ncc = float(pr.desc48(prev) @ pr.desc48(nxt))
         det["neighbour_ncc"] = round(ncc, 4)
-        if f.action == mf.INTERPOLATE and ncc < mf.MIN_NEIGHBOUR_NCC:
+        if f.action == mf.INTERPOLATE and ncc < mf.MIN_NEIGHBOUR_NCC and not _one_shot(ctx, base, f, w=w, h=h):
             det.update(status=NOT_MADE, why="the frames on either side are from different shots, so it cannot be redrawn from them")
             details.append(det)
             continue

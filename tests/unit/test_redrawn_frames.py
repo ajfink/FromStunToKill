@@ -65,7 +65,7 @@ def test_the_review_window_shows_them_and_plays_the_moment(tmp_path, qtbot, monk
 
     prof, ws, _ = _delivery_env(tmp_path, {"pass": 2, "fail": 0, "failed_gates": [], "unverified_gates": []}, no_dvd=True)
     services = Services(prof)
-    assert services.redrawn_frames("DS9:S01E20") == {"rows": [], "aspect": 1.0}
+    assert services.redrawn_frames("DS9:S01E20") == {"rows": [], "aspect": 1.0, "newer": False}
     root = prof.root("reports", EP)
     (root / "redrawn-x").mkdir()
     for n, kinds in ((2399, "c"), (2400, "cr"), (2401, "c")):

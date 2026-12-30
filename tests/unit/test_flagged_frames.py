@@ -80,6 +80,26 @@ def test_a_frame_beside_a_cut_is_not_redrawn():
         look.with_fix({9: a, 10: a, 11: b}, {"first": 10, "last": 10, "action": "interpolate"}, (0, 0))
 
 
+def test_a_quick_camera_move_is_no_cut():
+    """S01E15, frame 32219 (owner 2026-12-29: "the frames before and after are in the same shot")."""
+    import cv2
+
+    from fstk.media.frame_replace import desc48, same_shot
+
+    rng = np.random.default_rng(3)
+    wide, other = (cv2.resize(rng.integers(0, 255, (9, 40), dtype=np.uint8), (W * 4, H), interpolation=cv2.INTER_CUBIC) for _ in range(2))
+
+    def shot(picture, n):
+        return picture[:, 12 * n:12 * n + W, None].repeat(3, 2)
+
+    pan = {n: shot(wide, n) for n in range(8, 13)}
+    assert float(desc48(pan[9]) @ desc48(pan[11])) < 0.6 and same_shot(pan, 10, 10)
+    assert same_shot({**{n: shot(wide, n) for n in range(7, 13)}, }, 9, 10)                          # two in a row
+    for cut_at in (10, 11):                                                                          # before it, and after it
+        assert not same_shot({n: shot(wide if n < cut_at else other, n) for n in range(8, 13)}, 10, 10)
+    assert not same_shot({9: pan[9], 11: pan[11]}, 10, 10)                                           # nothing to compare with
+
+
 # ---------------------------------------------------------------- what is a dropout, and what is the picture
 def _scene(shift=0.0):
     """A dark still place on the left, a lit pole and a row of small lights that move by ``shift`` on the right."""

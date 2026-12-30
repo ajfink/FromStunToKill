@@ -1258,10 +1258,7 @@ class DeliveryReview(QDialog):
         return self._frame_reader
 
     def _captured(self, first: int, last: int) -> dict | None:
-        """For replaced frames in this range: the files of them as captured, and what of those is cut off. Only for the newest
-        file: an older one, still in the list of reports, has other frames."""
-        if self.reports.currentIndex() > 0:
-            return None
+        """For replaced frames in this range: the files of them as captured, and what of those is cut off."""
         files = {p["frame"]: p["captured"] for r in self.redrawn.rows for p in r["pictures"]
                  if p["captured"] and p["redrawn"] and first <= p["frame"] <= last}
         return {"captured": files, "edges": self.fix_ctx["edges"]} if files else None
@@ -2090,6 +2087,8 @@ class DeliveryReview(QDialog):
         if not path:
             return
         self.result = r = self.services.qc_result(path)
+        self.redrawn.fill(self.services.redrawn_frames(self.episode, before=str(r.get("created_utc") or "")))
+        self.tabs.setTabText(self.tabs.indexOf(self.redrawn), self.redrawn.title())
         gates = r.get("results", [])
         self.gates.setRowCount(len(gates))
         for i, g in enumerate(gates):

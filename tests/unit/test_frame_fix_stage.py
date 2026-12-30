@@ -34,8 +34,8 @@ class FakeVS:
             g[::2, ::2] = 140 if "manualfix" in str(script) else 160       # rebuilt frames: less grain
             return np.stack([g] * n)
         out = [self.img.copy() for _ in range(n)]
-        if self.cut:
-            out[-1] = self.other
+        if self.cut:                                     # another shot from frame 11 on
+            out = [self.other.copy() if k > 10 else a for k, a in enumerate(out, start=first)]
         return np.stack(out)
 
 

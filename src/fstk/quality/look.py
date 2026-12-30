@@ -127,7 +127,7 @@ def with_fix(pictures: dict[int, np.ndarray], fix: dict, crop: tuple[int, int]) 
         raise ToolError("there is no frame on one side to redraw it from")
     if f.length > mf.MAX_INTERPOLATE:
         raise ToolError(f"at most {mf.MAX_INTERPOLATE} frames in a row can be redrawn")
-    if float(frame_replace.desc48(before) @ frame_replace.desc48(after)) < mf.MIN_NEIGHBOUR_NCC:
+    if not frame_replace.same_shot(pictures, f.first, f.last):
         raise ToolError("the frames on either side are from different shots, so this one cannot be redrawn from them")
     with tempfile.TemporaryDirectory(prefix="fstk-look-") as work:
         drawn = rife.between(before.astype(np.uint16) * 257, after.astype(np.uint16) * 257, f.length, work=Path(work))

@@ -348,10 +348,10 @@ def test_the_frame_the_player_stands_at_can_be_looked_at_and_redrawn(window, qtb
     big = dlg._flip_window
     qtbot.waitUntil(lambda: bool(big.cells), timeout=20000)
     assert big.frame == 40 and [c["frame"] for c in big.cells] == list(range(38, 46))
-    # a frame next to one that has another fix: said, and nothing changes
+    # a frame that would be drawn from one that has its own fix: said, and nothing changes
     dlg.add_fix(41, 41, "ld-patch", (56, 52, 24, 8), -1, "a visible defect")
     big.redraw_button.click()
-    assert "another fix" in big.note.text() and [f["action"] for f in dlg.fix_rows()] == ["ld-patch"]
+    assert "damaged too" in big.note.text() and [f["action"] for f in dlg.fix_rows()] == ["ld-patch"]
     big.close()
     dlg.close()
 
@@ -415,7 +415,7 @@ def test_a_frame_at_a_cut_holds_up_no_other_and_the_dvd_has_it(window, qtbot, mo
     dlg.decide_frame(24)
 
     # the DVD: beside a redrawn frame it is said what to do, by itself it is shown at once
-    assert "another fix" in dlg.decide_frame(26, "dvd")
+    assert "damaged too" in dlg.decide_frame(26, "dvd")
     dlg.decide_frame(25)
     assert fixes() == []
     big.show_cells(big.cells, 26)
@@ -452,3 +452,60 @@ def test_a_choice_kept_from_before_that_cannot_be_made_is_taken_back(window, qtb
     assert not dlg.choice_buttons["dvd"].isEnabled() and "no DVD" in dlg.choice_buttons["dvd"].toolTip()
     assert "no DVD" in dlg.decide_frame(24, "dvd")
     dlg.close()
+
+
+@needs_ffmpeg
+@pytest.mark.gui
+def test_every_frame_can_be_mended_in_every_way(window, qtbot):
+    """The owner (S01E01, 2026-12-30): "Frames 10649 and 10650 both have similar issues in the same place", only one was flagged,
+    and the other had "no option except redraw". "ALL frames should be editable"."""
+    from PySide6.QtCore import QPoint, Qt
+
+    dlg = window()
+    dlg.show()
+    dlg.tabs.setCurrentWidget(dlg.fix_page)
+    qtbot.waitUntil(lambda: bool(dlg.around._cells), timeout=20000)
+
+    def fixes():
+        return [(f["first"], f["last"], f["action"], f.get("src")) for f in dlg.fix_rows()]
+
+    big = dlg.open_flip(24)
+    qtbot.waitUntil(lambda: bool(big.cells) and big.frame == 24, timeout=20000)
+    big.after_button.click()                                                  # the flagged one, from the frame after
+    qtbot.waitUntil(lambda: big.cells[big.at].get("fixed", False), timeout=20000)
+    assert fixes() == [(24, 24, "ld-patch", 1)] and big.after_button.text() == "Do not copy from the frame after"
+    big.show_cells(big.cells, 23)
+    assert big.picture._cells[0]["marks"], "the same place is marked on the frame beside it"
+    big.before_button.click()                                                 # the one beside it, from the other side
+    qtbot.waitUntil(lambda: big.frame == 23 and big.cells[big.at].get("fixed", False), timeout=20000)
+    assert fixes() == [(23, 23, "ld-patch", -1), (24, 24, "ld-patch", 1)] and "Chosen" in big.note.text()
+    # from the damaged side: both then take it from the first good frame
+    assert dlg.decide_frame(23, "after") == "" and fixes() == [(23, 24, "ld-patch", 1)]
+    # a frame that would copy from one damaged at the same place is refused in words, and nothing changes
+    dlg.decide_frame(24, "before")
+    assert "damaged at the same place" in big.note.text() and fixes() == [(23, 24, "ld-patch", 1)]
+    # undone
+    dlg.decide_frame(23, "after")
+    dlg.decide_frame(24, "after")
+    assert fixes() == []
+
+    # a frame far from any mark: a box is drawn first
+    qtbot.waitUntil(lambda: any(c["frame"] == 28 for c in big.cells) or (big.step(1), False)[1], timeout=20000)
+    big.show_cells(big.cells, 28)
+    assert "Drag a box" in dlg.decide_frame(28, "before") and fixes() == []
+    at, img = big.picture._places()[0], big.picture._cells[0]["image"]
+    a, b = (QPoint(int(at.x() + x * at.width() / img.width()), int(at.y() + y * at.height() / img.height())) for x, y in ((30, 20), (50, 32)))
+    qtbot.mousePress(big.picture, Qt.MouseButton.LeftButton, pos=a)
+    qtbot.mouseMove(big.picture, b)
+    big.picture._drag = (*big.picture._drag[:2], b.toPointF())
+    qtbot.mouseRelease(big.picture, Qt.MouseButton.LeftButton, pos=b)
+    assert "The spot is marked" in big.note.text() and big.picture._cells[0]["marks"]
+    big.before_button.click()
+    qtbot.waitUntil(lambda: big.cells[big.at].get("fixed", False), timeout=20000)
+    row = dlg.fix_rows()[0]
+    left, top = dlg.fix_ctx["crop"]
+    x, y, w, h = row["rect"]
+    assert (row["first"], row["src"]) == (28, -1) and x <= 30 + left and y <= 20 + top and x + w >= 48 + left and y + h >= 30 + top
+    big.close()
+    dlg.close()
+

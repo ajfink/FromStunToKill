@@ -13,7 +13,7 @@ def test_validation_rules():
     assert mf.validate(ok, frames=100) == []
     bad = mf.validate([mf.Fix(10, 14, mf.INTERPOLATE, note=NOTE)], frames=100)
     assert "limited to 3" in bad[0]
-    assert "overlap" in mf.validate([mf.Fix(10, 12, mf.DVD, note=NOTE), mf.Fix(13, 14, mf.DVD, note=NOTE)], frames=100)[0]
+    assert "overlap" in mf.validate([mf.Fix(10, 12, mf.DVD, note=NOTE), mf.Fix(12, 14, mf.DVD, note=NOTE)], frames=100)[0]
     assert "both sides" in mf.validate([mf.Fix(0, 0, mf.DVD, note=NOTE)], frames=100)[0]
     assert "even" in mf.validate([mf.Fix(5, 5, mf.LD_PATCH, (1, 2, 4, 4), 1, NOTE)], frames=100)[0]
     assert "leaves" in mf.validate([mf.Fix(5, 5, mf.DVD, (700, 2, 40, 4), None, NOTE)], frames=100,
@@ -42,3 +42,18 @@ def test_script_with_every_action_compiles_and_needs_dvd_payload():
     compile(t, "m.vpy", "exec")
     assert "FlowInter" in t and "MaskedMerge" in t and "DVD_SLOTS = {20: 0, 21: 1, 22: 2, 30: 3}" in t
     assert t.rstrip().endswith("out.set_output()") and t.count("out.set_output()") == 1
+
+
+def test_neighbors_may_be_fixed_in_different_ways_unless_one_feeds_on_the_other():
+    a, b = mf.Fix(10, 10, mf.LD_PATCH, (4, 4, 8, 8), -1, NOTE), mf.Fix(11, 11, mf.LD_PATCH, (4, 4, 8, 8), 1, NOTE)
+    assert mf.validate([a, b], frames=100) == []                              # each from its good side
+    assert mf.validate([mf.Fix(10, 10, mf.DVD, note=NOTE), mf.Fix(11, 11, mf.DVD, note=NOTE)], frames=100) == []
+    crossed = [mf.Fix(10, 10, mf.LD_PATCH, (4, 4, 8, 8), 1, NOTE), b]
+    assert mf.clashes(crossed) == [(crossed[0], 11)] and "frame 11" in mf.validate(crossed, frames=100)[0]
+    apart = [mf.Fix(10, 10, mf.LD_PATCH, (40, 40, 8, 8), 1, NOTE), b]         # damaged elsewhere: that part is good
+    assert mf.validate(apart, frames=100) == []
+    redrawn = mf.Fix(9, 9, mf.INTERPOLATE, note=NOTE)                         # each would be made from the other
+    assert mf.clashes([redrawn, a]) == [(redrawn, 10), (a, 9)]
+    assert mf.clashes([mf.Fix(9, 9, mf.LEAVE), mf.Fix(10, 10, mf.INTERPOLATE, note=NOTE)]) == []
+    assert "overlap" in mf.validate([a, mf.Fix(9, 10, mf.DVD, note=NOTE)], frames=100)[0]
+

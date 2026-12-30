@@ -156,6 +156,7 @@ class QcReport(Stage):
             want = sorted({i for h in blips[:50] for i in (h["frame"] - 1, h["frame"], h["frame"] + 1) if i >= 0})
             luma = ff.luma_frames(deliverable, want, int(v["width"]), int(v["height"]), cancel=ctx.cancel)
         except (FstkError, OSError, ValueError, KeyError) as exc:
+            ctx.check_cancel()                       # stopped, not wrong: no failed check out of that
             logging.getLogger("fstk.qc").info("single black frames: could not read their luma (%s); all stay flagged",
                                               exc)
             return blips, []
@@ -261,6 +262,7 @@ class QcReport(Stage):
             result = absolute_av(ld_audio=ld_audio, dvd_audio=dvd_audio, delta_s=delta, offset=model,
                                  blacks_out=blacks_out)
         except FstkError as exc:
+            ctx.check_cancel()                       # stopped, not wrong: no failed check out of that
             return Gate(name, "ERROR", str(exc))
         measured["av"] = result
         detail = (f"constant {result['constant_ms']:+.1f} ms, slope {result['slope_ppm']:+.1f} ppm, "
@@ -308,6 +310,7 @@ class QcReport(Stage):
             v = ctx.tool("ffmpeg").probe(ctx.artifact_path("stack_master", m)).only("video").raw
             return int(v["width"]), int(v["height"])
         except (FstkError, OSError, KeyError, ValueError) as exc:
+            ctx.check_cancel()                       # stopped, not wrong: no failed check out of that
             raise GateError(f"cannot read the PAL stack master's raster: {exc}") from None
 
     def _dvd_free_gate(self, ctx, m, deliverable: Path) -> Gate:
@@ -334,6 +337,7 @@ class QcReport(Stage):
                 synced_stream=ff.probe(ctx.artifact_path("ld_synced", m)).only("audio").raw,
                 delivered_stream=ff.probe(deliverable).of_type("audio")[0].raw)
         except (FstkError, OSError, ValueError, KeyError, IndexError) as exc:
+            ctx.check_cancel()                       # stopped, not wrong: no failed check out of that
             return Gate(name, "ERROR", str(exc))
         if issues:
             return Gate(name, "FAIL", "; ".join(issues))
@@ -371,6 +375,7 @@ class QcReport(Stage):
                                                       "stderr_ppm": first["stderr_ppm"], "verdict": first["verdict"]},
                                             "windows": len(points) + len(extra)}
         except FstkError as exc:
+            ctx.check_cancel()                       # stopped, not wrong: no failed check out of that
             return Gate(name, "ERROR", str(exc))
         measured["track_offset_ms"] = result["constant_ms"]
         sv = result["slope"]
@@ -403,9 +408,9 @@ class QcReport(Stage):
             # it is on disk; the hash recorded by an earlier QC only when it is not. That record belongs to the earlier
             # deliverable: after a new master or encode it is out of date (Legion 2026-12-14: S04E04 re-rendered with
             # dropout correction failed "video packet hash" against the first delivery's).
-            vh = ff.packet_md5(deliverable, "0:v:0")
+            vh = ff.packet_md5(deliverable, "0:v:0", cancel=ctx.cancel)
             vsrc = source("padfixed_video")
-            vsrc_h = ff.packet_md5(vsrc, "0:v:0") if vsrc else None
+            vsrc_h = ff.packet_md5(vsrc, "0:v:0", cancel=ctx.cancel) if vsrc else None
             rec = (m.get("qc.video_md5") or "").lower()
             if vsrc_h and vh != vsrc_h:
                 gates.append(Gate("video packet hash", "FAIL", f"{vh} != encode {vsrc_h}"))
@@ -416,12 +421,12 @@ class QcReport(Stage):
             else:
                 gates.append(Gate("video packet hash", "PASS", vh + (" (manifest match)" if rec else "")))
             hashes["video"] = vh
-            ldh = ff.packet_md5(deliverable, "0:a:0")
+            ldh = ff.packet_md5(deliverable, "0:a:0", cancel=ctx.cancel)
             ld_key = "ld_audio_finished" if m.artifact("ld_audio_finished") else m.get("deliverable.ld_audio_source")
             delivered = {t["role"]: Path(t["file"]) for t in (m.get("deliverable.audio_layout") or [])
                          if t.get("file") and Path(t["file"]).is_file()}
             src = delivered.get("ld") or source(ld_key)
-            src_h = ff.packet_md5(src, "0:a:0") if src else None
+            src_h = ff.packet_md5(src, "0:a:0", cancel=ctx.cancel) if src else None
             rec = (m.get("qc.ld_audio_md5") or "").lower()
             if src_h and ldh != src_h:
                 gates.append(Gate("LD audio hash", "FAIL", f"{ldh} != source {src_h}"))
@@ -437,7 +442,7 @@ class QcReport(Stage):
                 src = delivered.get("51") or source("retimed_51")
                 if src is None:
                     raise FstkError("retimed DVD 5.1 source missing")
-                a, b = ff.packet_md5(deliverable, "0:a:1"), ff.packet_md5(src, "0:a:0")
+                a, b = ff.packet_md5(deliverable, "0:a:1", cancel=ctx.cancel), ff.packet_md5(src, "0:a:0", cancel=ctx.cancel)
                 rec = (m.get("qc.fiveone_md5") or "").lower()
                 ok = a == b and (not rec or a == rec)
                 gates.append(Gate("DVD 5.1 hash", "PASS" if ok else "FAIL",
@@ -447,8 +452,8 @@ class QcReport(Stage):
                            if t["role"] == "ld2"), None)
             if second is not None:                    # a second LD sound (CP176), delivered as built
                 src = delivered.get("ld2") or source("ld2_synced")
-                a = ff.packet_md5(deliverable, f"0:a:{second}")
-                b = ff.packet_md5(src, "0:a:0") if src else None
+                a = ff.packet_md5(deliverable, f"0:a:{second}", cancel=ctx.cancel)
+                b = ff.packet_md5(src, "0:a:0", cancel=ctx.cancel) if src else None
                 gates.append(Gate("second LD audio hash", "PASS" if a == b else ("FAIL" if b else "ERROR"),
                                   f"out={a} src={b}" if b else "the second LD track's source is missing"))
                 hashes["ld2"] = a
@@ -458,8 +463,8 @@ class QcReport(Stage):
                 if idx is None:
                     continue
                 src = delivered.get(role)
-                a = ff.packet_md5(deliverable, f"0:a:{idx}")
-                b = ff.packet_md5(src, "0:a:0") if src else None
+                a = ff.packet_md5(deliverable, f"0:a:{idx}", cancel=ctx.cancel)
+                b = ff.packet_md5(src, "0:a:0", cancel=ctx.cancel) if src else None
                 gates.append(Gate(f"{label} audio hash", "PASS" if a == b else ("FAIL" if b else "ERROR"),
                                   f"out={a} src={b}" if b else f"the encoded {label} track is missing"))
                 hashes[role] = a
@@ -467,13 +472,14 @@ class QcReport(Stage):
                 src = source("retimed_srt")
                 if src is None:
                     raise FstkError("retimed SRT source missing")
-                a, b = ff.packet_md5(deliverable, "0:s:0"), ff.packet_md5(src, "0:s:0")
+                a, b = ff.packet_md5(deliverable, "0:s:0", cancel=ctx.cancel), ff.packet_md5(src, "0:s:0", cancel=ctx.cancel)
                 rec = (m.get("qc.srt_md5") or "").lower()
                 ok = a == b and (not rec or a == rec)
                 gates.append(Gate("SRT hash", "PASS" if ok else "FAIL",
                                   f"out={a} src={b}" + (f" manifest={rec}" if rec else "")))
                 hashes["srt"] = a
         except FstkError as exc:
+            ctx.check_cancel()                       # stopped, not wrong: no failed check out of that
             gates.append(Gate("packet hashes", "ERROR", str(exc)))
         return gates, hashes
 
@@ -616,6 +622,7 @@ class QcReport(Stage):
                                   cancel=ctx.cancel)
                 c["proxy"] = str(out)
             except FstkError as exc:
+                ctx.check_cancel()                       # stopped, not wrong: no failed check out of that
                 c["proxy_error"] = str(exc)[:300]
 
     def verify(self, ctx, plan, output):

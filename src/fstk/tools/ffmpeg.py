@@ -639,11 +639,11 @@ class FFmpeg:
         text = (res.stdout or b"").decode("utf-8", "replace") + "\n".join(res.tail)
         return res.returncode == 0 and "--enable-libsoxr" in text
 
-    def packet_md5(self, path: str | Path, selector: str) -> str:
+    def packet_md5(self, path: str | Path, selector: str, *, cancel=None) -> str:
         """MD5 of one stream's packets via stream copy (v38 stream-copy identity evidence)."""
         res = process.run([self.ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-i", str(path), "-map", selector,
                            "-c", "copy", "-f", "hash", "-hash", "md5", "-"], capture_stdout=True,
-                          log_path=self._log("packet-md5"))
+                          log_path=self._log("packet-md5"), cancel=cancel)
         hits = re.findall(r"(?m)^MD5=([0-9a-fA-F]{32})\s*$", (res.stdout or b"").decode("ascii", "replace"))
         if res.returncode != 0 or len(hits) != 1:
             raise ArtifactError(f"could not read a unique packet MD5 for {path} {selector}: {res.describe()}")

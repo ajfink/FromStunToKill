@@ -37,6 +37,16 @@ from fstk.ui.colours import quiet_css, readable
 TONES = {"good": "#2e7d32", "warn": "#e65100", "bad": "#c62828", "info": "#513037", "neutral": "#54585b"}
 
 
+def local_time(utc: str) -> str:
+    """"30 Dec 10:21" on this computer's clock."""
+    from datetime import datetime
+
+    try:
+        return datetime.fromisoformat(str(utc).replace("Z", "+00:00")).astimezone().strftime("%d %b %H:%M")
+    except ValueError:
+        return str(utc)
+
+
 def tone_colour(tone: str | None) -> str:
     return TONES.get(tone or "neutral", tone if (tone or "").startswith("#") else TONES["neutral"])
 

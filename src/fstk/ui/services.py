@@ -15,7 +15,7 @@ import secrets
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, ClassVar
@@ -83,6 +83,9 @@ class ValueRow:
     utc: str = ""
     note: str = ""
 
+#: the check of a finished file, named by when it was made
+QC_REPORT = re.compile(r"qc-\d{8}t\d+z?\.json", re.IGNORECASE)
+
 
 @dataclass(frozen=True)
 class PendingReview:
@@ -94,6 +97,7 @@ class PendingReview:
     detail: str
     after: bool = False          # the run finished without it ("Skip human reviews"): open to look at, holding nothing
     going_on: bool = False       # the run works on meanwhile ("Carry on while a review waits", ADR 0034)
+    made: str = ""               # when the result it is about was made (UTC)
 
 
 def _pair_join_step(manifest) -> list[tuple[str, str]]:
@@ -2384,7 +2388,58 @@ class Services:
         for when, review, p in self._review_steps(episode):
             if review not in newest or when > newest[review][0]:
                 newest[review] = (when, p)
-        return [p for _when, p in sorted(newest.values(), key=lambda v: v[0]) if p is not None]
+        out = [replace(p, made=when[0]) for when, p in sorted(newest.values(), key=lambda v: v[0]) if p is not None]
+        return [p for p in out if p.review != "delivery" or not self.outdated(episode, p.evidence)]
+
+    def outdated(self, episode: str | EpisodeId, evidence) -> str:
+        """Why the final check of this finished file is not worth anybody's time, or "": a newer file has been checked, or
+        one is being made. The Reviews tab offered the check of S01E17's file from the evening before while its remake ran,
+        and in its window nothing could be pressed (owner, 2026-12-30: "It's unclear which reviews are current and old")."""
+        mine = next((n for e in evidence if QC_REPORT.fullmatch(n := Path(str(e).replace("\\", "/")).name)), "")
+        for path in self.qc_reports(episode) if mine else ():
+            if path.name <= mine:
+                break
+            try:
+                summary = json.loads(path.read_text(encoding="utf-8")).get("summary") or {}
+            except (OSError, ValueError, AttributeError):
+                continue
+            if QC_REPORT.fullmatch(path.name) and not summary.get("failed_gates") and not summary.get("unverified_gates"):
+                return "newer"
+        return "making" if self.new_file_coming(episode) else ""
+
+    def new_file_coming(self, episode: str | EpisodeId) -> bool:
+        """A run that ends in a finished file is under way or in the queue, and has not come to its check yet."""
+        from fstk.workflow.queue import QUEUED, RUNNING
+
+        try:
+            item = self.queue_item(episode)
+            if item is None or item.status not in (RUNNING, QUEUED) or not item.job:
+                return False
+            steps = (self.job_state(episode, str(item.job)).get("steps") or {}).values()
+        except (OSError, ValueError, FstkError):
+            return False
+        return any(s.get("stage") == "qc-report" and s.get("status") not in ("passed", "awaiting-review") for s in steps)
+
+    def being_made(self, episode: str | EpisodeId) -> str:
+        """What is on its way for a person to look at, in one or two sentences; "" when nothing is."""
+        from fstk.quality import framereview
+
+        if not self.new_file_coming(episode):
+            return ""
+        ws = self.workspace(episode)
+        rows = ws.approvals.history(self.FRAMES)
+        m = ws.store.load()
+        if rows and rows[-1].get("decision") == "REJECTED" and self.frames_review(episode) is None:
+            reports = self.profile.root("reports", ws.episode)
+            done = {json.dumps(framereview.fix_key(f)) for f in self._fixes_report(m, reports, "")[0].get("fixes", [])}
+            new = [f for f in framereview.new_fixes(m)]
+            left = [f for f in new if json.dumps(framereview.fix_key(f)) not in done] or new
+            numbers = [str(f["first"]) if f["first"] == f["last"] else f"{f['first']} to {f['last']}" for f in left]
+            what = "The frames you chose are being made again" if not numbers else \
+                f"Being made again as you asked: frame{'s' if len(numbers) > 1 or left[0]['last'] > left[0]['first'] else ''} " + \
+                (", ".join(numbers[:-1]) + " and " + numbers[-1] if len(numbers) > 1 else numbers[0])
+            return f"{what}. You can look at them here when they are done."
+        return "A new version of the finished file is being made. Its check opens here when it is done."
 
     def _review_steps(
             self, episode: str | EpisodeId) -> list[tuple[tuple[str, str], str, PendingReview | None]]:
@@ -2561,7 +2616,9 @@ class Services:
             return False
 
     def _decided_since(self, episode, review: str, job: str, sid: str, since) -> bool:
-        """This job's step was approved since it was put up for review (the newest decision is an approval)."""
+        """This job's step was approved since it was put up for review (the newest decision is an approval). For a look
+        whose "no" carries out what the person chose (``Stage.redo_from``), that settles it too: it was still listed as it
+        was, and looked as if nothing had happened (S01E01, 2026-12-30)."""
         from datetime import datetime
 
         def when(text) -> datetime | None:
@@ -2586,7 +2643,7 @@ class Services:
             if since_review and newer:
                 latest = (at, doc.get("decision"))
         # an approval settles it; a rejection left for later can still be changed to an approval
-        return latest is not None and latest[1] == "APPROVED"
+        return latest is not None and (latest[1] == "APPROVED" or review == self.FRAMES)
 
     def _stage_of(self, episode, job: str, sid: str) -> str:
         plan_path = self.workspace(episode).job_dir(job) / "plan.json"

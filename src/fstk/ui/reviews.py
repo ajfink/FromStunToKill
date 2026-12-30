@@ -42,13 +42,14 @@ from PySide6.QtWidgets import (
 )
 
 from fstk.core.errors import FstkError
+from fstk.media import manual_fix as mf
 from fstk.media.manual_fix import MAX_INTERPOLATE
 from fstk.quality.look import MOST_BETWEEN, grab, plainly
 from fstk.tools.orc_efm import PARETO_METRICS
 from fstk.ui.colours import quiet_css, readable
 from fstk.ui.flagged import FLAG, Flip, Look, Row, as_made, cells_for, flip_cells, image, read
 from fstk.ui.redrawn import RedrawnFrames
-from fstk.ui.visual import DetailsToggle, TimelineBar, headline_html
+from fstk.ui.visual import DetailsToggle, TimelineBar, headline_html, local_time
 
 STATUS_COLOURS = {"PASS": "#2e7d32", "WARN": "#ef6c00", "FAIL": "#c62828", "ERROR": "#6a1b9a", "SKIP": "#616161"}
 VIEW_MORE = 8                # frames read at a time when the large view goes on beyond those it has
@@ -511,6 +512,26 @@ SCENE_NOW = {"real": "", "redrawn": " · <b>interpolated</b> in the finished fil
              "interpolated": " · interpolated the older way (MVTools) in the finished file"}
 
 
+def _runs(frames: dict[int, dict]) -> list[tuple[int, int, dict]]:
+    """Frames next to each other that are mended the same way, as (first, last, how). Spots copied from the same side belong
+    together when they lie at one place: the whole run then takes them from the first good frame."""
+    out: list[tuple[int, int, dict]] = []
+    for k in sorted(frames):
+        f = frames[k]
+        if out and out[-1][1] == k - 1 and (out[-1][2]["action"], out[-1][2]["src"]) == (f["action"], f["src"]):
+            a, _b, old = out[-1]
+            if old["rect"] == f["rect"]:
+                out[-1] = (a, k, old)
+                continue
+            if f["action"] == "ld-patch" and mf.meet(old["rect"], f["rect"]):
+                (x0, y0, w0, h0), (x1, y1, w1, h1) = old["rect"], f["rect"]
+                x, y = min(x0, x1), min(y0, y1)
+                out[-1] = (a, k, {**old, "rect": (x, y, max(x0 + w0, x1 + w1) - x, max(y0 + h0, y1 + h1) - y)})
+                continue
+        out.append((k, k, dict(f)))
+    return out
+
+
 class DeliveryReview(QDialog):
     """The delivery A/V check (owner decision 2026-11-21: the only human review).
 
@@ -616,8 +637,9 @@ class DeliveryReview(QDialog):
         ll = QVBoxLayout(left)
         ll.setContentsMargins(0, 0, 0, 0)
         ll.addWidget(self.headline)
-        ll.addWidget(QLabel("<b>1. Check sync</b> (required): watch each chunk, then say whether picture and sound "
-                            "are in step."))
+        self.sync_title = QLabel("<b>1. Check sync</b> (required): watch each chunk, then say whether picture and sound "
+                                 "are in step.")
+        ll.addWidget(self.sync_title)
         self.sync_count = QLabel("")                     # "4 of 6 chunks marked in sync" (UI plan #15)
         self.sync_count.setObjectName("sync_count")
         ll.addWidget(self.sync_count)
@@ -667,7 +689,8 @@ class DeliveryReview(QDialog):
         top.addWidget(QLabel("QC report:"))
         top.addWidget(self.reports, 1)
         bottom = QHBoxLayout()
-        bottom.addWidget(QLabel("<b>4. Decide:</b>"))
+        self.decide_title = QLabel("<b>4. Decide:</b>")
+        bottom.addWidget(self.decide_title)
         bottom.addWidget(self.approve_button)
         bottom.addWidget(self.rerun_button)
         bottom.addWidget(self.reject_button)
@@ -691,12 +714,22 @@ class DeliveryReview(QDialog):
         if frames is not None:
             self._before_the_encode(left, top, bottom)
             return
-        for p in self.services.qc_reports(episode):
-            self.reports.addItem(p.name, str(p))
+        for i, p in enumerate(self.services.qc_reports(episode)):
+            self.reports.addItem(self._report_name(p, i == 0), str(p))
+            self.reports.setItemData(i, p.name, Qt.ItemDataRole.ToolTipRole)
         if not self.reports.count():
             self.summary.setText("No QC report yet: run the qc-report stage first.")
             for b in (self.approve_button, self.rerun_button, self.reject_button):
                 b.setEnabled(False)
+
+    def _report_name(self, path: Path, newest: bool) -> str:
+        """A finished file and when it was checked, for the list of them."""
+        try:
+            doc = self.services.qc_result(path)
+            file, at = Path(str(doc.get("deliverable_path") or "").replace("\\", "/")).name, str(doc.get("created_utc") or "")
+        except (FstkError, OSError, ValueError, AttributeError):
+            return path.name
+        return f"{file or path.name}{f', checked {local_time(at)}' if at else ''}{' (newest)' if newest else ' (earlier)'}"
 
     def done(self, result: int) -> None:
         self.media.release()                             # closed windows must not keep a clip open
@@ -826,6 +859,7 @@ class DeliveryReview(QDialog):
         self._pressed: list[int] = []                    # frames chosen in this window, the latest last
         self._cannot: dict[tuple[int, str], str] = {}    # (frame, way) that turned out to be impossible → why
         self._view_fixes: set = set()
+        self._boxes: dict[int, tuple[int, int, int, int]] = {}       # drawn on a frame here, in the full picture
         self.fix_intro = QLabel("")
         self.fix_intro.setWordWrap(True)
         lay.addWidget(self.fix_intro)
@@ -1077,11 +1111,55 @@ class DeliveryReview(QDialog):
         from fstk.quality.look import spot
 
         pics = self._answer.get("pictures") or {}
-        if not self.place or not self.place["rects"] or not pics:
+        if not self.place or not pics:
             return None
+        if not self.place["rects"] or self.place["first"] in self._boxes:
+            return self._spot_for(self.place["first"])
         h, w = next(iter(pics.values())).shape[:2]
         left, top = self.fix_ctx["crop"]
         return spot(self.place["rects"], w + left, h + top)
+
+    def _spot_for(self, n: int) -> tuple[int, int, int, int] | None:
+        """The same for any frame: the box drawn on it, its marked spots, or those of the nearest frame that has some, up to
+        three away: damage often stays at one place for a few frames, and only one of them was flagged (S01E01, 10649)."""
+        from fstk.quality.look import spot
+
+        pics = (getattr(self, "_view", None) or {}).get("pictures") or self._answer.get("pictures") or {}
+        if not pics:
+            return None
+        marks = {mo["frame"]: [tuple(r) for r in mo.get("rects") or []] for mo in self.fix_ctx["moments"]}
+        marks |= {k: [box] for k, box in self._boxes.items()}
+        h, w = next(iter(pics.values())).shape[:2]
+        left, top = self.fix_ctx["crop"]
+        for k in sorted(range(n - 3, n + 4), key=lambda k: (abs(k - n), k)):
+            if marks.get(k):
+                return spot(marks[k], w + left, h + top)
+        return None
+
+    def _spot_seen(self, n: int) -> tuple[int, int, int, int] | None:
+        """``_spot_for`` in the pixels of the picture that is shown."""
+        rect = self._spot_for(n)
+        left, top = self.fix_ctx["crop"]
+        return (rect[0] - left, rect[1] - top, *rect[2:]) if rect else None
+
+    def _box_drawn(self, n: int, box: tuple[int, int, int, int]) -> None:
+        """A person marked the damage in this frame."""
+        left, top = self.fix_ctx["crop"]
+        before = self._boxes.get(n)
+        self._boxes[n] = (box[0] + left, box[1] + top, *box[2:])
+        dlg = self._flip_window
+        if self._spot_for(n) is None:
+            self._boxes.pop(n)
+            if before:
+                self._boxes[n] = before
+            dlg.note.setText("That box covers too much of the picture to copy it from another frame. Redraw the frame, or use the DVD frame.")
+            return
+        if (way := self._way(n)) in ("before", "after"):
+            self._toggle_way(n, way, "")                 # the same way, with the new spot
+            self.decide_frame(n, way)
+            return
+        dlg.show_cells(self._view_cells(), n)
+        dlg.note.setText("The spot is marked. Now choose where to copy it from: the frame before or the frame after.")
 
     def choose_fix(self, key: str) -> None:
         """One press decides for the frame that is shown; choosing again changes it."""
@@ -1098,7 +1176,7 @@ class DeliveryReview(QDialog):
         if made is not None:
             self._make_otherwise(made, key, note)
             return
-        if key in self.WHOLE and self.place["last"] == frame:
+        if key != "leave" and self.place["last"] == frame:
             why = "" if self._choice_for(frame) == key else self.decide_frame(frame, key, note)
             self._show_choice()                          # the button stays as the frame's choice is
             if why:
@@ -1414,9 +1492,10 @@ class DeliveryReview(QDialog):
         self._view = {"pictures": dict(answer.get("pictures") or {}), "fixed": dict(answer.get("fixed") or {})}
         frames = int(self.fix_ctx.get("frames") or 0)
         dlg = self._flip_window = Flip([], 0, self.fix_ctx["aspect"], self, frames=frames, chosen=self._way,
-                                       about=self._about, no_dvd="" if self.fix_ctx.get("dvd") else self.NO_DVD)
+                                       about=self._about, spot=self._spot_seen, no_dvd="" if self.fix_ctx.get("dvd") else self.NO_DVD)
         dlg.more.connect(self._view_more)
         dlg.decide.connect(lambda n, way: self.decide_frame(n, way))
+        dlg.boxed.connect(self._box_drawn)
         dlg.finished.connect(lambda _r: setattr(self, "_flip_window", None))
         if self._view["pictures"]:
             dlg.show_cells(self._view_cells(), frame, fixed=fixed)
@@ -1429,10 +1508,13 @@ class DeliveryReview(QDialog):
     WHOLE: ClassVar = ("interpolate", "dvd")             # the ways that give a whole new frame
 
     def _way(self, n: int) -> str:
-        """How this whole frame is to be made, or \"\"."""
+        """How this frame is to be mended ("interpolate", "dvd", "before", "after"), or \"\"."""
         r = self._row_for(n)
         way = self.fix_table.cellWidget(r, 2).currentData() if r is not None else ""
-        return way if way in self.WHOLE else ""
+        if way == "ld-patch":
+            it = self.fix_table.item(r, 4)
+            return "before" if it is not None and it.text().strip() == "-1" else "after"
+        return "" if way == "leave" else way
 
     def _about(self, n: int) -> str:
         """Why the frame cannot be made in a way that was tried, unless another one is chosen."""
@@ -1529,8 +1611,9 @@ class DeliveryReview(QDialog):
         dlg.show_cells(self._view_cells())
 
     def decide_frame(self, n: int, way: str = "interpolate", note: str = BY_EYE) -> str:
-        """Choose how this frame is made anew (redrawn, or taken from the DVD), or take that choice back. Frames next to each
-        other are made as one, from the frames around all of them. Returns why not, or \"\"."""
+        """Choose how this frame is mended (redrawn, taken from the DVD, or a spot copied from the frame before or after), or
+        take that choice back. Frames next to each other that are mended the same way are made as one, from the frames around
+        all of them. Returns why not, or \"\"."""
         why = self.NO_DVD if way == "dvd" and not self.fix_ctx.get("dvd") else self._toggle_way(n, way, note)
         dlg = getattr(self, "_flip_window", None)
         if why:
@@ -1555,7 +1638,7 @@ class DeliveryReview(QDialog):
         dlg = getattr(self, "_flip_window", None)
         if dlg is None:
             return
-        rows = [f for f in self._rows() if f["action"] == "interpolate" or self._from_dvd(f)]
+        rows = [f for f in self._rows() if f["action"] in ("interpolate", "ld-patch") or self._from_dvd(f)]
         held = {k: self._look_key(f["first"], f["last"], f) for f in rows for k in range(f["first"], f["last"] + 1)}
         old = self._view.get("of", {})                   # a run that grew or shrank is drawn from other frames
         self._view["fixed"] = {k: v for k, v in self._view["fixed"].items() if k in held and old.get(k, held[k]) == held[k]}
@@ -1601,37 +1684,37 @@ class DeliveryReview(QDialog):
             rows = self.fix_rows()
         except FstkError as exc:
             return f"The list of fixes has a mistake: {exc}"
-        whole = [f for f in rows if f["action"] in self.WHOLE and not f.get("rect")]
-        new = {k: (f["action"], f["note"]) for f in whole for k in range(f["first"], f["last"] + 1)}
-        others = [f for f in rows if f not in whole and f["action"] != "leave"]
-        if new.get(n, ("",))[0] == way:
-            del new[n]
+        new = {k: {"action": f["action"], "src": f.get("src"), "rect": tuple(f["rect"]) if f.get("rect") else None, "note": f["note"]}
+               for f in rows if f["action"] != "leave" for k in range(f["first"], f["last"] + 1)}
+        if self._way(n) == way:
+            new.pop(n, None)
+        elif way in ("before", "after"):
+            rect = self._spot() if self.place and self.place["first"] == n and n not in self._boxes else self._spot_for(n)
+            if rect is None:
+                return "Drag a box around the damage with the mouse, then press the button again: only that spot is copied."
+            new[n] = {"action": "ld-patch", "src": -1 if way == "before" else 1, "rect": rect, "note": note}
         else:
-            if any(f["first"] <= n <= f["last"] and f["last"] > f["first"] for f in others):
-                return "This frame is part of a longer range with another fix. Take that range out of the list first."
-            others = [f for f in others if not f["first"] <= n <= f["last"]]
-            new[n] = (way, note)
-        runs: list[list[int]] = []
-        for k in sorted(new):
-            if runs and k == runs[-1][-1] + 1 and new[k][0] == new[k - 1][0]:
-                runs[-1].append(k)
-            else:
-                runs.append([k])
-        for run in runs:
-            if not run[0] - 1 <= n <= run[-1] + 1:
-                continue
-            if new[run[0]][0] == "interpolate" and len(run) > MAX_INTERPOLATE:
+            new[n] = {"action": way, "src": None, "rect": None, "note": note}
+        runs = _runs(new)
+        fixes = [mf.Fix(a, b, f["action"], f["rect"], f["src"], f["note"]) for a, b, f in runs]
+        for f in fixes:
+            if f.action == "interpolate" and f.length > MAX_INTERPOLATE and f.first - 1 <= n <= f.last + 1:
                 return (f"At most {MAX_INTERPOLATE} frames in a row can be redrawn: with more, nothing shows how the picture "
                         "moved between." + (" Use the DVD frame for them." if self.fix_ctx.get("dvd") else ""))
-            if run[0] - 1 in new or run[-1] + 1 in new or any(f["first"] - 1 <= run[-1] and run[0] <= f["last"] + 1 for f in others):
-                return "The frame next to it has another fix. Give both the same one, or take the other out of the list first."
+        for f, spoiled in mf.clashes(fixes):
+            if not (f.first <= n <= f.last or spoiled == n):
+                continue
+            who = f"Frame {f.first}" if f.length == 1 else f"Frames {f.first} to {f.last}"
+            if f.action == "interpolate":
+                return (f"{who} would be redrawn from frame {spoiled} as it was captured, but that one is damaged too. Redraw both, "
+                        "copy the spot from the good side, or use the DVD frame.")
+            return (f"{who} would copy the spot from frame {spoiled}, which is damaged at the same place. Copy it from the frame "
+                    f"{'after' if f.src == -1 else 'before'} instead, or choose the same side for both: then both take it from the first good frame.")
         filling, self._filling = self._filling, True
         try:
-            for r in reversed(range(self.fix_table.rowCount())):
-                if rows[r] in whole or rows[r] not in others:
-                    self.fix_table.removeRow(r)
-            for run in runs:
-                self.add_fix(run[0], run[-1], new[run[0]][0], None, None, new[run[0]][1])
+            self.fix_table.setRowCount(0)
+            for f in fixes:
+                self.add_fix(f.first, f.last, f.action, f.rect, f.src, f.note)
         finally:
             self._filling = filling
         return ""
@@ -2162,6 +2245,19 @@ class DeliveryReview(QDialog):
                            f"mark every chunk in sync first ({ok} of {n} done)."))
         self.rerun_button.setEnabled(pending and any(v in ("early", "late") for v in marks))
         self.reject_button.setEnabled(pending)
+        # buttons that would do nothing are not there (owner, 2026-12-30: "the "in sync" button now doesn't click/do anything")
+        for w in (self.sync_title, self.sync_count, self.mark_ok, self.mark_early, self.mark_late, self.decide_title,
+                  self.approve_button, self.rerun_button, self.reject_button, self.endings):
+            w.setVisible(pending)
+
+    def _why_nothing_to_decide(self, report: str) -> tuple[str, str]:
+        """(word, sentence) for a finished file that is only here to be watched."""
+        why = self.services.outdated(self.episode, (report,))
+        if why == "making":
+            return "EARLIER FILE", "A new version is being made, so there is nothing to decide about this one. Its check opens when it is done."
+        if why == "newer":
+            return "EARLIER FILE", "A newer file is there, so there is nothing to decide about this one. Pick the newest in the list above."
+        return "DECIDED", "You have decided about this file. You can still watch it."
 
     def rerun(self) -> str | None:
         marks = self.verdicts()
@@ -2209,21 +2305,20 @@ class DeliveryReview(QDialog):
                  f"{s.get('fail', 0)} fail/unverified"]
         if blockers:
             lines.append("Delivery cannot be approved on this report: " + ", ".join(blockers))
-        elif self.pending is None:
-            lines.append("This report is not waiting for a delivery decision (already decided, or superseded).")
         corr = ((r.get("av_check") or {}).get("applied_correction") or {}).get("ld", {}).get("current")
         if corr:
             lines.append(f"LD audio timing correction in this file: {corr['offset_ms']:+.0f} ms, "
                          f"{corr['drift_ppm']:+.0f} ppm drift")
-        lines.append("Approve needs every chunk marked in sync; mark any chunk 'audio too early' or "
-                     "'audio too late' and press Rerun to let the app re-correct.")
+        if self.pending is not None:
+            lines.append("Approve needs every chunk marked in sync; mark any chunk 'audio too early' or "
+                         "'audio too late' and press Rerun to let the app re-correct.")
         self.summary.setText("\n".join(lines))
         if blockers:
             self.headline.setText(headline_html("CANNOT BE APPROVED", "An automatic check failed or could not be "
                                                 "verified: " + ", ".join(blockers) + ". Reject it or fix and rerun.",
                                                 "bad"))
         elif self.pending is None:
-            self.headline.setText(headline_html("DECIDED", "This delivery is not waiting for a decision.", "neutral"))
+            self.headline.setText(headline_html(*self._why_nothing_to_decide(path), "neutral"))
         else:
             self.headline.setText(headline_html("WATCH AND LISTEN", f"Every automatic check passed. Watch the "
                                                 f"{len(self._chunks())} chunks and mark each one.", "info"))

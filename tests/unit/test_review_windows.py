@@ -470,3 +470,78 @@ def test_a_video_shot_scene_before_the_episode_is_not_offered(tmp_path, qtbot):
     qtbot.addWidget(dlg)
     assert dlg.stretch_rows == [] and not dlg.stretch_button.isEnabled()
     assert dlg.tabs.tabText(2) == "3. Video-shot scenes (none)"
+
+
+CLEAN = {"pass": 2, "fail": 0, "failed_gates": [], "unverified_gates": []}
+
+
+def test_only_the_check_of_the_newest_file_is_offered(tmp_path, qtbot, monkeypatch):
+    """The owner (S01E17, 2026-12-30): "the "in sync" button now doesn't click/do anything", "It's unclear which reviews are
+    current and old"."""
+    from types import SimpleNamespace as NS
+
+    from fstk.ui import reviews
+    from fstk.workflow.queue import RUNNING
+
+    prof, ws, report = _delivery_env(tmp_path, CLEAN)
+    svc = Services(prof)
+    (p,) = svc.pending_reviews(efm.EP)
+    dlg = reviews.DeliveryReview(svc, "DS9:S01E20", actor="op")
+    qtbot.addWidget(dlg)
+    assert not dlg.mark_ok.isHidden() and "x.mkv" in dlg.reports.itemText(0) and "(newest)" in dlg.reports.itemText(0)
+
+    # a remake runs: its file is not there yet, and there is nothing to decide about the one before
+    job = ws.job_dir("remake")
+    job.mkdir(parents=True)
+    steps = {"q": {"stage": "video-quality", "status": "running"}, "qc": {"stage": "qc-report", "status": "pending"}}
+    (job / "state.json").write_text(json.dumps({"steps": steps}))
+    item = NS(status=RUNNING, job="remake")
+    monkeypatch.setattr(svc, "queue_item", lambda _e: item)
+    assert svc.pending_reviews(efm.EP) == [] and svc.outdated(efm.EP, p.evidence) == "making"
+    assert "A new version of the finished file is being made" in svc.being_made(efm.EP)
+    dlg = reviews.DeliveryReview(svc, "DS9:S01E20", actor="op")
+    qtbot.addWidget(dlg)
+    assert "being made" in dlg.headline.text() and all(b.isHidden() for b in (
+        dlg.mark_ok, dlg.mark_early, dlg.mark_late, dlg.approve_button, dlg.rerun_button, dlg.reject_button, dlg.sync_title))
+    assert len(dlg.chunk_buttons) == 3                                        # it can still be watched
+    # frames were chosen in the look before the encode: said by number
+    with ws.store.transaction(by="op", reason="x") as m:
+        m.set("video.manual_fixes", [{"first": n, "last": n, "action": "interpolate", "note": "a visible line"} for n in (10641, 10650)], by="op")
+    monkeypatch.setattr(ws.approvals.__class__, "history", lambda _s, _r: [{"decision": "REJECTED"}])
+    assert "frames 10641 and 10650" in svc.being_made(efm.EP)
+    monkeypatch.undo()
+
+    # the remake has stopped: the file is the newest there is again; a newer file that was checked takes its place
+    svc = Services(prof)
+    assert len(svc.pending_reviews(efm.EP)) == 1
+    newer = report.with_name("qc-20261122t000000z.json")
+    newer.write_text(json.dumps({**json.loads(report.read_text()), "summary": {**CLEAN, "failed_gates": ["absolute A/V"]}}))
+    assert len(svc.pending_reviews(efm.EP)) == 1                              # one that failed takes nobody's place
+    newer.write_text(json.dumps({**json.loads(report.read_text()), "summary": CLEAN}))
+    assert svc.pending_reviews(efm.EP) == [] and svc.outdated(efm.EP, p.evidence) == "newer"
+
+
+def test_a_check_that_is_stopped_reports_no_failed_gate(monkeypatch):
+    """S01E01, 2026-12-30: stopped for other frames, it went on for eight minutes and then said "QC gate failed: absolute A/V"."""
+    import threading
+    from types import SimpleNamespace as NS
+
+    from fstk.core.errors import ToolError, WorkflowError
+    from fstk.stages.base import StageContext
+    from fstk.stages.qc import QcReport
+
+    stopped = threading.Event()
+    stopped.set()
+
+    def cut_short(*_a, **kw):
+        assert kw["cancel"] is stopped
+        raise ToolError("ffmpeg cancelled after 4.2s")
+
+    values = {"video.delta_s": 0.0, "retime.breaks": [{"t": 1}], "video.duration_s": 2700.0}
+    ctx = NS(cancel=stopped, tool=lambda _n: NS(pcm=cut_short, packet_md5=cut_short), report=lambda *_a: None)
+    ctx.check_cancel = lambda: StageContext.check_cancel(ctx)
+    m = NS(require=values.get, get=lambda k, d=None: values.get(k, d), artifact=lambda _k: None)
+    monkeypatch.setattr("fstk.stages.qc.break_gaps", lambda *_a: [(10.0, 11.0)])
+    with pytest.raises(WorkflowError, match="canceled"):
+        QcReport()._between_track_gate(ctx, m, Path("x.mkv"), {}, [])
+

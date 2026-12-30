@@ -137,6 +137,7 @@ def test_the_look_opens_before_the_encode_and_again_on_what_was_made(go):
     st = go(carry_on=False)
     assert st["vq"]["status"] == "awaiting-review" and st["encode"]["status"] == "blocked"        # nothing encoded yet
     go.svc.change_frames(EP, _review(go), fixes=[FIX], scenes=None, seen=[40], actor="op")
+    assert go.svc.frames_review(EP) is None                                                       # answered: not listed any more
     st = go(carry_on=False)
     assert RUNS == ["fixes", "picture"] * 2                                                       # from the fixes on, once
     assert st["vq"]["status"] == "awaiting-review" and st["encode"]["status"] == "blocked"

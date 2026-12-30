@@ -62,13 +62,38 @@ class Fix:
                    int(d["src"]) if d.get("src") is not None else None, str(d.get("note", "")))
 
 
+def clashes(fixes: list[Fix]) -> list[tuple[Fix, int]]:
+    """(fix, frame): fixes that would take their picture from ``frame``, which is made anew itself. Everything is taken from
+    the frames as they were captured, so the damage there would come along. Neighbors may be fixed in different ways as long
+    as none feeds on the other (owner, 2026-12-30: "ALL frames should be editable"): two frames damaged at one place can be
+    mended one from the frame before and one from the frame after."""
+    active = [f for f in fixes if f.action != LEAVE]
+
+    def spoiled(n: int, rect) -> bool:
+        return any(f.first <= n <= f.last and (rect is None or f.rect is None or meet(rect, f.rect)) for f in active)
+
+    out = []
+    for f in active:
+        needs = [f.first - 1, f.last + 1] if f.action == INTERPOLATE else \
+            [f.first - 1 if f.src == -1 else f.last + 1] if f.action == LD_PATCH else []
+        out += [(f, n) for n in needs if spoiled(n, f.rect if f.action == LD_PATCH else None)]
+    return out
+
+
+def meet(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> bool:
+    """Two rectangles (x, y, w, h) share a part."""
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
+
 def validate(fixes: list[Fix], *, frames: int, width: int | None = None, height: int | None = None) -> list[str]:
     """Problems with a set of fixes (empty list = fine)."""
     issues = []
     spans = sorted((f.first, f.last) for f in fixes)
     for (a0, a1), (b0, _b1) in pairwise(spans):
-        if b0 <= a1 + 1:
-            issues.append(f"fixes at {a0}..{a1} and {b0} overlap or touch: merge them into one range")
+        if b0 <= a1:
+            issues.append(f"fixes at {a0}..{a1} and {b0} overlap: merge them into one range")
+    issues += [f"fix {f.first}..{f.last} ({f.action}): it would take its picture from frame {n}, which has a fix of its own; "
+               "choose the same fix for both, or take it from the other side or the DVD" for f, n in clashes(fixes)]
     for f in fixes:
         tag = f"fix {f.first}..{f.last} ({f.action})"
         if f.action not in ACTIONS:

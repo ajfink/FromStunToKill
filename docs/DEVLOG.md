@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP347 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP348 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP340 (CP337 to CP340 pushed 2026-12-29 at the owner's request; one test failed on Windows and macOS, see CP341; CP335 and CP336 pushed 2026-12-29, CI green on all three systems; CP333 and CP334 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP330–332 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP327–329 pushed 2026-12-28 at the owner's request; CP318–326 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP348 (Claude): every frame can be mended in every way, neighbors differently; only current reviews are offered.
 - CP347 (Claude): the frames to look at before the encode are shown at once.
 - CP346 (Claude): "Use the DVD frame" beside every "Redraw this frame", and it finds the frame (ADR 0055); a refused frame holds up no other.
 - CP345 (Claude): credits are cleaned to the last letter, and nothing of the scene is taken for one.
@@ -6120,3 +6121,12 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 - **Measured** with S01E01's script on a two-core machine: one place 9.8 s before, 1.8 to 2.9 s now; 22 places made ready in 6.7 s, then 0.01 s each.
 - The look stays before the encode: later it would not be faster to read, and fixes would mean encoding again.
 - Tests: the unit tests and the look, remake and DVD tests with the real tools passed (Linux).
+
+## CP348 — every frame, and only current reviews (2026-12-30)
+
+- **Owner (S01E01):** 10649 and 10650 are damaged at one place, only 10650 was flagged, and 10649 could only be redrawn, which was refused. "ALL frames should be editable".
+- **The large view** has all four ways for every frame: redraw, the DVD's frame, copy the spot from the frame before or after. The spot is the one marked nearby (three frames at most) or a box drawn with the mouse.
+- **Neighbors may have different fixes** as long as none is made from the other (`manual_fix.clashes`); the same side chosen for both makes one run, taken from the first good frame. A frame cannot be redrawn from one that is being mended: said with what to do instead.
+- **Owner (S01E01):** after "Make the chosen frames again" the review "is still here as it originally was". A "no" to the frames now settles their look, and the Reviews tab says which frames are being made. In the log the fixes started eight minutes later: the check of the old file did not stop, then reported "QC gate failed: absolute A/V" because its sound had been cut short. The check now stops at once and reports nothing.
+- **Owner (S01E17):** the "In sync" button did nothing; "unclear which reviews are current and old". The final check of an earlier file was offered while its remake ran. It is offered only for the newest file, and not while a newer one is being made (`Services.outdated`). An earlier file can still be watched, without buttons; the list of files says name, time, newest or earlier. A message about one episode no longer stands over another.
+- Tests: 1,608 unit tests passed, 2 skipped (Linux).

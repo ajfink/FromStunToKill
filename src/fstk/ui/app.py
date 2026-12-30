@@ -1323,6 +1323,10 @@ class MainWindow(QMainWindow):
     def show_episode(self, episode: str) -> None:
         if not episode:
             return
+        if self.banner.kind == "event" and getattr(self, "_banner_about", None) not in (None, "", episode) and \
+                episode.split(":")[-1] not in self.banner.text():
+            # "Your frames are being made again" stood over another episode (owner, 2026-12-30)
+            self.banner.setVisible(False)
         about, text = getattr(self, "_convert_note", ("", ""))
         if about and about != episode:
             # its button works on the episode shown: never leave it up over another one (owner 2026-12-22)
@@ -1442,13 +1446,16 @@ class MainWindow(QMainWindow):
         episode = episode or self.episode
         if not episode:
             return
+        from fstk.ui.visual import local_time
+
         keep = self._selected_review() if getattr(self, "_pending", None) else None
         self._fill_decision_history(episode)
         self._pending = self.services.pending_reviews(episode)
         self.reviews.blockSignals(True)
         self.reviews.clear()
         for p in self._pending:
-            item = QListWidgetItem(f"{self.REVIEW_NAMES.get(p.review, p.review)} — {'open to check' if p.after else 'look when you can' if p.going_on else 'waiting for you'}")
+            item = QListWidgetItem(f"{self.REVIEW_NAMES.get(p.review, p.review)} — {'open to check' if p.after else 'look when you can' if p.going_on else 'waiting for you'}"
+                                   + (f"  ·  made {local_time(p.made)}" if p.made else ""))
             item.setToolTip(f"{p.review} · job {p.job} · step {p.step}")
             self.reviews.addItem(item)
         row = next((i for i, p in enumerate(self._pending) if keep is not None and (p.job, p.step) ==
@@ -1522,6 +1529,10 @@ class MainWindow(QMainWindow):
         self.review_controls.setVisible(anything)       # nothing waiting: one sentence, not empty controls
         self.review_empty.setVisible(not anything)
         if not has:
+            coming = ""
+            with contextlib.suppress(FstkError, OSError, ValueError, KeyError):
+                coming = self.services.being_made(self.episode) if self.episode else ""
+            self.review_empty.setText(coming or NOTHING_HERE)
             self.review_headline.setText(headline_html("", NOTHING_HERE, "neutral"))
             self.review_detail.setPlainText("No step is waiting for review.")
             self.review_how.setText("")
@@ -2285,6 +2296,7 @@ class MainWindow(QMainWindow):
         if kind == "app":
             self._app_notice = (text, tone, list(actions))
             self.banner.closed_app_notice = False
+        self._banner_about = self.episode                 # an event is about the episode on screen when it happened
         self.banner.show_message(text, tone, actions, kind)
 
     def clear_app_notice(self) -> None:

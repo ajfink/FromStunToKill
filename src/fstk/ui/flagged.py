@@ -146,9 +146,11 @@ class Row(QWidget):
     ``color`` (a frame around it), ``marks`` (rectangles in the picture's pixels) and ``frame``."""
 
     clicked = Signal(int)
+    boxed = Signal(int, object)  # a box was drawn in this picture: (x, y, w, h) in its pixels
 
-    def __init__(self, height: int, parent=None):
+    def __init__(self, height: int, parent=None, *, boxes: bool = False):
         super().__init__(parent)
+        self._boxes, self._drag = boxes, None            # (picture, start, end) while a box is drawn
         self._cells: list[dict] = []
         self._aspect, self._text = 1.0, ""
         self._hint = height
@@ -202,33 +204,62 @@ class Row(QWidget):
                        Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
                        self.fontMetrics().elidedText(cell["label"], Qt.TextElideMode.ElideRight, int(at.width())))
 
+        if self._drag:
+            p.setPen(QPen(FLAG, 1.5, Qt.PenStyle.DashLine))
+            p.drawRect(QRectF(*self._drag[1:]).normalized().intersected(self._places()[self._drag[0]]))
+
     def mousePressEvent(self, event) -> None:
         for i, at in enumerate(self._places()):
             if at.contains(event.position()):
+                if self._boxes:
+                    self._drag = (i, event.position(), event.position())
                 self.clicked.emit(i)
                 return
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._drag:
+            self._drag = (*self._drag[:2], event.position())
+            self.update()
+
+    def mouseReleaseEvent(self, _event) -> None:
+        if not self._drag:
+            return
+        (i, a, b), self._drag = self._drag, None
+        self.update()
+        places = self._places()
+        if i >= len(places):
+            return
+        at, img = places[i], self._cells[i]["image"]
+        box = QRectF(a, b).normalized().intersected(at)
+        kx, ky = img.width() / at.width(), img.height() / at.height()
+        x, y, w, h = ((box.x() - at.x()) * kx, (box.y() - at.y()) * ky, box.width() * kx, box.height() * ky)
+        if w >= 3 and h >= 2:                            # less is a click
+            self.boxed.emit(i, (int(x), int(y), max(1, round(w)), max(1, round(h))))
 
 
 class Flip(QDialog):
     """One picture at a time, large. The arrow keys flip through them in place, which shows a bad frame at once. Any frame can
-    be chosen to be redrawn here or taken from the DVD, flagged or not (owner, 2026-12-29), and the frames go on in both
-    directions. ``chosen``: the way chosen for a frame, or "". ``about``: what there is to say about a frame.``no_dvd``: why
-    the DVD cannot be used, or ""."""
+    be mended here in every way there is, flagged or not (owner, 2026-12-30: "ALL frames should be editable"), and the frames
+    go on in both directions. ``chosen``: the way chosen for a frame, or "". ``about``: what there is to say about a frame.
+    ``spot``: the marked part of a frame, in the picture's pixels, or None. ``no_dvd``: why the DVD cannot be used, or ""."""
 
-    decide = Signal(int, str)    # a button was pressed for this frame: "interpolate" or "dvd"
+    decide = Signal(int, str)    # a button was pressed for this frame: "interpolate", "dvd", "before" or "after"
+    boxed = Signal(int, object)  # a box was drawn on this frame
     more = Signal(int)           # this frame is wanted and not among the pictures yet
 
     def __init__(self, cells: list[dict], at: int, aspect: float, parent=None, *, frames: int = 0, chosen=lambda _n: "",
-                 about=lambda _n: "", no_dvd: str = ""):
+                 about=lambda _n: "", spot=lambda _n: None, no_dvd: str = ""):
         super().__init__(parent)
         self.setWindowTitle("Flip through the frames")
         self.cells, self.at, self.frames, self._chosen, self._about = cells, at, frames, chosen, about
-        self._no_dvd = no_dvd
+        self._no_dvd, self._spot = no_dvd, spot
         self._wanted: int | None = None
         self._wanted_fixed = False
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
-        self.picture = Row(560)
-        self.picture.setToolTip("The frame at the largest size that fits. Use the arrow keys to flip through the frames.")
+        self.picture = Row(560, boxes=frames > 0)
+        self.picture.setToolTip("The frame at the largest size that fits. Use the arrow keys to flip through the frames." + (
+            " Drag a box around damage to copy just that spot from the frame before or after." if frames > 0 else ""))
+        self.picture.boxed.connect(lambda _i, box: self.boxed.emit(self.frame, box))
         self._aspect = aspect
         self.back, self.forward = QPushButton("◀  Frame before"), QPushButton("Frame after  ▶")
         self.back.setToolTip("Show the frame before this one (left arrow key).")
@@ -241,7 +272,15 @@ class Flip(QDialog):
         self.dvd_button = QPushButton("Use the DVD frame")
         self.dvd_button.setToolTip(no_dvd or "Take this whole frame from the DVD, laid on the LaserDisc's picture and matched in color. "
                                    "The way for a frame at a cut, which cannot be redrawn. The result appears here after the frame.")
-        for b, way in ((self.redraw_button, "interpolate"), (self.dvd_button, "dvd")):
+        self.before_button, self.after_button = QPushButton("Copy the spot from the frame before"), QPushButton("Copy it from the frame after")
+        for b, side in ((self.before_button, "before"), (self.after_button, "after")):
+            b.setToolTip(f"Copy only the marked spot from the frame {side} this one. Drag a box around the damage with the mouse to "
+                         "mark another spot. Good for still pictures; a spot that moves is better redrawn.")
+        self.ways = ((self.redraw_button, "interpolate", "Redraw this frame", "Do not redraw it"),
+                     (self.dvd_button, "dvd", "Use the DVD frame", "Do not use the DVD frame"),
+                     (self.before_button, "before", "Copy the spot from the frame before", "Do not copy from the frame before"),
+                     (self.after_button, "after", "Copy it from the frame after", "Do not copy from the frame after"))
+        for b, way, _text, _undo in self.ways:
             b.clicked.connect(lambda _c=False, way=way: self.cells and self.decide.emit(self.frame, way))
             b.setVisible(frames > 0)
         self.note = QLabel("")
@@ -249,21 +288,25 @@ class Flip(QDialog):
         close = QPushButton("Close")
         close.setToolTip("Close this view.")
         close.clicked.connect(self.accept)
-        for b in (self.back, self.forward, self.redraw_button, self.dvd_button, close):
+        for b in (self.back, self.forward, *(w[0] for w in self.ways), close):
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)          # the arrow keys belong to the pictures
         bar = QHBoxLayout()
         bar.addWidget(self.back)
         bar.addWidget(self.forward)
-        bar.addWidget(self.redraw_button)
-        bar.addWidget(self.dvd_button)
-        bar.addWidget(QLabel("Arrow keys: flip through the frames"))
+        bar.addWidget(QLabel("Arrow keys: flip through the frames" + (" · Drag a box around damage to copy a spot" if frames > 0 else "")))
         bar.addStretch(1)
         bar.addWidget(close)
         lay = QVBoxLayout(self)
         lay.addWidget(self.picture, 1)
         lay.addWidget(self.note)
+        if frames > 0:
+            choices = QHBoxLayout()
+            for b, *_rest in self.ways:
+                choices.addWidget(b)
+            choices.addStretch(1)
+            lay.addLayout(choices)
         lay.addLayout(bar)
-        self.resize(900, 720)
+        self.resize(900, 750)
         self.step(0)
 
     @property
@@ -284,7 +327,7 @@ class Flip(QDialog):
     def step(self, by: int) -> None:
         if not self.cells:
             self.picture.show_cells([], self._aspect, "Reading the frames…")
-            for b in (self.back, self.forward, self.redraw_button, self.dvd_button):
+            for b in (self.back, self.forward, *(w[0] for w in self.ways)):
                 b.setEnabled(False)
             return
         to = self.at + by
@@ -295,14 +338,14 @@ class Flip(QDialog):
                 self.more.emit(beyond)
                 return
         self.at = min(max(to, 0), len(self.cells) - 1)
-        self.picture.show_cells([{**self.cells[self.at], "marks": []}], self._aspect)
+        spot = None if self.cells[self.at].get("fixed") else self._spot(self.frame)
+        self.picture.show_cells([{**self.cells[self.at], "marks": [spot] if spot else []}], self._aspect)
         self.back.setEnabled(self.at > 0 or (self.frames > 0 and self.cells[0]["frame"] > 0))
         self.forward.setEnabled(self.at < len(self.cells) - 1 or self.cells[-1]["frame"] < self.frames - 1)
         way = self._chosen(self.frame)
-        self.redraw_button.setEnabled(True)
-        self.redraw_button.setText("Do not redraw it" if way == "interpolate" else "Redraw this frame")
-        self.dvd_button.setEnabled(not self._no_dvd)
-        self.dvd_button.setText("Do not use the DVD frame" if way == "dvd" else "Use the DVD frame")
+        for b, key, text, undo in self.ways:
+            b.setEnabled(key != "dvd" or not self._no_dvd)
+            b.setText(undo if way == key else text)
         if by:
             self.note.setText(self._about(self.frame))   # what was said about another frame would be read as being about this one
 

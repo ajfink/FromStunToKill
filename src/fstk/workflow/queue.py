@@ -60,6 +60,8 @@ STATUS_TEXT = {QUEUED: "Queued", RUNNING: "Running", DONE: "Done", REVIEW: "Need
 ATTENTION = (REVIEW, BLOCKED, FAILED, STOPPED)
 
 
+#: the detail of a queued item that could start, were a place free
+SLOT_WAIT = "ready; starts when a running one is done:"
 #: the detail of a queued item whose episode's media are still coming over from another machine
 MEDIA_WAIT = "waiting for its media to come over"
 #: … or whose download waits for its turn
@@ -972,6 +974,7 @@ class QueueRunner:
                 # downloads are limited by disk space only (each reserves its size; one that does not fit is
                 # blocked by the space check), not by the number of items running (owner 2026-12-01)
                 if it.kind != "intake" and self.slots_used() >= self.max_active:
+                    self._say_full(it)
                     continue
                 if it.episode in active_eps or (paired(it) and it.group in active_eps):
                     continue
@@ -1000,6 +1003,18 @@ class QueueRunner:
                 with contextlib.suppress(Exception):
                     self.on_idle()
         self._was_busy = busy
+
+    def _say_full(self, it: Item) -> None:
+        """No place is free for this one: say so, or what else it would wait for. The reason was only looked at when a place
+        was free, and "choose its DVD" stood there long after the DVD was chosen (S02E04, owner 2026-12-30)."""
+        why = self.gate(it.episode) or (self._dvd_wait(it.episode) if it.kind == "delivery" else "") or \
+            f"{SLOT_WAIT} {self.max_active} episode{'s are' if self.max_active != 1 else ' is'} worked on at a time"
+        with self.store.lock:
+            if it.detail == why or it.status != QUEUED or it not in self.store.items:
+                return
+            it.detail = why
+            self.store.save()
+        self._changed(it.id)
 
     def _start_item(self, it: Item) -> bool:
         """Start a run of ``it``, unless it was stopped, held or removed while the checks were made."""

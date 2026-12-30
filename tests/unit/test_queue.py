@@ -389,6 +389,28 @@ def test_a_full_queue_still_starts_a_download_but_not_a_delivery(tmp_path, monke
     assert store.get(dv.id).status == QUEUED
 
 
+def test_an_item_waiting_for_a_place_says_so_and_not_what_it_waited_for_before(tmp_path, monkeypatch):
+    """S02E04, 2026-12-30: "reporting the wrong block reason; there is a DVD selected". Both places were taken, and the reason
+    from before the DVD was chosen stood there."""
+    runner, store, _ = _active_runner(tmp_path, [("delivery", _Eng())])      # max_active=1: full
+    monkeypatch.setattr(runner, "_start_item", lambda it: pytest.fail("there is no place"))
+    waiting = store.add("DS9:S02E04", "delivery")
+    dvd = {"why": "waits for you: choose its DVD"}
+    runner.dvd_gate = lambda _e: dvd["why"]
+    store.running = True
+    runner._dispatch()
+    assert store.get(waiting.id).detail == "waits for you: choose its DVD"
+    dvd["why"] = ""                                                          # chosen
+    changed = []
+    runner.on_change = changed.append
+    runner._dispatch()
+    assert store.get(waiting.id).detail == "ready; starts when a running one is done: 1 episode is worked on at a time"
+    assert store.get(waiting.id).status == QUEUED and QueueStore(store.path).get(waiting.id).detail.startswith("ready;")
+    seen = len(changed)
+    runner._dispatch()
+    assert len(changed) == seen                                              # said once
+
+
 def test_a_running_item_whose_next_step_waits_its_turn_reads_waiting(tmp_path):
     from fstk.workflow.queue import status_text
 

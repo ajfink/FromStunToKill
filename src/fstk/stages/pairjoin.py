@@ -536,27 +536,29 @@ class PairJoin(_Join):
                 "stem": joined_stem(first, second, title), "report": "pair-join", "title": title}
 
 
+#: in the message of ``crop_mismatch``: the app offers the step that settles it (``MainWindow._step_to_redo``)
+SIZES_DIFFER = "the two parts have different picture sizes"
+
+
 def crop_mismatch(parts) -> None:
-    """The parts of a linked pair cropped differently cannot be joined without re-encoding (Flex 2026-12-15:
-    Emissary's parts were 748 and 746 columns wide). Say which part's Video quality step to run again: it takes
-    the crop that covers both (``quality.pair_geometry``) and its delivery carries on from there."""
+    """The parts of a linked pair with pictures of different sizes cannot be joined without re-encoding (Flex 2026-12-15:
+    Emissary's parts were 748 and 746 columns wide). Where each was cut does not matter, only how much. Say which part's
+    picture to finish again: Part II, which takes Part I's size (``quality.pair_geometry``), or Part I when that would
+    leave black edges in Part II; its run carries on from there."""
     from fstk.workspace.episodes import pair_of
+
+    from .quality import EDGE_LEFT, fit_crop
 
     if len(parts) != 2 or not all(pair_of(man) for _, man in parts):
         return
     crops = [man.get("quality.crop") for _, man in parts]
-    if not all(isinstance(c, dict) for c in crops) or crops[0] == crops[1]:
+    if not all(isinstance(c, dict) for c in crops):
         return
-    sides = ("left", "top", "right", "bottom")
-    union = {k: max(int(c.get(k, 0)) for c in crops) for k in sides}
-    redo = [str(ep) for (ep, _), c in zip(parts, crops, strict=True) if {k: int(c.get(k, 0)) for k in sides} != union]
-
-    def text(c):
-        return "/".join(str(int(c.get(k, 0))) for k in sides)
-
-    detail = ", ".join(f"{ep} {text(c)}" for (ep, _), c in zip(parts, crops, strict=True))
-    raise GateError(f"the two parts were cropped differently (left/top/right/bottom: {detail}), so they cannot be "
-                    "joined without re-encoding. Run the Video quality step again on " + " and then ".join(redo)
-                    + f" (Restart from here): it takes the crop that covers both ({text(union)}), and the delivery "
-                    "carries on from there")
-
+    cut = [(int(c.get("left", 0)) + int(c.get("right", 0)), int(c.get("top", 0)) + int(c.get("bottom", 0))) for c in crops]
+    if cut[0] == cut[1]:
+        return
+    first, second = (str(ep) for ep, _ in parts)
+    redo, like = (second, first) if fit_crop(crops[1], crops[0])[1] <= EDGE_LEFT else (first, second)
+    raise GateError(f"{SIZES_DIFFER}. Run “Finish the picture” again on {redo}: it takes its size from {like}, which stays as "
+                    f"it is, and the run carries on to the join. (Cut off, columns and rows: {first} {cut[0][0]} and "
+                    f"{cut[0][1]}, {second} {cut[1][0]} and {cut[1][1]}.)")

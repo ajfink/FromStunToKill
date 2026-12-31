@@ -12,6 +12,7 @@ from pathlib import Path
 
 from fstk.stages.base import Stage, StepOutput, StepPlan, register
 from tests.unit.test_engine import CALLS, _bump, env, plan, run, step  # noqa: F401
+from tests.unit.test_skip_reviews import TFinalCheck  # noqa: F401
 
 FAIL_ONCE: set[str] = set()
 
@@ -528,3 +529,48 @@ def test_the_sound_choice_is_put_into_a_delivery_and_only_what_reads_it_runs_aga
     assert (env[0].root("reports", env[1].episode) / "sound.txt").read_text() == "filled"
     assert [s["id"] for s in engine.without_sound_choice(p["steps"])] == [s["id"] for s in standard]
     assert engine.without_sound_choice(p["steps"])[-1]["after"] == ["m"]
+
+
+# ------------------------------------------------------------------ approved, and taken away (2026-12-30)
+def _delivered(job="delivery-1", *more):
+    _, _, src, _ = ENV[0]
+    return plan(job, step("m", "t-measure", source=str(src)),
+                step("f", "t-deliver", after=["m"], src="measure.txt", out="f.txt"),
+                step("q", "t-final-check", after=["f"]), *more)
+
+
+def _decided(env, decision="APPROVED"):
+    prof, ws, _, _ = env
+    ws.approvals.record(review="delivery", decision=decision, note="n", actor="op",
+                        evidence=[reports(env) / "qc-t.json"])
+
+
+def test_a_finished_file_approved_and_taken_away_is_not_made_again(env):
+    """S01E15: approved, moved to another drive while the run went on after the approval; the run called the file changed,
+    made and checked it again, and asked for approval again."""
+    setup(env)
+    assert run(env, _delivered())["steps"]["q"]["status"] == "awaiting-review"
+    _decided(env)
+    (reports(env) / "f.txt").unlink()
+    state = run(env, _delivered())["steps"]
+    assert {s: st["status"] for s, st in state.items()} == dict.fromkeys("mfq", "passed") and runs("f.txt") == 1
+    run(env, _delivered())                                              # started over on what was done: made again
+    assert runs("f.txt") == 2
+
+
+def test_a_finished_file_that_is_gone_is_made_again_when_not_approved_or_still_needed(env):
+    setup(env)
+    run(env, _delivered())
+    (reports(env) / "f.txt").unlink()
+    run(env, _delivered())                                              # nobody approved it
+    assert runs("f.txt") == 2
+
+
+def test_a_finished_file_a_later_step_still_reads_is_made_again(env):
+    setup(env)
+    more = step("j", "t-copy", after=["q"], src="f.txt", out="j.txt")   # the join of a two-part story, say
+    run(env, _delivered("delivery-1", more))
+    _decided(env)
+    (reports(env) / "f.txt").unlink()
+    run(env, _delivered("delivery-1", more))
+    assert runs("f.txt") == 2

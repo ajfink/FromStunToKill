@@ -8,7 +8,7 @@ history. PC-A and PC-B are the owner's two Windows PCs (the Legion and the Flex)
 
 # Current plan (living — read first, update at every checkpoint)
 
-**HEAD:** CP350 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
+**HEAD:** CP351 (main on `W:\FromStunToKill` and `Z:\FromStunToKill`). **GitHub** (`ajfink/FromStunToKill`, renamed from
 `ds9redefined-ld-pipeline-fork`; `fromstuntokill-app` is its only and official branch) is at CP340 (CP337 to CP340 pushed 2026-12-29 at the owner's request; one test failed on Windows and macOS, see CP341; CP335 and CP336 pushed 2026-12-29, CI green on all three systems; CP333 and CP334 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP330–332 pushed 2026-12-28 at the owner's request, CI green on all three systems; CP327–329 pushed 2026-12-28 at the owner's request; CP318–326 pushed 2026-12-27 at the owner's request; CP307–317 pushed 2026-12-24 and 2026-12-25 at the owner's request; CP301–306 pushed 2026-12-24 at the owner's request; CP283–296 pushed 2026-12-23 at the owner's request, CI green on all three systems; CP280–282 pushed 2026-12-21 at the owner's request; CP278–279 pushed 2026-12-21 at the owner's request; CP268–277 pushed 2026-12-21 at the owner's request; CP265–267 pushed 2026-12-21 at the owner's request; CP264 pushed 2026-12-19 at the owner's request; CP262–263 and the concurrent-download commit pushed 2026-12-19 at the owner's request; CP260–261 pushed 2026-12-18 at the owner's request; CP259 pushed 2026-12-17 at the owner's request; CP250–CP251 pushed 2026-12-17 on the owner's word, after Claude's
 review of CP250; CP249 was pushed earlier after the owner confirmed CP248 works on Flex).
 Push only when the owner says so.
@@ -36,6 +36,7 @@ Push only when the owner says so.
 | O13 | Season 4 deliveries kept the closed-caption band at the top (fixed in CP229) | owner | S04E03, S04E04, S04E05, S04E06 (and the S04E15 no-DVD test) delivered with the strip; S1–S3 deliveries clean | After the update: "Restart from here" on each one's Video quality step (new crop 4 rows off the top; re-encode, QC, A/V check). S04E15's real run will be cropped right. |
 
 ## Done recently (newest first; details in the CP entries)
+- CP351 (Claude): Part II takes the picture size of Part I; the room a finished file really needs; an approved file that was moved is not made again; Choose DVD never waits for the DVD's drive.
 - CP350 (Claude): a queued episode says what it waits for now, also while no place is free.
 - CP349 (Claude): the DVD frame can be picked by eye, and the search for it tries harder (ADR 0055).
 - CP348 (Claude): every frame can be mended in every way, neighbors differently; only current reviews are offered.
@@ -6145,3 +6146,13 @@ Owner asked Claude to validate OpenCode's V38 cleanup (CP250), check the commit 
 
 - **Owner (S02E04, Legion):** "reporting the wrong block reason; there is a DVD selected". The queue looked at the reason only when a place was free; both were taken when the DVD was chosen, so "choose its DVD" stayed. Nothing held the episode but the two running ones.
 - **Now** the reason is looked at also then, and an episode that only waits for a place says so ("ready; starts when a running one is done").
+
+## CP351 — Emissary's two parts, and three findings from a day on all machines (2026-12-30)
+
+- **Two parts, one size (owner: "the second half should just inherit the first if that's workable").** Part I was cut 12/4/8/0 (748 x 480), Part II measured 16/4/6/0 and took the wider crop, so the finished Part I would have had to be made again. Measured on the real files: both pictures are about 748 columns wide, Part II's lies about 3 columns further right (another disc side). The part made second now takes the first one's size and pixel shape, laid over its own picture in steps of two (`quality.fit_crop`): Part II is cut 14/4/6/0, with two half-dark columns left at its edge. Only when more than 4 black columns or rows would stay in is the wider crop taken as before.
+- The join compares how much was cut, not where, and names Part II as the part to finish again.
+- **The banner** cut a reason off after 160 characters, in the middle of what to do. It now shows whole sentences (up to 420), and for this case offers "Restart from “Finish the picture”" in place of trying the join again. Also for a join that stopped with the older message.
+- **Room for a finished file (S02E04).** The estimate used the plan's 110 KB a frame, whatever the format, and left the lossless working copy out: 51 GiB for what takes about 120, so the episode was sent to a drive it could not be finished on. The estimate now uses the figures the steps themselves ask room for, and the room left on a drive also counts what running episodes will still write. Limit: the sender's output format is used, not the receiver's.
+- **Approved and moved (S01E15).** The finished file was moved to its library while the run went on after the approval; the run took it for changed, made and checked it again (22 min), and asked for approval again. A finished file that is gone counts as taken away when its check was just approved and no later step reads it. A run started over on a finished episode makes it again, as before.
+- **Choose DVD (S02E04).** With the DVD on another computer's drive and its copy under way, the window stood still 10 s at a time for five minutes, also after it was closed: its timer was never stopped. Recording the choice and every look at the file are off the window's thread now.
+- Tests: 1,624 unit tests passed, 2 skipped; the integration tests of the picture step, quick remakes, sending, sharing, joining, remux, the final check and early work passed. Not tried yet: a real Emissary Part II run with Part I's size.

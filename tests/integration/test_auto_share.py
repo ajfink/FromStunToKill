@@ -182,7 +182,7 @@ def two(setup, monkeypatch):  # noqa: F811
             {"schema": "fstk-timings-v1", "stages": {s: [seconds] for s in stages}, "rates": {"direct": [100e6]}}))
     a, b = Window(pc, "a"), Window(mac, "b")
     monkeypatch.setattr(Services, "remaining_stages", lambda self, ep: ("delivery", list(stages)))
-    monkeypatch.setattr(Services, "_delivery_writes", lambda self, m, combined=True: [("encode", "work", 0.01)])
+    monkeypatch.setattr(Services, "_delivery_writes", lambda self, m, combined=True, left=None: [("encode", "work", 0.01)])
     monkeypatch.setattr(a.services, "start_media_server", lambda: {"port": 1})
     a.publish_machine_status()
     b.publish_machine_status()

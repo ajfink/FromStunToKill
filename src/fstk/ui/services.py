@@ -1723,6 +1723,15 @@ class Services:
 
         return dvd_status(self.workspace(episode).store.load())
 
+    def dvd_size(self, path: str) -> int | None:
+        """The DVD file's size for showing: -1 = it cannot be reached, None = its drive has not answered yet."""
+        def look() -> int:
+            try:
+                return Path(path).stat().st_size
+            except OSError:
+                return -1
+        return self.seen.get(("dvd-size", str(path)), look, None)
+
     def dvd_search(self, episode: str | EpisodeId, folder: str | Path | None = None, *,
                    any_video: bool = False, **walk) -> list[Path]:
         """Candidate DVD files: named with the episode code under ``folder`` (default: the profile's dvd_root).
@@ -1856,9 +1865,12 @@ class Services:
             return {**out, "state": "failed", "line": job.error}
         if not self.app_prefs()["dvd_copy"] or self.frozen_reason(ws.episode):
             return out
-        if in_episode_folder(self.profile, ws.episode, now):
-            return {**out, "state": "own"}
-        return {**out, "state": "due" if self.dvd_copy_due(episode) else "late"}
+        def look() -> str:
+            if in_episode_folder(self.profile, ws.episode, now):
+                return "own"
+            return "due" if self.dvd_copy_due(episode) else "late"
+        # (shown once a second while the window is open, and it asks the DVD's drive where its folders really are)
+        return {**out, "state": self.seen.get(("dvd-copy", ws.episode.canonical, now), look, "")}
 
     def dvd_copy_due(self, episode: str | EpisodeId) -> bool:
         """The setting is on and the episode's DVD should come into the working folder but is not here yet: chosen
@@ -3443,8 +3455,9 @@ class Services:
 
     # ---------------------------------------------------------------- queue
     def space_forecast(self):
-        """Does the waiting queue fit on its drives? (``workspace.forecast.Forecast``; measured figures only)."""
-        from fstk.workflow.queue import QUEUED
+        """Does the queue fit on its drives? (``workspace.forecast.Forecast``; measured figures only). Of a running item, what
+        its later steps will write: only the step at work has its room reserved."""
+        from fstk.workflow.queue import QUEUED, RUNNING
         from fstk.workspace import copies
         from fstk.workspace.forecast import Need, download_need, forecast
         from fstk.workspace.space import SpaceLedger
@@ -3452,14 +3465,16 @@ class Services:
         needs, unknown = [], []
         intake_waiting: set[str] = set()
         for it in list(self.queue_store().items):
-            if it.status not in (QUEUED, "held"):
+            if it.status not in (QUEUED, "held", RUNNING):
                 continue
-            label = f"{it.episode.split(':')[-1]} {it.kind}"
+            label, begun = f"{it.episode.split(':')[-1]} {it.kind}", it.status == RUNNING
+            left = self._steps_to_start(it)
             try:
                 ep = EpisodeId.parse(it.episode)
                 m = self.workspace(ep).store.load()
             except (FstkError, OSError, ValueError):
-                unknown.append(label)
+                if not begun:
+                    unknown.append(label)
                 continue
             sources = m.doc.get("sources") or {}
             if it.kind == "intake":
@@ -3468,23 +3483,28 @@ class Services:
                 if not sources.get("archive_item"):
                     continue                                   # local captures: nothing to download
                 if not size:
-                    unknown.append(label)
+                    if not begun:
+                        unknown.append(label)
                     continue
                 folder = self.profile.episode_downloads(ep, sources)
                 size = self._copies_bound(m, int(size))
-                needs.append(Need(label, folder, download_need(int(size), folder)))
-                if not m.artifact("stack_master"):         # about half of one capture (S02E08: 77 GiB each, master 33)
+                if not begun:
+                    needs.append(Need(label, folder, download_need(int(size), folder)))
+                if not m.artifact("stack_master") and (left is None or "stack-render" in left):         # about half of one capture (S02E08: 77 GiB each, master 33)
                     count = copies.episode_count(m) or len((sources.get("catalog") or {}).get("capture_labels") or []) or 5
                     needs.append(Need(f"{label} (combine)", self.profile.root("prores", ep),
                                       round(size / 2**30 / count / 2, 1)))
-            elif it.kind in ("delivery", "reencode"):
+            elif it.kind in ("delivery", "reencode", "run"):
                 if it.episode in intake_waiting:
                     unknown.append(label)                      # its master size is measured by that intake
                     continue
+                if it.kind != "delivery":                      # the finished picture's working copy is there: a remake adds to it
+                    left = {"encode", "remux"} & (left if left is not None else {"encode", "remux"} if it.kind == "reencode" else set())
                 try:
-                    writes = self._delivery_writes(m, combined=it.kind == "reencode" or bool(m.artifact("stack_master")))
+                    writes = self._delivery_writes(m, combined=it.kind != "delivery" or bool(m.artifact("stack_master")), left=left)
                 except FstkError:
-                    unknown.append(label)
+                    if it.kind != "run":
+                        unknown.append(label)
                     continue
                 needs += [Need(f"{label} ({step})", self.profile.root(root, ep), gib) for step, root, gib in writes]
         ledger = SpaceLedger.for_profile(self.profile)
@@ -4433,7 +4453,7 @@ class Services:
             return None, ["its captures are not combined yet"]
         size = lambda some: sum(int(r.get("bytes") or 0) for r in some if r.get("present"))  # noqa: E731
         other = size(r for r in rows if not r.get("capture"))
-        writes = self._delivery_writes(m, combined=not with_captures)
+        writes = self._delivery_writes(m, combined=not with_captures, left=set(stages))
         master = sum(gib for step, _root, gib in writes if step == "stack-render") * GIB
         offer, why = choose(self.machines(), ep.canonical, stages, nbytes=size(rows),
                             need_gib=round(other / GIB + sum(gib for _step, _root, gib in writes), 1),
@@ -4488,7 +4508,7 @@ class Services:
             if uncombined:                                          # what combining it is about to write here
                 files += sum(gib for step, _root, gib in self._delivery_writes(m, combined=False)
                              if step == COMBINE) * GIB
-            writes = self._delivery_writes(m)
+            writes = self._delivery_writes(m, left=set(left))
             encodes += sum(gib for step, _root, gib in writes if step == "remux")
             nbytes += files
             need += files / GIB + sum(gib for _step, _root, gib in writes)
@@ -4536,19 +4556,40 @@ class Services:
                     out.append({"episode": ep.canonical, "to": rec["to"], "age_s": age})
         return out
 
-    def _delivery_writes(self, m, *, combined: bool = True) -> list[tuple[str, str, float]]:
-        """(step, root, GiB) a finished-file run still writes; ``combined``: the master is there already."""
-        from fstk.workflow.plans import delivery_plan
+    def _delivery_writes(self, m, *, combined: bool = True, left=None) -> list[tuple[str, str, float]]:
+        """(step, root, GiB) a finished-file run still writes; ``combined``: the master is there already; ``left``: the
+        steps or stages still to run (None: all). The same figures the steps ask room for when they start: the encode in the
+        chosen format (lossless is five times the plan's figure), the lossless working copy of the finished picture, and the
+        picture once more in the finished file (S02E04, 2026-12-30: sent as 51 GiB to a drive that had to hold 120)."""
+        from fstk.config.output import effective
+        from fstk.workflow.plans import (
+            ENCODE_BYTES_PER_OUTPUT_FRAME,
+            MASTER_BYTES_PER_STACK_FRAME,
+            delivery_plan,
+        )
 
-        out = []
-        for step in delivery_plan(m, dropouts_every_episode=self.dropouts_every_episode())["steps"]:
-            gib = (step.get("params") or {}).get("planned_gib")
-            if not gib or (step["stage"] == "stack-render" and combined):
-                continue
-            out.append((step["id"], "prores" if step["stage"] == "stack-render" else "work", float(gib)))
-            if step["stage"] == "encode-final":            # and once more inside the finished file
-                out.append(("remux", "out", float(gib)))
-        return out
+        steps = delivery_plan(m, dropouts_every_episode=self.dropouts_every_episode())["steps"]
+        planned = {s["stage"]: float((s.get("params") or {}).get("planned_gib") or 0.0) for s in steps}
+        frames = planned.get("encode-final", 0.0) / ENCODE_BYTES_PER_OUTPUT_FRAME      # (GiB per byte of a frame)
+        with contextlib.suppress(FstkError):
+            planned["encode-final"] = max(planned.get("encode-final", 0.0),
+                                          frames * effective(self.profile, m).encoder.bytes_per_frame)
+        planned["remux"] = planned.get("encode-final", 0.0) * 1.05
+        if m.get("mode.lossless_intermediate") is True:
+            planned["video-quality"] = frames * MASTER_BYTES_PER_STACK_FRAME
+        roots = {"stack-render": "prores", "remux": "out"}
+        return [(s["id"], roots.get(s["stage"], "work"), round(planned[s["stage"]], 2)) for s in steps
+                if planned.get(s["stage"]) and not (s["stage"] == "stack-render" and combined)
+                and (left is None or s["id"] in left or s["stage"] in left)]
+
+    def _steps_to_start(self, it) -> set[str] | None:
+        """The steps of a queue item that have not begun (a running one has its room reserved); None: not known, so all."""
+        if not it.job:
+            return None
+        with contextlib.suppress(OSError, ValueError, FstkError):
+            return {sid for sid, st in self.job_state(it.episode, it.job).get("steps", {}).items()
+                    if st.get("status") not in ("passed", "awaiting-review", "running")}
+        return None
 
     def overview_rows(self) -> list:
         """The overview board: this machine's episodes (from their own job states) and every peer's published

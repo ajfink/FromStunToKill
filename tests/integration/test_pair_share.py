@@ -68,7 +68,7 @@ class Both:
         self.left = {ep: ["stack-render", *LEFT] for ep in BOTH}
         left = self.left
         monkeypatch.setattr(Services, "remaining_stages", lambda s, ep: ("delivery", list(left[str(ep)])))
-        monkeypatch.setattr(Services, "_delivery_writes", lambda s, m, combined=True: [
+        monkeypatch.setattr(Services, "_delivery_writes", lambda s, m, combined=True, left=None: [
             *([] if combined else [("stack-render", "prores", 0.02)]), ("encode", "work", 0.01), ("remux", "out", 0.01)])
         monkeypatch.setattr("fstk.workspace.media_transfer.capture_files", lambda prof, ep, src: [
             (f"capture:L1:{p.suffix[1:]}", p.name, p) for p in sorted((tmp_path / "disk").glob(f"* {ep.code} rip/*L1*"))]

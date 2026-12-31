@@ -113,16 +113,30 @@ def test_parts_that_differ_are_not_joined_by_stream_copy(prof):
     assert not list(prof.root("out", P2).glob("*S01E01-E02*"))
 
 
-def test_parts_cropped_differently_name_the_part_to_run_again(prof):
-    """Flex 2026-12-15, Emissary: Part I 748 columns, Part II 746. The join says which part's Video quality to run
-    again (it takes the crop covering both) before probing anything."""
+def test_parts_of_different_size_name_the_part_to_run_again(prof):
+    """Flex 2026-12-15, Emissary: Part I 748 columns, Part II 746. The join says which part's picture to finish again, before
+    probing anything: Part II, which takes Part I's size (owner 2026-12-30)."""
     make_part(prof, P1, 24, title="Caretaker, Part I", part=1, crop={"left": 14, "top": 4, "right": 6, "bottom": 0})
     make_part(prof, P2, 24, title="Caretaker, Part II", part=2, crop={"left": 16, "top": 4, "right": 6, "bottom": 0})
     st = run(prof)["steps"]["pair-join"]
     assert st["status"] == "blocked", st
     msg = st["issues"][0]
-    assert "VOY:S01E01 14/4/6/0, VOY:S01E02 16/4/6/0" in msg
-    assert "Video quality step again on VOY:S01E01 (Restart from here)" in msg and "(16/4/6/0)" in msg
+    assert "different picture sizes. Run “Finish the picture” again on VOY:S01E02: it takes its size from VOY:S01E01" in msg
+    assert "VOY:S01E01 20 and 4, VOY:S01E02 22 and 4" in msg
+
+
+def test_part_one_is_named_when_its_size_would_leave_black_in_part_two(prof):
+    make_part(prof, P1, 24, title="Caretaker, Part I", part=1, crop={"left": 6, "top": 4, "right": 6, "bottom": 0})
+    make_part(prof, P2, 24, title="Caretaker, Part II", part=2, crop={"left": 16, "top": 4, "right": 6, "bottom": 0})
+    assert "again on VOY:S01E01: it takes its size from VOY:S01E02" in run(prof)["steps"]["pair-join"]["issues"][0]
+
+
+def test_parts_cut_at_different_places_but_as_much_are_joined(prof):
+    """The picture lies 2 columns further right on Part II's disc side: the same size, cut 2 columns further right."""
+    make_part(prof, P1, 24, title="Caretaker, Part I", part=1, crop={"left": 12, "top": 4, "right": 8, "bottom": 0})
+    make_part(prof, P2, 24, title="Caretaker, Part II", part=2, crop={"left": 14, "top": 4, "right": 6, "bottom": 0})
+    st = run(prof)["steps"]["pair-join"]
+    assert st["status"] == "passed", st.get("issues")
 
 
 def test_parts_whose_x265_option_text_differs_are_still_joined(prof):

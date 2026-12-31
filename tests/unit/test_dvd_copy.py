@@ -202,6 +202,7 @@ def test_the_window_says_where_the_local_copy_is(env, qtbot, monkeypatch):
         assert "not made yet" in words() and str(env.here) in words()
     text = words()
     assert "Local copy" in text and str(env.here) in text
+    qtbot.waitUntil(lambda: str(EP) in env.svc.dvd_copies, timeout=5000)        # started in the background
     settle(env.svc)
     text = words()
     assert f"<b>Local copy:</b> {env.here}" in text and f"Copied from {env.dvd}" in text

@@ -1,6 +1,8 @@
 """Per-episode DVD choice: the shared workspace function, the Services wrappers and the GUI dialog."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from fstk.core.errors import FstkError
@@ -69,12 +71,15 @@ def test_dvd_dialog_finds_records_and_declines(services, tmp_path, qtbot):  # no
     assert "no file is recorded" in dlg.state.text()
     qtbot.waitUntil(lambda: dlg._search is None, timeout=5000)              # the search runs in the background
     assert dlg.found.count() == 1 and dlg.found.item(0).text() == str(hit)
-    dlg.use_selected()
-    assert dlg.changed and str(hit) in dlg.state.text()
+    dlg.use_selected()                                                       # recorded in the background
+    assert dlg.recording and not dlg.use_button.isEnabled()
+    qtbot.waitUntil(lambda: not dlg.recording, timeout=5000)
+    assert dlg.changed and dlg.use_button.isEnabled() and str(hit) in dlg.state.text()
     assert services.dvd_status(EP) == {"state": "set", "path": str(hit)}
     dlg.every.setChecked(True)
     qtbot.waitUntil(lambda: dlg._search is None and dlg.found.count() == 3, timeout=5000)
     dlg.no_dvd()
+    qtbot.waitUntil(lambda: not dlg.recording, timeout=5000)
     assert "no DVD" in dlg.state.text() and services.dvd_status(EP)["state"] == "none"
     dlg.folder.setText(str(tmp_path / "gone"))
     dlg.search()
@@ -104,6 +109,7 @@ def test_chosen_file_is_shown_and_its_folder_can_be_remembered(services, tmp_pat
     dlg = DvdDialog(services, "DS9:S01E20", "op")      # no DVD folder in the profile, nothing recorded yet
     qtbot.addWidget(dlg)
     dlg._record(str(odd))                              # what "Choose a file…" does with the picked path
+    qtbot.waitUntil(lambda: not dlg.recording, timeout=5000)
     assert dlg.folder.text() == str(odd.parent)
     assert dlg.found.currentItem().text() == str(odd)  # listed and selected, even though its name has no S01E20
     assert str(odd) in dlg.state.text() and dlg.remember.isEnabled()
@@ -186,3 +192,53 @@ def test_the_search_stops_when_asked_or_out_of_time(tmp_path):
     assert stopped.stopped == "canceled" and stopped.folders == 3
     timed = find_dvd(tmp_path, "S01E01", time_limit_s=0.0)
     assert timed.stopped.startswith("stopped after")
+
+
+@pytest.mark.gui
+def test_a_dvd_on_a_slow_drive_never_holds_the_window(services, tmp_path, qtbot, monkeypatch):  # noqa: F811
+    """Legion 2026-12-30 14:16: the DVD on another computer's drive, its copy under way: 10 s at a time, for five minutes,
+    and on after the window was closed."""
+    import threading
+    import time
+
+    from fstk.ui.dvd import DvdDialog
+
+    root, hit, *_ = _rips(tmp_path)
+    services.set_dvd(EP, hit, "op")
+    services.seen.on_change = lambda: None                                   # as with the app's window
+    slow, here, real = threading.Event(), threading.current_thread(), Path.stat
+
+    def stat(self, **kw):
+        if str(self) == str(hit):
+            assert threading.current_thread() is not here, "the window asked the drive itself"
+            slow.wait(10)
+        return real(self, **kw)
+
+    monkeypatch.setattr(Path, "stat", stat)
+    start = time.monotonic()
+    dlg = DvdDialog(services, "DS9:S01E20", "op")
+    qtbot.addWidget(dlg)
+    dlg._refresh_copy()
+    dlg._record(str(hit))
+    dlg.reject()                                                             # closed meanwhile: it waits for the choice
+    assert time.monotonic() - start < 3 and "looking for the file" in dlg.facts.text()
+    assert dlg.recording and "closes when that is done" in dlg.status.text() and dlg._copy_timer.isActive()
+    slow.set()
+    qtbot.waitUntil(lambda: not dlg.recording, timeout=5000)
+    assert dlg.changed and not dlg._copy_timer.isActive()                    # closed, and it asks no more
+
+
+@pytest.mark.gui
+def test_a_choice_that_cannot_be_recorded_keeps_the_window_open(services, tmp_path, qtbot, monkeypatch):  # noqa: F811
+    from PySide6.QtWidgets import QMessageBox
+
+    from fstk.ui.dvd import DvdDialog
+
+    told = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: told.append(a[2]))
+    dlg = DvdDialog(services, "DS9:S01E20", "op")
+    qtbot.addWidget(dlg)
+    dlg._record(str(tmp_path / "gone.mkv"))
+    dlg.reject()
+    qtbot.waitUntil(lambda: not dlg.recording, timeout=5000)
+    assert "not found" in told[0] and not dlg.changed and dlg._copy_timer.isActive()

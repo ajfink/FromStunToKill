@@ -1204,13 +1204,39 @@ def _summ(rows: list[dict], keys) -> dict:
     return {k: round(float(median(r[k] for r in rows)), 4) for k in keys} | {"samples": len(rows)} if rows else {}
 
 
+SIDES = ("left", "top", "right", "bottom")
+#: how much of a part's own black edge may stay in the picture (columns or rows, both sides together) for it to take the
+#: other part's size. Emissary: 2 half-dark columns
+EDGE_LEFT = 4
+
+
+def fit_crop(mine: dict, theirs: dict) -> tuple[dict, int]:
+    """(crop, how many of this part's black columns or rows stay in): as many columns and rows cut as from the other part,
+    placed over this part's own picture. The same picture lies a few columns to the side on another disc side (Emissary:
+    3 columns to the right in Part II), so the other part's crop as it stands would show black on one side and cut picture
+    on the other. Steps of two keep the color samples and the field order; of equal places, the one nearest the other
+    part's."""
+    out, black = {}, 0
+    for near, far in (("left", "right"), ("top", "bottom")):
+        total, own = int(theirs.get(near, 0)) + int(theirs.get(far, 0)), (int(mine.get(near, 0)), int(mine.get(far, 0)))
+        at = int(theirs.get(near, 0))
+
+        def left_in(n: int, total=total, own=own) -> int:
+            return max(0, own[0] - n) + max(0, own[1] - (total - n))
+
+        best = min(range(at % 2, total + 1, 2), key=lambda n: (left_in(n), abs(n - at)))
+        out[near], out[far] = best, total - best
+        black = max(black, left_in(best))
+    return {k: out[k] for k in SIDES}, black
+
+
 def pair_geometry(ctx, manifest, lock: dict, *, master_w: int, master_h: int, **lock_args) -> tuple[dict, dict | None]:
     """The two parts of a linked pair are joined into one file without re-encoding (``pair-join``), so both need the
     same raster and aspect (Flex 2026-12-15: Emissary's Part I was cropped to 748 columns, Part II to 746, and the
-    join was refused). Each part crops the wider of the two measured crops on every side, so no part keeps a border
-    the other cut. When that is exactly the partner's recorded crop, this part takes the partner's whole geometry
-    (crop, SAR, DAR), so the two match to the pixel and the ratio; otherwise it locks the wider crop itself, and the
-    partner takes it when its own Video quality step runs again. ``(lock, note)``; the note is None for anything
+    join was refused). The part made second takes the size and the pixel shape of the one made first, laid over its own
+    picture (``fit_crop``; owner 2026-12-30: "the second half should just inherit the first"). Before that, both took the
+    wider crop, and the finished first part had to be made again. Only when more than ``EDGE_LEFT`` black columns or rows
+    would stay in is the wider crop taken, and the first part named. ``(lock, note)``; the note is None for anything
     that is not a part of a pair, or when the partner has no crop recorded yet."""
     from fstk.workspace.episodes import pair_of, partner_of, store_for
 
@@ -1226,28 +1252,29 @@ def pair_geometry(ctx, manifest, lock: dict, *, master_w: int, master_h: int, **
     if not isinstance(theirs, dict):
         return lock, None
     mine = lock["crop"]
-    union = {k: max(int(mine.get(k, 0)), int(theirs.get(k, 0))) for k in ("left", "top", "right", "bottom")}
-    w, h = master_w - union["left"] - union["right"], master_h - union["top"] - union["bottom"]
-    info = {"partner": str(partner), "own_crop": dict(mine), "partner_crop": dict(theirs), "crop": union}
+    fit, black = fit_crop(mine, theirs)
+    w, h = master_w - fit["left"] - fit["right"], master_h - fit["top"] - fit["bottom"]
+    info = {"partner": str(partner), "own_crop": dict(mine), "partner_crop": dict(theirs), "crop": fit}
     sar, dar = other.get("quality.sar"), other.get("quality.dar")
-    if union == {k: int(theirs.get(k, 0)) for k in union} and sar and dar:
+    if black <= EDGE_LEFT and sar and dar:
         try:
             ratio_ok = Fraction(dar.replace(":", "/")) / Fraction(sar.replace(":", "/")) == Fraction(w, h)
         except (ValueError, ZeroDivisionError):
             ratio_ok = False
         if ratio_ok:                                        # the same master raster: take the partner's geometry
-            adopted = dict(lock, crop=union, width=w, height=h, sar=sar, dar=dar,
+            adopted = dict(lock, crop=fit, width=w, height=h, sar=sar, dar=dar,
                            source=f"{partner}'s geometry (one picture for the joined file)")
-            info["note"] = (None if union == mine else
-                            f"crop widened to {partner}'s so the two parts join without re-encoding "
-                            f"(this part measured {_crop_text(mine)}, {partner} {_crop_text(theirs)})")
-            info["adopted"] = True
+            info["note"] = (None if fit == mine else
+                            f"picture size taken from {partner} ({w} x {h}), so the two parts join without re-encoding: cut "
+                            f"{_crop_text(fit)}; this part measured {_crop_text(mine)}")
+            info.update(adopted=True, edge_left=black)
             return adopted, info
+    union = {k: max(int(mine.get(k, 0)), int(theirs.get(k, 0))) for k in SIDES}
     widened = geometry.lock_geometry(master_w=master_w, master_h=master_h, ld_crop=geometry.Crop(**union),
                                      **lock_args)
-    info["adopted"] = False
-    info["note"] = (f"crop {_crop_text(union)} covers both parts; {partner} (cropped {_crop_text(theirs)}) needs its "
-                    "Video quality step run again to take it before the parts can be joined")
+    info.update(adopted=False, crop=union)
+    info["note"] = (f"crop {_crop_text(union)} covers both parts; {partner} (cropped {_crop_text(theirs)}) needs “Finish the "
+                    "picture” run again to take it before the parts can be joined")
     return widened, info
 
 

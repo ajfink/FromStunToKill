@@ -359,6 +359,24 @@ DOORBELL_MS = 2000          # how often the doorbells addressed to this machine 
 RECEIPT_RETRY_S = 300       # a hand-off's "received" note not given yet is tried again this often (2026-12-12)
 
 
+def _in_brief(issue: str, room: int = 420) -> str:
+    """Why a step stopped, for the banner. What to do about it often comes last, and it was cut off after 160 characters
+    ("… cannot be joined without re-encoding. Run the", owner 2026-12-30): whole when it can be, else whole sentences."""
+    text = plain(issue).split("; see ")[0]
+    if len(text) <= room:
+        return text
+    at = text.rfind(". ", room // 2, room)
+    return (text[:at + 1] if at > 0 else text[:text.rfind(" ", 0, room)]) + " …"
+
+
+def _takes_the_other_size(episode: str, issue: str) -> bool:
+    """The join stopped because the parts' pictures differ in size, and this part is the one to finish again. (A join that
+    stopped before CP351 said "were cropped differently" and named the other part.)"""
+    from fstk.stages.pairjoin import SIZES_DIFFER
+
+    return (SIZES_DIFFER in issue and f"again on {episode}:" in issue) or "two parts were cropped differently" in issue
+
+
 def _is_film(episode: str) -> bool:
     """A film or other one-off program (``FILM:…``, ADR 0015), not a series episode."""
     return str(episode).upper().startswith("FILM:")
@@ -1204,7 +1222,7 @@ class MainWindow(QMainWindow):
                             "decide.", "warn", [("Review now", self.open_first_review)], kind="needs")
             self.tabs.setCurrentWidget(self.review_page)
         elif failed:
-            issue = plain("; ".join(steps[failed[0]].get("issues") or [])).split("; see ")[0][:160]
+            issue = _in_brief("; ".join(steps[failed[0]].get("issues") or []))
             space = self._space_message(episode, self._name_of(failed[0]), "; ".join(steps[failed[0]].get("issues") or []))
             redo = self._step_to_redo(failed[0], "; ".join(steps[failed[0]].get("issues") or []))
             self.set_banner(space or (redo and self._redo_words(self._name_of(failed[0]), redo)) or
@@ -2331,7 +2349,7 @@ class MainWindow(QMainWindow):
         elif snap is not None and (problems := self._banner_problems(snap, episode)) and self.thread is None:
             worst = problems[0]
             label = self.progress_panel.step_label(worst)
-            issue = plain((worst.detail or "").splitlines()[0]).split("; see ")[0][:160] if worst.detail else ""
+            issue = _in_brief((worst.detail or "").splitlines()[0]) if worst.detail else ""
             word = {"failed": "failed", "blocked": "is blocked", "interrupted": "was interrupted",
                     "stale": "is out of date"}[worst.status]
             msg = f"{label} {word}" + (f": {issue}" if issue else ".")
@@ -2445,17 +2463,26 @@ class MainWindow(QMainWindow):
         """The earlier step to do again when the check of the finished file failed on what that step made. Running the
         check again reads the same sound and fails again (S02E13 on the Mac, S01E08 on the Legion: the banner's "Restart
         from here" did only that). None: the failed step itself is the one to run again."""
-        if self.tracker is None or "retime output gaps" not in issue:      # the gate's name in stages/qc.py
+        if self.tracker is None:
             return None
         steps = self.tracker.plan.get("steps") or []
-        if not any(s["id"] == step_id and s.get("stage") == "qc-report" for s in steps):
+        if step_id == "pair-join" and _takes_the_other_size(str(self.tracker.plan.get("episode")), issue):
+            made_by = "video-quality"
+        elif "retime output gaps" in issue and any(          # the gate's name in stages/qc.py
+                s["id"] == step_id and s.get("stage") == "qc-report" for s in steps):
+            made_by = "dvd-retime"
+        else:
             return None
-        redo = next((s["id"] for s in steps if s.get("stage") == "dvd-retime"), None)
+        redo = next((s["id"] for s in steps if s.get("stage") == made_by), None)
         if redo is None or redo not in self.tracker.steps:
             return None                                    # made by an earlier run: this one cannot do it again
         return redo if self.progress_panel.can_restart(redo, self.tracker.steps[redo].status) else None
 
     def _redo_words(self, label: str, redo: str) -> str:
+        if redo == "video-quality":
+            return (f"{label}: the two parts have different picture sizes, so they cannot be joined yet. Run “{self._name_of(redo)}” "
+                    "again here: this part then takes the other part's size, which stays as it is. About an hour, then approve "
+                    "this part's file again and the join follows.")
         return (f"{label} failed: the DVD 5.1 does not line up with the LaserDisc sound everywhere. Checking again does not "
                 f"help; “{self._name_of(redo)}” has to run again. The picture is kept.")
 
@@ -5609,7 +5636,7 @@ class MainWindow(QMainWindow):
             self.tabs.setCurrentWidget(self.review_page)
         elif failed:
             first = self._name_of(failed[0])
-            issue = plain("; ".join(steps[failed[0]].get("issues") or [])).split("; see ")[0][:160]
+            issue = _in_brief("; ".join(steps[failed[0]].get("issues") or []))
             actions, redo = [], None
             if here and self.tracker is not None and failed[0] in self.tracker.steps:
                 row = list(self.tracker.steps).index(failed[0])

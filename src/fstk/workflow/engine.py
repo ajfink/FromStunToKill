@@ -1049,8 +1049,15 @@ class Engine:
                 ok[sid] = False
                 continue
             gone = _absent_outputs(st)
-            if gone and get_stage(s["stage"]).deliverable:
+            if gone and get_stage(s["stage"]).deliverable and not self._approved_and_moved(sid):
                 ok[sid] = False                          # the delivered file is made again whatever came after
+                continue
+            if gone and get_stage(s["stage"]).deliverable:
+                used_up.add(sid)
+                self._used_up = used_up
+                ok[sid] = self._still_valid(sid)[0]
+                if not ok[sid]:
+                    used_up.discard(sid)
                 continue
             readers = [d for d in steps if sid in steps[d].get("after", [])]
             if gone and not (readers and all(ok.get(d) for d in readers)):
@@ -1063,6 +1070,19 @@ class Engine:
             if not ok[sid]:
                 used_up.discard(sid)
         return used_up
+
+    def _approved_and_moved(self, sid: str) -> bool:
+        """The finished file is not where it was, its check was just approved, and no step is left that needs it: the person
+        approved it and took it away (S01E15, 2026-12-30: moved while the run went on after the approval; the file was made and
+        checked again, and approval asked for again). A run started over on an episode that was done makes it again."""
+        waits = [d for d in _descendants(self.plan, sid) if self.state["steps"][d].get("status") != "passed"]
+        return bool(waits) and all(self._just_approved(d) for d in waits)
+
+    def _just_approved(self, sid: str) -> bool:
+        """The check of the finished file waits, and the person has approved exactly this result."""
+        stage, st = get_stage(self._step(sid)["stage"]), self.state["steps"][sid]
+        return stage.review == "delivery" and st.get("status") == "awaiting-review" and self.ws.approvals.status(
+            "delivery", manifest=self.ws.store.load(), expected_evidence=_review_files(stage, st)).satisfied
 
     def _revive_wrongly_stale(self) -> None:
         """Take back steps an earlier version marked out of date because an input file was not there (it is there

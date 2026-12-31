@@ -40,3 +40,6 @@ projects, (B) a linked pair, (C) a linked pair joined into one delivered file.
   unaffected by the DVD going on with Part II (both auto-accept). Not yet checked: Part I's LD audio clock and
   retime also see that extra DVD material after the LD ends. The first real Part I run will show whether its DVD
   range needs narrowing for those steps.
+* **Amended 2026-12-30 (CP351; owner: "the second half should just inherit the first if that's workable"):** the part
+  whose picture is finished second takes the first one's picture size and pixel shape, laid over its own picture. The first
+  part is not made again. The wider of the two crops is taken only when more than 4 black columns or rows would stay in.

@@ -2192,3 +2192,45 @@ def test_the_picture_buttons_stay_in_view_while_the_steps_are_open(services, tmp
             assert b.visibleRegion().boundingRect() == b.rect(), (opened, b.text())
         assert w.review_spots.big.visibleRegion().boundingRect().height() >= 90
     assert w.height() <= size[1]                                       # and the window did not have to grow
+
+
+def test_two_parts_of_different_size_offer_the_step_that_settles_it_in_whole_sentences(services, qtbot, monkeypatch):
+    """S01E02, 2026-12-30: the banner ended "… without re-encoding. Run the", and its button only tried the join again."""
+    from fstk.stages.pairjoin import SIZES_DIFFER
+    from fstk.ui.app import MainWindow, _in_brief
+    from fstk.workflow.progress import ProgressTracker
+
+    got: list[str] = []
+    plan = {"job": "jx", "episode": "DS9:S01E02", "steps": [
+        {"id": "video-quality", "stage": "video-quality", "after": []}, {"id": "qc", "stage": "qc-report", "after": ["video-quality"]},
+        {"id": "pair-join", "stage": "pair-join", "after": ["qc"]}]}
+
+    def shown(issue):
+        w = MainWindow(services, actor="op")
+        qtbot.addWidget(w)
+        w.tracker = t = ProgressTracker(plan)
+        w.progress_panel.set_tracker(t)
+        for s in ("video-quality", "qc"):
+            t.on_event({"kind": "step-passed", "step": s})
+        t.on_event({"kind": "step-blocked", "step": "pair-join", "issues": [issue]})
+        monkeypatch.setattr(w, "restart_step", got.append)
+        w.banner.setVisible(False)
+        w._needs_you("DS9:S01E02")
+        return w, [w.banner.buttons.itemAt(i).widget() for i in range(w.banner.buttons.count())]
+
+    old = ("the two parts were cropped differently (left/top/right/bottom: DS9:S01E01 12/4/8/0, DS9:S01E02 16/4/8/0), so they "
+           "cannot be joined without re-encoding. Run the Video quality step again on DS9:S01E01 (Restart from here)")
+    for issue in (old, f"{SIZES_DIFFER}. Run “Finish the picture” again on DS9:S01E02: it takes its size from DS9:S01E01"):
+        w, buttons = shown(issue)
+        assert "takes the other part's size" in w.banner.text() and w.banner.text().endswith("the join follows.")
+        assert [b.text() for b in buttons] == ["Show details", "Restart from “Finish the picture”"]
+        buttons[1].click()
+    assert got == ["video-quality"] * 2
+    other = f"{SIZES_DIFFER}. Run “Finish the picture” again on DS9:S01E01: it takes its size from DS9:S01E02, which stays as it is."
+    w, buttons = shown(other)                                                    # not a step of this episode: said in full
+    assert w.banner.text().endswith("which stays as it is.") and buttons[1].text() == "Restart from here"
+
+    assert _in_brief("short. text") == "short. text"
+    long = _in_brief("One sentence that says what is wrong. " * 20)
+    assert long.endswith("what is wrong. …") and 210 < len(long) < 425
+    assert _in_brief("word " * 200).endswith("word …")

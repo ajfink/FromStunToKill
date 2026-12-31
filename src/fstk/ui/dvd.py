@@ -70,11 +70,40 @@ class _Search(QObject):
             _RUNNING.discard(self)
 
 
+class _Aside(QObject):
+    """One piece of work that asks the DVD's drive, off the window's thread (Legion 2026-12-30: with the DVD on another
+    computer's drive and its copy under way, the window stood still 10 s at a time for five minutes)."""
+
+    over = Signal(object, object)               # this, the exception or None
+
+    def __init__(self, work, then):
+        super().__init__()
+        self.work, self.then = work, then
+
+    def start(self, on_over) -> None:
+        self.over.connect(on_over, Qt.ConnectionType.QueuedConnection)
+        _RUNNING.add(self)
+        threading.Thread(target=self._run, name="dvd-choice", daemon=True).start()
+
+    def _run(self) -> None:
+        exc = None
+        try:
+            self.work()
+        except Exception as e:                              # shown by the window
+            exc = e
+        try:
+            self.over.emit(self, exc)
+        finally:
+            _RUNNING.discard(self)
+
+
 class DvdDialog(QDialog):
     def __init__(self, services: Services, episode: str, actor: str, parent=None):
         super().__init__(parent)
         self.services, self.episode, self.actor = services, episode, actor
         self.changed = False
+        self.recording = False                              # a choice is being recorded; the window closes after it
+        self._close_with: int | None = None
         self._search: _Search | None = None
         self.setWindowTitle(f"DVD for {episode}")
         self.resize(760, 460)
@@ -167,14 +196,14 @@ class DvdDialog(QDialog):
         from fstk.ui.tips import apply_common
 
         apply_common(self)
-        self.services.start_due_dvd_copy(self.episode, actor=self.actor)
+        self._copy_seen: tuple | None = None
+        self._aside(lambda: self.services.start_due_dvd_copy(self.episode, actor=self.actor), lambda _exc: None)
         self._show_state()
         self._update_remember()
         recorded = self.services.dvd_status(self.episode)
         # a DVD already recorded: lead with it; the search opens on "Change DVD…"
         self.change_button.setChecked(recorded["state"] != "set")
         self._show_chooser(recorded["state"] != "set")
-        self._copy_seen: tuple | None = None
         self._copy_timer = QTimer(self)                        # the copy's percentage while this window is open
         self._copy_timer.timeout.connect(self._refresh_copy)
         self._copy_timer.start(1000)
@@ -194,11 +223,12 @@ class DvdDialog(QDialog):
     def _facts(self, st: dict) -> str:
         if st["state"] != "set":
             return ""
-        f = Path(st["path"])
-        try:
-            size = f.stat().st_size
+        size = self.services.dvd_size(st["path"])
+        if size is None:
+            reach = "looking for the file…"
+        elif size >= 0:
             reach = f"{size / 2**30:.2f} GiB, reachable"
-        except OSError:
+        else:
             reach = (f"<span style='color:{readable('#c62828').name()}'>not reachable from this computer "
                      "now</span>")
         pack = ""
@@ -206,7 +236,7 @@ class DvdDialog(QDialog):
             if not self.services.app_prefs().get("developer_mode"):
                 raise LookupError("opening packs are a contributor's tool")   # Settings › General › Developer mode
             target = self.services.opening_pack_target(self.episode)
-            pack = ("opening pack saved" if target.is_file() else
+            pack = ("opening pack saved" if self.services.seen.get(("pack", str(target)), target.is_file, False) else
                     "no opening pack yet (save one from the DVD probe step once it has run)")
         except Exception:  # the pack location is a convenience; the DVD record stands without it
             pack = ""
@@ -232,7 +262,9 @@ class DvdDialog(QDialog):
 
     def _refresh_copy(self) -> None:
         job = self.services.dvd_copies.get(self.episode)
-        now = (job.state, job.done) if job is not None else None
+        st = self.services.dvd_status(self.episode)
+        now = ((job.state, job.done) if job is not None else None, self.services.dvd_local_copy(self.episode)["state"],
+               self.services.dvd_size(st["path"]) if st["state"] == "set" else None)
         if now != self._copy_seen:
             self._copy_seen = now
             self._show_state()
@@ -302,12 +334,38 @@ class DvdDialog(QDialog):
 
     def done(self, result: int) -> None:                   # Close, Esc, the window's X: stop a running search
         self._stop_search()
+        if self.recording:
+            self._close_with = result
+            self.status.setText("Recording the choice; this window closes when that is done …")
+            return
+        self._copy_timer.stop()                            # (it went on for as long as the app was open)
         super().done(result)
 
+    def _aside(self, work, then) -> None:
+        """``work`` off the window's thread, then ``then(exception or None)`` on it."""
+        _Aside(work, then).start(self._aside_over)
+
+    def _aside_over(self, aside, exc) -> None:
+        aside.then(exc)
+
     def _record(self, file: str | None) -> None:
-        try:
-            self.services.set_dvd(self.episode, file, self.actor)
-        except Exception as exc:                         # shown, never swallowed: the manifest was not changed
+        if self.recording:
+            return
+        self._stop_search()
+        self._busy(True)
+        self.status.setText(f"Recording {Path(file).name} …" if file else "Recording that there is no DVD …")
+        self._aside(lambda: self.services.set_dvd(self.episode, file, self.actor), lambda exc: self._recorded(file, exc))
+
+    def _busy(self, on: bool) -> None:
+        self.recording = on
+        for w in (self.use_button, self.file_button, self.none_button, self.search_button, self.found):
+            w.setEnabled(not on)
+
+    def _recorded(self, file: str | None, exc: Exception | None) -> None:
+        self._busy(False)
+        if exc is not None:                              # shown, never swallowed: the manifest was not changed
+            self._close_with = None                      # the window stays: another file can be chosen
+            self.status.setText("Not recorded.")
             QMessageBox.warning(self, "DVD not recorded", str(exc))
             return
         self.changed = True
@@ -316,6 +374,8 @@ class DvdDialog(QDialog):
             self._show_recorded(str(file))
         else:
             self.status.setText("Recorded: no DVD for this episode.")
+        if self._close_with is not None:
+            self.done(self._close_with)
 
     def _show_recorded(self, file: str) -> None:
         """Make the choice visible: the file's folder in the search box, the file listed and selected."""

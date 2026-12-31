@@ -570,6 +570,8 @@ class QueueRunner:
         self._gate_seen: dict[str, tuple[float, str]] = {}
         self.gate_ttl = 10.0
         self.stall_after = STARTUP_STALL_S
+        self.overtaken: Callable[[str, str], bool] | None = None       # (episode, job); see ``drop_overtaken``
+        self.on_overtaken: Callable[[str], None] | None = None         # an episode whose old item has just left
         self.stuck: set[str] = set()           # item ids whose run never got past its start (see ``check_stalls``)
 
     def regate(self, episode: str | None = None) -> None:
@@ -885,6 +887,35 @@ class QueueRunner:
         return any(not (ignore_downloads and self.downloading(i)) for i in alive)
 
     # -- internals
+    def drop_overtaken(self, episode: str | None = None) -> None:
+        """Items that wait for a person although a newer run of the episode has taken their place leave the queue
+        (``overtaken``: does this job wait for nothing any more?). Their jobs stay on disk. S01E02, 2026-12-31: its first
+        run waited for the check of a file that two remakes had replaced; the episode read "needs you", with nothing to
+        review."""
+        if self.overtaken is None:
+            return
+        with self.store.lock:
+            waits = [i for i in self.store.items if i.status == REVIEW and i.job and episode in (None, i.episode)]
+        gone = set()
+        for it in waits:
+            try:
+                if self.overtaken(it.episode, it.job):
+                    gone.add(it.id)
+            except Exception:                              # not known: it stays
+                LOG.exception("could not see whether %s of %s still waits", it.job, it.episode)
+        with self.store.lock:
+            gone = {i.id for i in self.store.items if i.id in gone and i.status == REVIEW}
+            if gone:
+                self.store.items = [i for i in self.store.items if i.id not in gone]
+                self.store.save()
+        for it in waits:
+            if it.id in gone:
+                LOG.info("queue item %s %s leaves the queue: a newer run has taken the place of %s", it.episode, it.kind, it.job)
+                self._changed(it.id)
+                if self.on_overtaken:
+                    with contextlib.suppress(Exception):
+                        self.on_overtaken(it.episode)
+
     def _changed(self, item_id: str) -> None:
         if self.on_change:
             with contextlib.suppress(Exception):
@@ -1101,6 +1132,7 @@ class QueueRunner:
             self.store.save()
             self._changed(it.id)
             LOG.info("queue start %s %s job=%s", it.episode, it.kind, it.job)
+            self.drop_overtaken(it.episode)
             with contextlib.suppress(Exception):
                 state_path = engine.state_path
                 if Path(state_path).is_file():
@@ -1129,6 +1161,7 @@ class QueueRunner:
             it.progress = 1.0
         LOG.info("queue end %s %s → %s %s", it.episode, it.kind, it.status, it.detail)
         self.store.save()
+        self.drop_overtaken(it.episode)
         self._changed(it.id)
         if self.on_finished:
             with contextlib.suppress(Exception):

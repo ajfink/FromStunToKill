@@ -22,7 +22,7 @@ from typing import Any, ClassVar
 
 from fstk.config.profile import Profile
 from fstk.core.errors import FstkError
-from fstk.core.fsio import LockHeldError, read_json
+from fstk.core.fsio import LockHeldError, MissingFileError, read_json
 from fstk.core.identity import EpisodeId
 from fstk.manifest.registry import FIELDS, field_def
 from fstk.media import convert470m
@@ -2419,6 +2419,23 @@ class Services:
                 return "newer"
         return "making" if self.new_file_coming(episode) else ""
 
+    def overtaken(self, episode: str | EpisodeId, job: str) -> bool:
+        """Every review this job waits for has been settled, or is asked again, by a newer run of the episode; or it waits only
+        for the check of its finished file, and another run is making a new one."""
+        waits = set()
+        for sid, st in (self.job_state(episode, job).get("steps") or {}).items():
+            if st.get("status") == "awaiting-review" and (r := get_stage(st.get("stage") or self._stage_of(episode, job, sid)).review):
+                waits.add(r)
+        if not waits:
+            return False
+        newest: dict[str, tuple[str, str]] = {}
+        for when, review, _p in self._review_steps(episode):
+            newest[review] = max(when, newest.get(review, when))
+        left = {r for r in waits if newest.get(r, ("", job))[1] == job}
+        if left == {"delivery"} and (item := self.queue_item(episode)) is not None and item.job != job:
+            return self.new_file_coming(episode)
+        return not left
+
     def new_file_coming(self, episode: str | EpisodeId) -> bool:
         """A run that ends in a finished file is under way or in the queue, and has not come to its check yet."""
         from fstk.workflow.queue import QUEUED, RUNNING
@@ -2427,7 +2444,10 @@ class Services:
             item = self.queue_item(episode)
             if item is None or item.status not in (RUNNING, QUEUED) or not item.job:
                 return False
-            steps = (self.job_state(episode, str(item.job)).get("steps") or {}).values()
+            try:
+                steps = (self.job_state(episode, str(item.job)).get("steps") or {}).values()
+            except MissingFileError:                           # it has just begun: what its plan holds
+                steps = (self.job_plan(episode, str(item.job)) or {}).get("steps") or []
         except (OSError, ValueError, FstkError):
             return False
         return any(s.get("stage") == "qc-report" and s.get("status") not in ("passed", "awaiting-review") for s in steps)
@@ -3572,6 +3592,7 @@ class Services:
                              timings=self.timings())
         runner.dvd_gate = self.dvd_wait
         runner.nothing_to_do = self.nothing_to_prepare
+        runner.overtaken = self.overtaken
         runner.media_gate = self.media_coming       # a taken-over episode waits for its media to come over
         runner.bytes_hints, runner.size_hints = self.bytes_hints, self.size_hints
         runner.download_queues = self.download_queues

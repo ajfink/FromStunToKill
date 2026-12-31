@@ -385,6 +385,7 @@ def _is_film(episode: str) -> bool:
 class MainWindow(QMainWindow):
     link_news = Signal(str, object)                          # (computer, files): its app says these changed there
     files_answered = Signal()                                # a slow drive answered with something new (``ui.seen``)
+    overtaken_left = Signal(str)                   # an old waiting run of this episode has left the queue
 
     def __init__(self, services: Services, *, actor: str | None = None):
         super().__init__()
@@ -615,6 +616,9 @@ class MainWindow(QMainWindow):
         self._files_known.timeout.connect(lambda: self.show_episode(self.episode) if self.episode else None)
         self.files_answered.connect(self._files_known.start, Qt.ConnectionType.QueuedConnection)
         self.services.seen.on_change = self.files_answered.emit
+        self.overtaken_left.connect(self._overtaken_left, Qt.ConnectionType.QueuedConnection)
+        self.queue_runner.on_overtaken = self.overtaken_left.emit
+        QTimer.singleShot(2000, self._drop_overtaken)          # those an earlier version left waiting
         QTimer.singleShot(0, self.sweep_stale_locks)         # before the queue resumes (3 s)
         self.queue_watch = QTimer(self)                        # a queue no window runs is picked up (see orphaned)
         self.queue_watch.setInterval(5000)
@@ -4224,6 +4228,15 @@ class MainWindow(QMainWindow):
         if self.episode:
             self.show_episode(self.episode)
         return True
+
+    def _drop_overtaken(self) -> None:
+        threading.Thread(target=self.queue_runner.drop_overtaken, name="queue-overtaken", daemon=True).start()
+
+    def _overtaken_left(self, episode: str) -> None:
+        self._label_episode_of(episode)
+        if episode == self.episode and self.thread is None:
+            self._show_saved_progress(episode)             # the newer run speaks for the episode now
+            self.update_stage_strip(episode)
 
     def _adopt_queue(self) -> None:
         """At start, and every 5 s while another window holds the queue: once nobody runs it and it was left

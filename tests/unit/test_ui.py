@@ -596,6 +596,61 @@ def test_a_newer_job_that_passed_a_review_settles_the_older_job_s(services, tmp_
     assert services.pending_reviews("S01E20") == []
 
 
+@pytest.mark.usefixtures("reviews_wait")
+@pytest.mark.gui
+def test_an_episode_whose_newer_run_is_done_does_not_need_anybody(services, tmp_path, qtbot):
+    """S01E02, 2026-12-31: "Flagging that it needs me, but there are no reviews". The first run still waited for the check of
+    a file that a later run had replaced; the list said "needs you" and the Progress tab showed the first run."""
+    import json as _json
+
+    from fstk.ui.app import MainWindow
+
+    old = review_plan(tmp_path)
+    services.run_plan(old, actor="op")
+    store = services.queue_store()
+    item, _ = store.add_plan(str(EP), old, "delivery-1")
+    item.job, item.status, item.detail = "rv", "needs-review", "r"
+    store.save()
+    assert not services.overtaken(EP, "rv") and services.episode_status(EP)[0].startswith("needs you")     # it does wait
+    newer = tmp_path / "plan2.json"
+    newer.write_text(_json.dumps({**_json.loads(old.read_text()), "job": "rw"}))
+    services.run_plan(newer, actor="op")
+    services.decide("S01E20", services.pending_reviews("S01E20")[0], decision="APPROVED", note="looked right", actor="op")
+    services.run_plan(newer, actor="op")
+    assert services.pending_reviews(EP) == [] and services.episode_status(EP)[0] == "needs you"              # as he saw it
+    assert services.overtaken(EP, "rv") and not services.overtaken(EP, "rw") and services.current_job(EP) == "rv"
+    w = MainWindow(services, actor="op")
+    qtbot.addWidget(w)
+    w._drop_overtaken()
+    qtbot.waitUntil(lambda: w.tracker is not None and w.tracker.plan["job"] == "rw", timeout=5000)
+    assert services.current_job(EP) == "rw" and "needs you" not in services.episode_status(EP)[0]
+    assert w.progress_panel.headline.text() == "All 1 steps done" and "needs you" not in w.episodes.item(0).text()
+
+
+def test_a_remake_that_has_just_begun_takes_the_place_of_the_old_check(services, monkeypatch):
+    from types import SimpleNamespace as NS
+
+    from fstk.core.fsio import MissingFileError
+
+    states = {"old": {"steps": {"qc": {"status": "awaiting-review", "stage": "qc-report"}}}}
+
+    def state(_ep, job):
+        if job not in states:
+            raise MissingFileError(job)
+        return states[job]
+
+    monkeypatch.setattr(services, "job_state", state)
+    monkeypatch.setattr(services, "jobs", lambda _e: list(states))
+    monkeypatch.setattr(services, "job_plan", lambda _e, _j: {"steps": [{"id": "qc", "stage": "qc-report"}]})
+    item = NS(status="running", job="new")
+    monkeypatch.setattr(services, "queue_item", lambda _e: item)
+    assert services.new_file_coming(EP) and services.overtaken(EP, "old")
+    item.job = "old"                                                          # the one that waits is the one asked about
+    assert not services.overtaken(EP, "old")
+    monkeypatch.setattr(services, "queue_item", lambda _e: None)
+    assert not services.overtaken(EP, "old")
+
+
 def test_a_state_file_being_replaced_does_not_break_the_review_scan(services, monkeypatch):
     """CP149: a queue event scanned reviews while the engine replaced state.json; the PermissionError took the
     window down. A tick that cannot read a job's state skips it, and the next event rebuilds the list."""

@@ -389,6 +389,31 @@ def test_a_full_queue_still_starts_a_download_but_not_a_delivery(tmp_path, monke
     assert store.get(dv.id).status == QUEUED
 
 
+def test_an_old_run_whose_review_a_newer_one_took_over_leaves_the_queue(tmp_path):
+    runner, store, _ = _active_runner(tmp_path, [])
+    old, other, stopped = (store.add(e, "delivery") for e in ("DS9:S01E02", "DS9:S01E15", "DS9:S02E04"))
+    for it, status in ((old, "needs-review"), (other, "needs-review"), (stopped, "stopped")):
+        it.status, it.job = status, f"job-{it.episode}"
+    store.save()
+    told, changed = [], []
+    runner.on_overtaken, runner.on_change = told.append, changed.append
+    runner.drop_overtaken()                                                  # nobody to ask: nothing goes
+    asked = []
+
+    def overtaken(ep, job):
+        asked.append(job)
+        if ep == "DS9:S01E15":
+            raise OSError("its state cannot be read")
+        return True
+
+    runner.overtaken = overtaken
+    runner.drop_overtaken("DS9:S01E15")
+    assert len(store.items) == 3 and asked == ["job-DS9:S01E15"]
+    runner.drop_overtaken()
+    assert [i.episode for i in QueueStore(store.path).items] == ["DS9:S01E15", "DS9:S02E04"]
+    assert told == ["DS9:S01E02"] and changed == [old.id]
+
+
 def test_an_item_waiting_for_a_place_says_so_and_not_what_it_waited_for_before(tmp_path, monkeypatch):
     """S02E04, 2026-12-30: "reporting the wrong block reason; there is a DVD selected". Both places were taken, and the reason
     from before the DVD was chosen stood there."""

@@ -41,6 +41,64 @@ def test_a_run_that_starts_by_redoing_a_step_says_where_it_restarts():
     assert t.snapshot().headline() == "Restarting at encode: the color conversion was turned on"
 
 
+RESTARTED = {"job": "frame-fixes-1", "steps": {
+    "ld-audio": {"status": "stale", "stale_reason": "restarted from here by op@pc", "started_utc": "2026-12-30T22:13:58+00:00",
+                 "finished_utc": "2026-12-30T22:23:55+00:00", "result_note": "only 1 frame(s) had changed"},
+    "retime": {"status": "stale", "stale_reason": "upstream ld-audio restarted from here by op@pc", "result_note": "5 frame(s) differ from x.mkv",
+               "started_utc": "2026-12-30T22:23:55+00:00", "finished_utc": "2026-12-30T22:26:29+00:00"},
+    "encode": {"status": "blocked", "issues": ["the two parts were cropped differently"],
+               "started_utc": "2026-12-31T01:09:41+00:00", "finished_utc": "2026-12-31T01:09:41+00:00"}}}
+
+
+def test_steps_still_to_come_in_a_run_are_no_problem_and_keep_no_old_note():
+    """S01E02, 2026-12-30: "Encode video is out of date: 5 frame(s) differ from …" while the run was on its way to it. The words
+    were how the encode before had gone, and the join still showed why it had stopped the time before."""
+    t = ProgressTracker(PLAN)
+    t.load_state(RESTARTED)                                                    # restarted, its run not there yet
+    snap = t.snapshot()
+    assert snap.headline() == "To run again from ld-audio" and t.steps["ld-audio"].detail == "to run again: restarted from here"
+    assert t.steps["retime"].detail.startswith("a step before it runs again") and "op@pc" not in str([s.detail for s in snap.steps])
+    t.on_event({"kind": "verifying", "detail": "checking the files of finished steps before carrying on"})
+    t.on_event({"kind": "verified"})
+    t.on_event({"kind": "step-start", "step": "ld-audio"})
+    snap = t.snapshot()
+    assert snap.failed == [] and snap.state == "running" and snap.headline() == "Running ld-audio"
+    assert [(s.shown_status, s.detail, s.elapsed(0)) for s in snap.steps[1:]] == [("again", "", None)] * 2
+    assert STATUS_WORDS["again"] == "will run again"
+    # a window opened meanwhile reads the same from the saved state
+    other = ProgressTracker(PLAN)
+    other.load_state({"steps": {**{k: {**v, "previous_status": v["status"], "status": "pending", "issues": []}
+                                   for k, v in RESTARTED["steps"].items()}, "ld-audio": {"status": "running"}}}, live=True)
+    assert [(s.shown_status, s.detail, s.took) for s in other.snapshot().steps[1:]] == [("again", "", None)] * 2
+    # a problem of this run is one
+    t.on_event({"kind": "step-passed", "step": "ld-audio"})
+    t.on_event({"kind": "step-start", "step": "retime"})
+    t.on_event({"kind": "step-failed", "step": "retime", "issues": ["no room"]})
+    assert [(s.id, s.shown_status) for s in t.snapshot().failed] == [("retime", "failed")] and t.steps["encode"].shown_status == "again"
+
+
+@pytest.mark.gui
+def test_the_banner_does_not_call_a_step_the_run_will_do_out_of_date(services, qtbot, monkeypatch):  # noqa: F811
+    from fstk.ui.app import MainWindow
+
+    w = MainWindow(services, actor="op")
+    qtbot.addWidget(w)
+    w.tracker = ProgressTracker(PLAN)
+    w.tracker.load_state(RESTARTED)
+    w.progress_panel.set_tracker(w.tracker)
+    rows = [w.progress_panel.row_of(sid) for sid in ("retime", "encode")]
+    for carries_on, shown in ((True, False), (False, True)):                  # in the queue, or nothing will run it
+        monkeypatch.setattr(w, "_queue_carries_on", lambda _e, on=carries_on: on)
+        w.banner.setVisible(False)
+        w._needs_you("DS9:S02E02")
+        assert w.banner.isHidden() is not shown
+    assert "Sync LaserDisc stereo is out of date: to run again" in w.banner.text() and "differ" not in w.banner.text()
+    w.tracker.on_event({"kind": "verified"})
+    w.progress_panel.refresh()
+    assert [w.progress_panel.table.item(r, 1).text() for r in rows] == ["will run again"] * 2
+    assert [w.progress_panel.table.item(r, 5).text() for r in rows] == ["", ""]
+
+
 def test_a_choice_review_is_not_reported_as_a_downstream_block():
     """A Programme Start choice is a waiting review; dependent video/audio steps are not the real blocker."""
     plan = {"job": "choice", "episode": "DS9:S04E04", "steps": [

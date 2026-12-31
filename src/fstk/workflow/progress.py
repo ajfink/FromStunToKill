@@ -45,6 +45,7 @@ STATUS_WORDS: dict[str, str] = {
     "pending": "pending", "running": "running", "passed": "done", "awaiting-review": "needs you",
     "stale": "out of date", "blocked": "blocked", "failed": "failed", "cancelled": "canceled",
     "interrupted": "interrupted", "not-started": "pending",
+    "again": "will run again",    # done once, and what it was made from is being made again by the run under way
     "queued": "waiting",          # ready, waiting for its turn at the heavy slot (another run holds it)
 }
 #: Which problem to name first when several steps have one (S02E02 2026-11-25: the headline named a step that was only
@@ -329,6 +330,13 @@ class Timings:
             pass                                 # timings are a convenience; never fail a run over them
 
 
+def _why_again(reason: str) -> str:
+    """Why a finished step is out of date, for the screen; the state keeps who restarted what."""
+    if reason.startswith("upstream "):
+        return "a step before it runs again; so does this one, unless that gives the same result"
+    return "to run again: restarted from here" if reason.startswith("restarted from here") else reason
+
+
 def is_space_block(status: str, detail: str) -> bool:
     return status == "blocked" and "SPACE FAIL" in detail
 
@@ -359,6 +367,7 @@ class StepProgress:
     size: int | None = None                      # captures it works on, where the time depends on them
     way: str = ""                                # "few": only the changed frames are made again; it has times of its own
     review_open: str | None = None               # done, its review still open: what to look at (ADR 0034)
+    again: bool = False                          # its turn is still to come in this run, and an earlier run did it
 
     @property
     def timed_as(self) -> str:
@@ -371,7 +380,7 @@ class StepProgress:
         """The status as a person reads it: a step stopped before it ever began is "not started"."""
         if self.status == "cancelled" and not self.ran and self.started is None:
             return "not-started"
-        return self.status
+        return "again" if self.again and self.status == "pending" else self.status
 
     @property
     def done(self) -> bool:
@@ -417,8 +426,10 @@ class Snapshot:
             worst = self.failed[0]                       # already most serious first
             if self.checking and worst.status == "stale":      # the run is about to do it again, nothing stopped
                 return f"Restarting at {name(worst)}" + (f": {worst.detail}" if worst.detail else "")
+            if worst.status == "stale":
+                return f"To run again from {name(worst)}"
             why = {"interrupted": "the run was interrupted; run again to continue",
-                   "failed": "it failed", "blocked": "it cannot start", "stale": "it is out of date"}[worst.status]
+                   "failed": "it failed", "blocked": "it cannot start"}[worst.status]
             return f"Stopped at {name(worst)}: {why}"
         if self.state == "waiting" and self.waiting:
             return f"Waiting for you: {name(self.waiting[0])}"
@@ -473,7 +484,12 @@ class ProgressTracker:
             step.status = status = seen_status(st, live=live)
             step.ran = bool(st.get("started_utc"))
             step.took = _duration(st) if step.status != RUNNING else None
-            if step.status in SETTLED or step.status == WAITING:
+            step.again = status == "pending" and step.ran and st.get("previous_status") in (*PROBLEMS, "cancelled")
+            if step.again:
+                step.took = None
+            elif status == "stale":                      # why, and not how its last run went (S01E02, 2026-12-30)
+                step.detail = _why_again(str(st.get("stale_reason") or ""))
+            elif step.status in SETTLED or step.status == WAITING:
                 step.detail = "; ".join(st.get("issues") or []) or str(st.get("result_note") or "")
             step.review_open = str(st.get("review_detail") or "") if status == "passed" and st.get("review_open") else None
 
@@ -505,6 +521,15 @@ class ProgressTracker:
                     s.status, s.detail, s.took = "pending", "", None
         if kind in ("verifying", "verified"):          # resume check of finished steps (can take a minute)
             self.note = str(event.get("detail", "")) if kind == "verifying" else ""
+            if kind == "verified":
+                # the run has looked at every step and does these in their turn. What an earlier run said about them is
+                # over: "Encode video is out of date: 5 frame(s) differ …" stood there while the run was on its way to
+                # it, as if something were wrong (owner, S01E02, 2026-12-30)
+                for s in self.steps.values():
+                    if s.status in PROBLEMS or s.status == "cancelled":
+                        s.again = s.ran
+                        s.status, s.detail, s.took, s.fraction = "pending", "", None, None
+                        s.started = s.finished = None
             return
         if kind == "steps-carried-over":                 # finished in an earlier job and still valid: not redone
             for carried in event.get("steps") or []:
@@ -519,7 +544,7 @@ class ProgressTracker:
         now = self.clock()
         if kind == "step-start":
             step.status, step.started, step.finished, step.fraction = RUNNING, now, None, None
-            step.start_fraction = 0.0
+            step.start_fraction, step.again = 0.0, False
             step.rate = step.check_rate = None
             step.message, step.detail, step.took, step.ran = "", "", None, True
             step.review_open = None
@@ -784,6 +809,11 @@ class ProgressTracker:
                     if dep in self.steps and not self.steps[dep].done]
         return bool(blockers) and all(self._blocked_by_waiting_review(dep, waiting) for dep in blockers)
 
+    def _after_one_to_redo(self, sid: str) -> bool:
+        """A step before it is to run again: what blocked it the last time may be over by then."""
+        deps = [d for d in self.dependencies.get(sid, ()) if d in self.steps]
+        return any(self.steps[d].status == "stale" or self._after_one_to_redo(d) for d in deps)
+
     def snapshot(self) -> Snapshot:
         now = self.paused_at if self.paused_at is not None else self.clock()
         steps = list(self.steps.values())
@@ -794,7 +824,7 @@ class ProgressTracker:
         waiting_ids = {s.id for s in waiting}
         failed = worst_first([s for s in steps
                               if not (s.status == "blocked" and
-                                      self._blocked_by_waiting_review(s.id, waiting_ids))],
+                                      (self._blocked_by_waiting_review(s.id, waiting_ids) or self._after_one_to_redo(s.id)))],
                              lambda s: s.status)
         done = sum(1 for s in steps if s.done)
         if done == len(steps):

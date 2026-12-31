@@ -2451,13 +2451,14 @@ class MainWindow(QMainWindow):
 
         Nor a step left "interrupted" while the episode's queue item is waiting or running: the queue carries on
         from it by itself (CP157, Legion 2026-12-07: after a restart-when-idle the window showed the episode just
-        before the queue resumed, and "Film cadence was interrupted." stayed up while cadence ran)."""
+        before the queue resumed, and "Film cadence was interrupted." stayed up while cadence ran). The same for one that is
+        out of date: the run does it again in its turn (S01E02, 2026-12-30)."""
         after = {s["id"]: s.get("after") or [] for s in (self.tracker.plan.get("steps") or [])}
         status = {s.id: s.status for s in snap.steps}
         carries_on = bool(episode) and self._queue_carries_on(episode)
         return [s for s in snap.failed
                 if not (s.status == "blocked" and any(status.get(d) != "passed" for d in after.get(s.id, [])))
-                and not (s.status == "interrupted" and carries_on)]
+                and not (s.status in ("interrupted", "stale") and carries_on)]
 
     def _step_to_redo(self, step_id: str, issue: str) -> str | None:
         """The earlier step to do again when the check of the finished file failed on what that step made. Running the

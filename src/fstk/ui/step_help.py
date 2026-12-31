@@ -326,6 +326,8 @@ STATUS_HELP = {
                "queue that waits for disk space goes on by itself once there is room.",
     "awaiting-review": "Waiting for you: open the Reviews tab to look or listen and decide.",
     "stale": "Its inputs changed since it finished, so it will run again.",
+    "again": "Its turn comes in this run. It ran before; if it was done and what it is made from comes out the same, it is kept "
+             "as it is.",
     "cancelled": "It was running when the run was stopped; it starts over next time.",
     "not-started": "The run was stopped before this step began; it runs next time.",
     "interrupted": "Will run again: the app closed while it was running.",
